@@ -1669,16 +1669,23 @@ renderer.domElement.addEventListener('click', () => {
 // New Game: the menu sits over a view of EV-312 at the gate; starting glides the camera across the apron,
 // through the terminal glass and down to the player's spot in the gate lounge.
 const INTRO = {
-  duration: 6.5,
-  path: new THREE.CatmullRomCurve3([[-6, 4.2, -68], [-11, 4.2, -34], [-10.5, 3.5, -9], [0.5, 2.8, 3.0], [0, 1.66, 8.4]].map(p => new THREE.Vector3(...p))),
-  look: new THREE.CatmullRomCurve3([[-9, 3.2, -26], [-21, 2.4, -19], [-2, 1.8, -6], [0, 1.6, -2], [0, 1.66, 0]].map(p => new THREE.Vector3(...p))),
+  duration: 9,
+  // One continuous glide: down the starboard side of EV-312, through the terminal glass beside the bar, and round to the player's spot.
+  path: new THREE.CatmullRomCurve3([[-5, 4.8, -72], [-12.5, 6.2, -38], [-12, 5.0, -8], [-10.5, 2.7, 6.6], [-5, 2.0, 8.4], [0, 1.66, 8.4]].map(p => new THREE.Vector3(...p)), false, 'centripetal'),
+  end: new THREE.Vector3(0, 1.66, 0), // where the player looks when the intro ends
 };
 let introT = -1, introStart = 0, gameStarted = false;
-const fadeEl = document.querySelector('#fade'), introCard = document.querySelector('#introCard'), objectiveEl = document.querySelector('#objective');
+const fadeEl = document.querySelector('#fade'), introCard = document.querySelector('#introCard');
+const introLook = new THREE.Vector3();
 function setIntroCamera(t) {
-  const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // ease in-out
-  camera.position.copy(INTRO.path.getPoint(e));
-  camera.lookAt(INTRO.look.getPoint(e));
+  const e = t * t * t * (t * (t * 6 - 15) + 10); // smootherstep: gentle start and stop
+  camera.position.copy(INTRO.path.getPointAt(e));
+  // Look a little way ahead along the path, and over the last stretch turn gradually toward the gate.
+  INTRO.path.getPointAt(Math.min(1, e + 0.07), introLook);
+  introLook.y -= 0.6;
+  const k = THREE.MathUtils.smoothstep(e, 0.62, 1);
+  introLook.lerp(INTRO.end, k);
+  camera.lookAt(introLook);
 }
 function startNewGame() {
   if (gameStarted) return;
@@ -1693,8 +1700,6 @@ function finishIntro() {
   introT = -1; feetY = 0;
   camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
   introCard.classList.remove('show');
-  objectiveEl.hidden = false; setTimeout(() => objectiveEl.classList.add('show'), 40);
-  setTimeout(() => objectiveEl.classList.remove('show'), 9000);
 }
 function updateIntro(dt) {
   if (introT < 0) return false;

@@ -8,6 +8,5 @@
 .fade{position:fixed;inset:0;z-index:6;background:#02070b;opacity:1;transition:opacity 1.4s ease;pointer-events:none}.fade.clear{opacity:0}.fade[hidden]{display:none}
 .intro-card{position:fixed;z-index:7;left:48px;bottom:64px;opacity:0;transition:opacity 1s ease;pointer-events:none;text-shadow:0 2px 18px rgba(0,0,0,.6)}.intro-card.show{opacity:1}.intro-card[hidden]{display:none}
 .intro-title{font:700 72px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#fff;margin:8px 0 4px}.intro-sub{font:500 13px 'DM Mono',monospace;letter-spacing:.14em;color:#e8eef0}
-.objective{position:fixed;z-index:4;top:24px;left:24px;width:min(380px,calc(100vw - 48px));padding:16px 18px;background:rgba(7,20,28,.86);border-left:3px solid #d4ab63;opacity:0;transition:opacity .8s ease;pointer-events:none}.objective.show{opacity:1}.objective[hidden]{display:none}.objective p{margin:6px 0 0;color:#c7d3d6;font-size:13px;line-height:1.55}
 .game-title{font-size:58px!important;letter-spacing:.07em!important}
 .start-screen{place-items:center start;padding-left:7vw;background:linear-gradient(90deg,rgba(3,11,16,.55),rgba(3,11,16,0) 60%);backdrop-filter:none}
