@@ -1,4 +1,4 @@
-# Exit Velocity — puzzle flow and playtest notes
+# Turbulence — puzzle flow and playtest notes
 
 **Status:** Working draft · Room 01 playable blockout
 
@@ -56,6 +56,7 @@ Talking to the agent (E) frees the mouse for the podium keypad (0–9, A–F, CL
 - 2026-12-17: Rebuilt EV-312 as a double-decker. Main deck: cockpit with readable SPD/ALT/HDG/FUEL displays, an entry hall with a staircase, Business 1–7 and Economy 10–14 (same seat data), and walk-in bathrooms (toilet, vanity, mirror) where the seat map puts the lavatories. Upper deck: Sky Bar with a cocktail menu, a lounge, spa bathrooms (one with a shower) and an aft lounge with club chairs. The bin above 5D is locked (Room 02, below).
 - 2026-12-17: Room 02, the window lock (Matt's idea). The bin above 5D has four picture dials framed red, blue, green and yellow (pictures: fuel truck, baggage cart, traffic cone, stair truck, control tower, aircraft; E turns a dial). Most window shades are down. Four Business D-side windows are up, each with a coloured pull tab, and looking out shows one vehicle: red 6D baggage cart, blue 1D fuel truck, green 7D stair truck, yellow 4D traffic cone. Red herrings: plain-tab open windows at 3A (control tower) and 12F (aircraft). Solving opens the bin, the bag goes in, and only then can you sit in 5D. Data in game/src/binLock.js. The cockpit, bathrooms and bar are kept for a later dedicated search puzzle.
 - 2026-12-17: Smoothed the aircraft exterior after Matt's reference photo: lathed tapered nose with wraparound cockpit windows, upswept tail cone, navy belly and blue cheatline, rounded windows, door outlines, swept wings with winglets, four nacelles, EV tail logo and titles, twin nose wheels, an accordion canopy on the jet bridge, and apron details (lead-in line, stop bar, gate 03 sign, baggage dollies, belt loader).
+- 2026-12-17: The game is now called Turbulence (no more Exit Velocity references; the fictional airline stays EV Air). New start menu with a New Game button over a view of EV-312; New Game flies the camera across the apron and through the terminal glass to the player's spot, shows a Gate 03 title card, then an objective card. Space skips the intro. Fixed the cut-off EV Air fuselage titles and tail logo.
 - 2026-12-17: Restyled the gate after a modern terminal reference (white ceiling with LED strips, glass curtain wall, blue seats with chrome legs, patterned carpet, totems). Added interaction prompts, a navy hard-shell spinner suitcase, a simpler window sticker, four red herrings, and moved the seat map from behind a pillar to a totem at the gate.
 - Fixed an initialization crash caused by the box helper treating a numeric bevel argument as a parent object.
 - Replaced deprecated `THREE.Clock` usage with `THREE.Timer`.

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#07121c" />
-  <title>Exit Velocity — Gate 03</title>
+  <title>Turbulence</title>
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./src/style.css" />
   <script type="importmap">
@@ -17,13 +17,16 @@
   <div id="prompt" role="status" aria-live="polite" hidden></div>
   <div id="startScreen" class="start-screen">
     <div class="start-card">
-      <div class="eyebrow">EXIT VELOCITY · ROOM 01</div>
-      <h1>Gate 03</h1>
-      <p>Your boarding pass is missing its seat number, and the gate agent won't let you board without it. You know what kind of seat you always book. Look around the gate.</p>
-      <button id="startButton">ENTER THE TERMINAL</button>
+      <div class="eyebrow">A FIRST-PERSON ESCAPE GAME</div>
+      <h1 class="game-title">Turbulence</h1>
+      <p>Flight EV-312 to Halifax is boarding. Something about tonight's trip is already going wrong.</p>
+      <button id="startButton">NEW GAME</button>
       <div class="start-help">WASD MOVE · MOUSE LOOK · E INTERACT / READ · T BOARDING PASS</div>
     </div>
   </div>
+  <div id="fade" class="fade" hidden></div>
+  <div id="introCard" class="intro-card" hidden><div class="eyebrow">ROOM 01</div><div class="intro-title">Gate 03</div><div class="intro-sub">Concourse C · 20:15</div></div>
+  <div id="objective" class="objective" hidden><div class="eyebrow">OBJECTIVE</div><p>Your boarding pass is missing its seat number, and the gate agent won't let you board without it. You know what kind of seat you always book. Look around the gate.</p></div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

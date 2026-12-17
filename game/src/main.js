@@ -416,19 +416,22 @@ function makeAircraftExterior() {
     g.fillText('EV', w / 2, h / 2 + 20); g.fillStyle = '#f3b234'; g.fillRect(w * 0.2, h * 0.82, w * 0.6, 26);
   }, 512, 512);
   for (const side of [-1, 1]) {
-    const p = plane('Tail logo', [ax + side * 0.42, ay + 7.2, AC.tailZ + 9.4], [3.2, 3.2], logo, [0, side * Math.PI / 2, 0]);
+    const p = plane('Tail logo', [ax + side * 0.34, ay + 6.6, AC.tailZ + 9.9], [2.6, 2.6], logo, [0, side * Math.PI / 2, 0]);
     p.material.transparent = true;
     const stab = sweptPlan([[0, 0], [side * 8, 3.2], [side * 8, 5], [0, 5.6]], 0.22, wingMat, 'Stabiliser');
     stab.rotation.x = Math.PI / 2; stab.position.set(ax, ay + 1.6, AC.tailZ + 4.6);
   }
-  // Fuselage titles
+  // Fuselage titles above the upper-deck windows, laid flat against the curved skin so nothing is cut off
   const titles = canvasTexture((g, w, h) => {
-    g.clearRect(0, 0, w, h); g.fillStyle = '#13294f'; g.font = 'italic 800 150px "Segoe UI", Arial, sans-serif'; g.textBaseline = 'middle';
-    g.fillText('EV AIR', 20, h / 2); g.fillStyle = '#1f63d6'; g.font = '600 70px "Segoe UI", Arial, sans-serif'; g.fillText('EXIT VELOCITY', 560, h / 2 + 10);
-  }, 1100, 220);
+    g.clearRect(0, 0, w, h); g.fillStyle = '#13294f'; g.font = 'italic 800 150px "Segoe UI", Arial, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EV AIR', w / 2, h / 2 - 8);
+    g.fillStyle = '#f3b234'; g.fillRect(w * 0.22, h - 34, w * 0.56, 14);
+  }, 900, 220);
   for (const side of [-1, 1]) {
-    const t = plane('Fuselage titles', [ax + side * (skinXOut(5.0) + 0.03), 5.0, -12], [6, 1.2], titles, [0, side * Math.PI / 2, 0]);
-    t.material.transparent = true; t.rotation.z = 0;
+    const y = 4.62, sx = skinXOut(y), nx = side * sx / (R * R), ny = (y - ay) / (R * SY) ** 2, nl = Math.hypot(nx, ny);
+    const t = plane('Fuselage titles', [ax + side * sx + 0.07 * nx / nl, y + 0.07 * ny / nl, -12], [3.6, 0.88], titles);
+    t.lookAt(t.position.x + nx / nl, t.position.y + ny / nl, -12);
+    t.material.transparent = true; t.material.side = THREE.FrontSide;
   }
 
   // Landing gear: twin nose wheels and four-wheel main bogies
@@ -1357,7 +1360,8 @@ const promptEl = document.querySelector('#prompt');
 let lastPrompt = '';
 function setPrompt(html) { if (html !== lastPrompt) { promptEl.innerHTML = html; promptEl.hidden = !html; lastPrompt = html; } }
 function updatePrompt() {
-  if (startScreen && !startScreen.hidden) return setPrompt('');
+  if (!gameStarted) return setPrompt('');
+  if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
   if (terminalActive) return setPrompt('<kbd>Click</kbd> the keys or type a seat &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Backspace</kbd> delete &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
@@ -1422,11 +1426,54 @@ renderer.domElement.addEventListener('click', () => {
   if (!controls.isLocked) { controls.lock(); return; }
   if (target) interact(target);
 });
-document.querySelector('#startButton').addEventListener('click', () => controls.lock());
-controls.addEventListener('lock', () => { startScreen.hidden = true; renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); });
+// New Game: the menu sits over a view of EV-312 at the gate; starting glides the camera across the apron,
+// through the terminal glass and down to the player's spot in the gate lounge.
+const INTRO = {
+  duration: 6.5,
+  path: new THREE.CatmullRomCurve3([[-8, 2.6, -54], [-11.5, 3.8, -31], [-10.5, 3.5, -9], [-3.5, 2.7, 4.2], [0, 1.66, 8.4]].map(p => new THREE.Vector3(...p))),
+  look: new THREE.CatmullRomCurve3([[-8, 3.0, -24], [-21, 2.4, -19], [-2, 1.8, -6], [0, 1.6, -2], [0, 1.66, 0]].map(p => new THREE.Vector3(...p))),
+};
+let introT = -1, introStart = 0, gameStarted = false;
+const fadeEl = document.querySelector('#fade'), introCard = document.querySelector('#introCard'), objectiveEl = document.querySelector('#objective');
+function setIntroCamera(t) {
+  const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // ease in-out
+  camera.position.copy(INTRO.path.getPoint(e));
+  camera.lookAt(INTRO.look.getPoint(e));
+}
+function startNewGame() {
+  if (gameStarted) return;
+  gameStarted = true; introT = 0; introStart = performance.now();
+  startScreen.classList.add('leaving');
+  setTimeout(() => { startScreen.hidden = true; }, 650);
+  introCard.hidden = false; requestAnimationFrame(() => introCard.classList.add('show'));
+  setTimeout(() => introCard.classList.remove('show'), 4200);
+  setTimeout(() => { introCard.hidden = true; }, 5400);
+}
+function finishIntro() {
+  introT = -1; feetY = 0;
+  camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
+  introCard.classList.remove('show');
+  objectiveEl.hidden = false; setTimeout(() => objectiveEl.classList.add('show'), 40);
+  setTimeout(() => objectiveEl.classList.remove('show'), 9000);
+}
+function updateIntro(dt) {
+  if (introT < 0) return false;
+  introT = Math.min(1, (performance.now() - introStart) / 1000 / INTRO.duration);
+  setIntroCamera(introT);
+  if (introT >= 1) finishIntro();
+  return true;
+}
+// Page load: fade in on the menu view
+setIntroCamera(0);
+fadeEl.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => fadeEl.classList.add('clear')));
+setTimeout(() => { fadeEl.hidden = true; }, 1600);
+document.querySelector('#startButton').addEventListener('click', () => { startNewGame(); controls.lock(); });
+controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
 addEventListener('keydown', e => {
+  if (!gameStarted) return;
+  if (introT >= 0) { if (e.code === 'Space') finishIntro(); return; }
   if (terminalActive) {
     if (e.key === 'Escape') { closeTerminal(); return; }
     if (e.key === 'Enter') { submitSeat(); return; }
@@ -1504,7 +1551,8 @@ function tick() {
     if (remaining <= 0) { retryAt = 0; retrySecondsShown = 0; renderMonitor(); }
     else if (remaining !== retrySecondsShown) { retrySecondsShown = remaining; renderMonitor(); }
   }
-  if (controls.isLocked && !terminalActive) { if (!seated) move(dt); target = inspecting || seated ? null : rayTarget(false); }
+  if (!gameStarted || updateIntro(dt)) target = null;
+  else if (controls.isLocked && !terminalActive) { if (!seated) move(dt); target = inspecting || seated ? null : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   updatePrompt();
@@ -1523,6 +1571,7 @@ const solutions = allSolutions();
 if (solutions.length !== 1 || solutions[0] !== ANSWER) console.error('Seat puzzle has', solutions, 'solutions; expected only', ANSWER);
 // Debug hooks for playtesting from the console.
 window.__gate = {
+  skipIntro() { startNewGame(); finishIntro(); },
   checkSeat, allSolutions, camera, BIN_ANSWER, get binOpen() { return binOpen; }, dials: () => dialValues.map(v => PICTURES[v]),
   get checkedIn() { return checkedIn; },
   look(x, z, tx, ty, tz, feet = 0) { feetY = feet; camera.position.set(x, feet + EYE, z); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); },

@@ -1,4 +1,4 @@
-# Exit Velocity — Gate 03 First-Person Playtest
+# Turbulence — First-Person Playtest
 
 A first-person Three.js blockout of the game's opening: an airport terminal at Gate 03. The player's boarding pass is missing its seat number, and the gate agent won't let them board until they name it. All clues and controls live on objects in the terminal; there is no side HUD or puzzle panel.
 
