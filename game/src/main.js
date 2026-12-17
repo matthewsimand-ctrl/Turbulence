@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ANSWER, CABINS, AGENT_LINES, checkSeat, isTaken, allSolutions } from './seatPuzzle.js';
-import { PICTURES, DIALS, WINDOWS, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
+import { PICTURES, DIALS, WINDOWS, TAB_COLOURS, RAMP_ORDER, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
 
 // ---------------------------------------------------------------------------
 // Renderer, camera, controls
@@ -196,7 +196,7 @@ function seatChartTexture() {
     for (const cabin of CABINS) {
       const letters = cabin.letters.split('');
       const xs = {}; let x = 150;
-      for (const L of letters) { xs[L] = x; x += seatW + 12; if (L === cabin.aisleAfter) x += 60; }
+      for (const L of letters) { xs[L] = x; x += seatW + 12; if (cabin.aisleAfter.includes(L)) x += 50; }
       const xEnd = x - 12;
       g.fillStyle = '#132c5a'; g.font = '700 30px "Segoe UI", Arial, sans-serif'; g.fillText(cabin.name.toUpperCase(), 52, y + 26);
       g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a6064';
@@ -255,11 +255,11 @@ const CABIN = {
   front: -31, back: 6, cockpitWall: -27.5, upperFront: -27,
   rowZ(row) { return row <= 7 ? WIN_Z0 + 0.1 + (row - 1) * 2 * WIN_PITCH : WIN_Z0 + 0.1 + (18 + row - 10) * WIN_PITCH; },
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
-  business: { A: -3.1, B: -2.25, C: 2.25, D: 3.1 },
-  economy: { A: -3.22, B: -2.68, C: -2.14, D: 2.14, E: 2.68, F: 3.22 },
+  business: { A: -3.2, B: -2.2, C: 2.2, D: 3.2 },
+  economy: { A: -3.25, B: -2.72, C: -0.27, D: 0.27, E: 2.72, F: 3.25 },
   aisle: 1.85, // half-width of the aisle (edge of the seat blocks and overhead bins)
   // staircase to the upper deck, on the port side behind the cockpit (x relative to the centreline)
-  stair: { x0: -3.3, x1: -1.8, z0: -26.6, z1: -22.0 },
+  stair: { x0: -3.3, x1: -1.8, z0: -25.6, z1: -21.0 },
 };
 
 function makeShell() {
@@ -560,47 +560,86 @@ function baggageDolly(x, z, rotY, i, mat, covered = true) {
   return g;
 }
 function vehicleCab(g, x, colourMat) {
-  rbox('Vehicle cab', [1.9, 1.5, 1.7], [x, 1.35, 0], colourMat, 0.12, g);
-  box('Cab windscreen', [0.05, 0.6, 1.5], [x + 0.95, 1.65, 0], M.screenBlack, { parent: g });
-  for (const dz of [-0.75, 0.75]) cylinder('Vehicle wheel', 0.42, 0.42, 0.3, [x, 0.42, dz], M.black, 16, g).rotation.x = Math.PI / 2;
+  rbox('Vehicle cab', [1.6, 1.6, 2.0], [x, 1.45, 0], colourMat, 0.14, g);
+  box('Cab windscreen', [0.04, 0.7, 1.7], [x + 0.81, 1.8, 0], M.screenBlack, { parent: g });
+  for (const dz of [-0.98, 0.98]) box('Cab side window', [1.0, 0.55, 0.03], [x + 0.1, 1.8, dz], M.screenBlack, { parent: g });
+}
+function vehicleWheels(g, xs, r = 0.45) {
+  for (const x of xs) for (const dz of [-0.9, 0.9]) cylinder('Vehicle wheel', r, r, 0.3, [x, r, dz], M.black, 16, g).rotation.x = Math.PI / 2;
+}
+// A painted word on both sides of a vehicle body
+function vehicleLabel(g, text, x, y, halfWidth, size, colours = {}) {
+  const tex = signTexture(text, { size: 120, w: 640, h: 180, ...colours });
+  for (const s of [-1, 1]) plane('Vehicle lettering', [x, y, s * (halfWidth + 0.01)], size, tex, [0, s < 0 ? Math.PI : 0, 0], g).material.side = THREE.FrontSide;
 }
 function makeApronVehicles() {
-  const out = AC.x + 9.0; // a good way out from the starboard side, so you look down on it from the window
-  const at = keyWindowZ;
   for (const w of WINDOWS) {
-    if (w.side !== 1) continue;
-    // the stair truck sits further out, clear of the inner engine
-    const z = at(w.seat), g = new THREE.Group(); g.position.set(out + (w.view === 'stair truck' ? 2.5 : 0), APRON_Y, z); g.name = `Apron ${w.view}`; world.add(g);
+    // Parked straight out from its key window and side-on to it, so you see the same profile as the dial picture
+    const g = new THREE.Group(), dist = w.view === 'aircraft' ? 11 : 9.5;
+    g.position.set(AC.x + w.side * dist, APRON_Y, keyWindowZ(w.seat) + (w.view === 'fuel truck' ? 0.3 : 0));
+    g.rotation.y = Math.PI / 2; g.name = `Apron ${w.view}`; world.add(g);
     if (w.view === 'fuel truck') {
-      const red = material('#c8432e', 0.5, 0.1);
-      vehicleCab(g, -2.4, red);
-      box('Truck chassis', [6.0, 0.4, 2.0], [0.2, 0.7, 0], M.darkSteel, { parent: g });
-      const tank = cylinder('Fuel tank', 1.0, 1.0, 4.2, [0.9, 1.9, 0], material('#e9ecee', 0.3, 0.6), 24, g); tank.rotation.z = Math.PI / 2;
-      box('Tank stripe', [4.22, 0.25, 2.04], [0.9, 1.9, 0], red, { parent: g });
-      for (const dx of [0.4, 2.2]) for (const dz of [-0.85, 0.85]) cylinder('Vehicle wheel', 0.45, 0.45, 0.3, [dx, 0.45, dz], M.black, 16, g).rotation.x = Math.PI / 2;
-      const hose = cylinder('Fuel hose', 0.07, 0.07, 3.2, [-1.6, 1.0, 1.1], M.black, 8, g); hose.rotation.z = 1.2;
+      const red = material('#c8432e', 0.5, 0.1), white = material('#eef1f3', 0.3, 0.5);
+      box('Truck chassis', [4.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
+      vehicleCab(g, 1.4, red);
+      const tank = cylinder('Fuel tank', 0.9, 0.9, 2.9, [-0.75, 1.85, 0], white, 28, g); tank.rotation.z = Math.PI / 2;
+      for (const x of [-2.0, 0.5]) { const band = cylinder('Tank band', 0.92, 0.92, 0.18, [x, 1.85, 0], red, 28, g); band.rotation.z = Math.PI / 2; }
+      vehicleLabel(g, 'JET A-1', -0.75, 1.85, 0.9, [1.7, 0.48], { bg: '#eef1f3', color: '#c8432e' });
+      vehicleWheels(g, [-1.6, -0.6, 1.4]);
     } else if (w.view === 'baggage cart') {
-      const tug = material('#3d6fb6', 0.5, 0.1);
-      rbox('Baggage tug', [1.8, 1.0, 1.4], [-2.8, 0.9, 0], tug, 0.1, g);
-      for (const dz of [-0.6, 0.6]) cylinder('Vehicle wheel', 0.35, 0.35, 0.25, [-2.8, 0.35, dz], M.black, 14, g).rotation.x = Math.PI / 2;
-      for (let i = 0; i < 2; i++) { const d = baggageDolly(0, 0, Math.PI / 2, i, material('#e3b11b', 0.5, 0.1), false); world.remove(d); d.position.set(-0.6 + i * 2.5, 0, 0); g.add(d); }
+      rbox('Baggage tug', [1.6, 1.0, 1.5], [2.3, 0.9, 0], material('#3d6fb6', 0.5, 0.1), 0.12, g);
+      box('Tug seat back', [0.1, 0.6, 1.0], [1.9, 1.7, 0], M.black, { parent: g });
+      vehicleWheels(g, [1.9, 2.7], 0.35);
+      const bagMats = [M.suitcaseRed, M.suitcaseNavy, material('#2f9a55', 0.35, 0.05), material('#e3b11b', 0.35, 0.05)];
+      [0.3, -2.0].forEach((x, i) => {
+        const d = baggageDolly(0, 0, Math.PI / 2, i, material('#9aa3a8', 0.5, 0.3), false); world.remove(d); d.position.set(x, 0, 0); g.add(d);
+        for (let b = 0; b < 4; b++) rbox('Bag', [0.62, 0.42, 0.44], [x - 0.6 + (b % 2) * 1.1, 0.83 + Math.floor(b / 2) * 0.43, (b % 2 ? 0.3 : -0.3)], bagMats[(b + i) % 4], 0.06, g);
+      });
     } else if (w.view === 'stair truck') {
       const white = material('#f1f1ee', 0.5, 0.1);
-      vehicleCab(g, -2.6, material('#2f9a55', 0.5, 0.1));
-      box('Truck chassis', [6.0, 0.4, 2.0], [0, 0.7, 0], M.darkSteel, { parent: g });
-      for (const dx of [1.6, 2.4]) for (const dz of [-0.85, 0.85]) cylinder('Vehicle wheel', 0.42, 0.42, 0.3, [dx, 0.42, dz], M.black, 16, g).rotation.x = Math.PI / 2;
-      const len = 6.2, rise = 4.4, ang = Math.atan2(rise, len);
-      const stairs = box('Stair ramp', [len * 1.0, 0.25, 1.4], [0.4, 0.9 + rise / 2, 0], white, { parent: g }); stairs.rotation.z = -ang;
-      for (let i = 0; i < 16; i++) box('Stair tread', [0.3, 0.05, 1.4], [0.4 - len / 2 + i * len / 16, 1.1 + rise - i * rise / 16, 0], M.darkSteel, { parent: g, cast: false });
-      for (const dz of [-0.72, 0.72]) { const r = box('Stair rail', [len, 0.05, 0.05], [0.4, 1.9 + rise / 2, dz], white, { parent: g }); r.rotation.z = -ang; }
-      box('Stair platform', [1.3, 0.2, 1.6], [-2.9, 1.0 + rise, 0], white, { parent: g });
+      box('Truck chassis', [4.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
+      vehicleCab(g, 1.5, material('#2f9a55', 0.5, 0.1));
+      vehicleWheels(g, [-1.5, 1.5]);
+      const x0 = 0.6, x1 = -1.6, y0 = 1.0, y1 = 4.2, len = Math.hypot(x0 - x1, y1 - y0), ang = Math.atan2(y1 - y0, x0 - x1);
+      const ramp = box('Stair ramp', [len, 0.2, 1.4], [(x0 + x1) / 2, (y0 + y1) / 2, 0], white, { parent: g }); ramp.rotation.z = -ang;
+      for (let i = 0; i <= 12; i++) { const t = i / 12; box('Stair tread', [0.32, 0.06, 1.4], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.14, 0], M.darkSteel, { parent: g, cast: false }); }
+      for (const dz of [-0.72, 0.72]) {
+        const r = box('Stair rail', [len, 0.06, 0.06], [(x0 + x1) / 2, (y0 + y1) / 2 + 0.95, dz], white, { parent: g }); r.rotation.z = -ang;
+        for (const t of [0.1, 0.5, 0.9]) box('Rail post', [0.05, 0.95, 0.05], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.5, dz], white, { parent: g });
+      }
+      box('Stair platform', [1.2, 0.18, 1.6], [x1 - 0.5, y1, 0], white, { parent: g });
+      for (const dz of [-0.78, 0.78]) box('Platform rail', [1.2, 0.06, 0.05], [x1 - 0.5, y1 + 0.95, dz], white, { parent: g });
+      box('Platform legs', [0.15, y1 - 0.9, 0.15], [x1 - 0.5, (y1 + 0.9) / 2, 0], M.darkSteel, { parent: g });
     } else if (w.view === 'traffic cone') {
       const orange = material('#ff6a1a', 0.5, 0), stripe = material('#f6f6f2', 0.4, 0);
-      for (const [dx, dz, s] of [[0, 0, 1.6], [-2.2, -1.3, 1.0], [-2.2, 1.3, 1.0], [2.0, 0, 1.0]]) {
-        cylinder('Traffic cone', 0.05 * s, 0.32 * s, 0.9 * s, [dx, 0.05 + 0.45 * s, dz], orange, 18, g);
-        cylinder('Cone stripe', 0.15 * s, 0.2 * s, 0.14 * s, [dx, 0.05 + 0.5 * s, dz], stripe, 18, g);
-        box('Cone base', [0.7 * s, 0.06, 0.7 * s], [dx, 0.03, dz], orange, { parent: g });
+      for (let i = 0; i < 5; i++) {
+        const x = -2 + i, s = 1.4;
+        cylinder('Traffic cone', 0.05 * s, 0.3 * s, 0.9 * s, [x, 0.05 + 0.45 * s, 0], orange, 18, g);
+        cylinder('Cone stripe', 0.14 * s, 0.19 * s, 0.14 * s, [x, 0.05 + 0.5 * s, 0], stripe, 18, g);
+        box('Cone base', [0.7 * s, 0.07, 0.7 * s], [x, 0.035, 0], orange, { parent: g });
       }
+    } else if (w.view === 'catering truck') {
+      const white = material('#f4f4f1', 0.45, 0.05), orange = material('#ef7a1f', 0.5, 0.05);
+      box('Truck chassis', [4.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
+      vehicleCab(g, 1.5, white);
+      vehicleWheels(g, [-1.5, 1.5]);
+      rbox('Catering box', [3.0, 1.7, 2.1], [-0.6, 3.15, 0], white, 0.06, g);
+      box('Catering stripe', [3.02, 0.25, 2.12], [-0.6, 2.75, 0], orange, { parent: g });
+      vehicleLabel(g, 'CATERING', -0.6, 3.45, 1.05, [2.2, 0.6], { bg: '#f4f4f1', color: '#ef7a1f' });
+      for (const dz of [-0.9, 0.9]) for (const r of [0.52, -0.52]) { const leg = box('Scissor lift', [2.4, 0.08, 0.08], [-0.6, 1.8, dz], M.darkSteel, { parent: g }); leg.rotation.z = r; }
+    } else if (w.view === 'aircraft') {
+      // A small business jet parked across the apron
+      const white = material('#f4f6f7', 0.35, 0.2), red = material('#c8432e', 0.45, 0.1);
+      const body = cylinder('Jet fuselage', 0.7, 0.7, 6.0, [0, 1.6, 0], white, 24, g); body.rotation.z = Math.PI / 2;
+      const nose = cylinder('Jet nose', 0.05, 0.7, 1.4, [3.7, 1.55, 0], white, 24, g); nose.rotation.z = -Math.PI / 2;
+      const tail = cylinder('Jet tail cone', 0.7, 0.2, 1.6, [-3.8, 1.75, 0], white, 24, g); tail.rotation.z = -Math.PI / 2;
+      box('Jet wing', [1.5, 0.1, 7.5], [0.2, 1.15, 0], white, { parent: g });
+      box('Jet fin', [1.2, 1.6, 0.1], [-4.0, 2.8, 0], red, { parent: g });
+      box('Jet tailplane', [0.8, 0.08, 2.8], [-4.3, 3.6, 0], red, { parent: g });
+      for (const dz of [-0.95, 0.95]) { const e = cylinder('Jet engine', 0.32, 0.32, 1.3, [-2.6, 2.0, dz], material('#c3c7c8', 0.4, 0.4), 16, g); e.rotation.z = Math.PI / 2; }
+      for (let i = 0; i < 6; i++) for (const s of [-1, 1]) box('Jet window', [0.22, 0.18, 0.02], [1.8 - i * 0.6, 1.8, s * 0.69], M.screenBlack, { parent: g, cast: false });
+      box('Jet cheatline', [6.0, 0.12, 1.42], [0, 1.45, 0], red, { parent: g });
+      for (const x of [2.8, -0.4]) { cylinder('Jet gear', 0.05, 0.05, 1.0, [x, 0.5, 0], M.darkSteel, 8, g); const wh = cylinder('Jet wheel', 0.25, 0.25, 0.2, [x, 0.25, 0], M.black, 12, g); wh.rotation.x = Math.PI / 2; }
     }
   }
 }
@@ -657,25 +696,34 @@ function makeJetBridge() {
   box('Jet bridge wall A left', [0.12, wallH, z0 - zNear], [-half, wallH / 2, (z0 + zNear) / 2], bridgeWall);
   box('Jet bridge wall A right', [0.12, wallH, z0 - zFar], [half, wallH / 2, (z0 + zFar) / 2], bridgeWall);
   box('Jet bridge roof A', [2 * half + 0.2, 0.15, z0 - zFar], [0, wallH + 0.07, (z0 + zFar) / 2], bridgeWall, { cast: false });
-  // Section running out to the aircraft
-  const len = half - xEnd, cx = (half + xEnd) / 2;
+  // Section running out to the aircraft. The floor reaches the door; the walls and roof stop just outside the
+  // fuselage skin, so nothing pokes through the hull into the cabin, and the bellows close the gap below.
+  const xSkin = AC.x + AC.r + 0.05;
+  const skinOut = y => AC.r * Math.sqrt(Math.max(0, 1 - ((AC.cy - y) / (AC.r * AC.sy)) ** 2));
+  const len = half - xEnd, cx = (half + xEnd) / 2, wlen = half - xSkin, wcx = (half + xSkin) / 2;
   box('Jet bridge floor B', [len, 0.2, 2 * half], [cx, -0.1, zTurn], bridgeFloor);
-  box('Jet bridge wall B far', [len, wallH, 0.12], [cx, wallH / 2, zFar], bridgeWall);
-  box('Jet bridge wall B near', [-half - xEnd, wallH, 0.12], [(xEnd - half) / 2, wallH / 2, zNear], bridgeWall);
-  box('Jet bridge threshold', [0.5, 0.2, 2 * AC.doorHalf], [xEnd - 0.15, -0.1, zTurn], M.darkSteel);
-  box('Jet bridge roof B', [len, 0.15, 2 * half + 0.2], [cx, wallH + 0.07, zTurn], bridgeWall, { cast: false });
+  box('Jet bridge wall B far', [wlen, wallH, 0.12], [wcx, wallH / 2, zFar], bridgeWall);
+  box('Jet bridge wall B near', [-half - xSkin, wallH, 0.12], [(xSkin - half) / 2, wallH / 2, zNear], bridgeWall);
+  box('Jet bridge threshold', [0.5, 0.2, 2 * AC.doorHalf], [xEnd - 0.15, -0.088, zTurn], M.darkSteel);
+  box('Jet bridge roof B', [-half - 0.1 - xSkin, 0.15, 2 * half + 0.2], [(xSkin - half - 0.1) / 2, wallH + 0.07, zTurn], bridgeWall, { cast: false });
   for (let x = -2.5; x > xEnd + 1; x -= 0.18) box('Jet bridge rib', [0.05, 0.05, 2 * half], [x, wallH - 0.05, zTurn], M.darkSteel, { cast: false });
   // Windows along the near wall, looking out over the apron
   for (let x = -3.5; x > xEnd + 1.5; x -= 2.2) box('Jet bridge window', [1.4, 0.7, 0.02], [x, 1.55, zNear - 0.07], material('#bfe3f7', 0.2, 0, '#bfe3f7', 0.6), { cast: false });
   for (let x = -2; x > xEnd + 1; x -= 3) cylinder('Jet bridge light', 0.25, 0.25, 0.04, [x, wallH - 0.02, zTurn], M.led, 16);
-  // Support legs down to the apron and a flexible bellows at the aircraft end
+  // Support legs down to the apron
   for (const x of [-9, -13, -17]) for (const dz of [-0.9, 0.9]) cylinder('Jet bridge leg', 0.12, 0.12, -APRON_Y, [x, APRON_Y / 2 - 0.1, zTurn + dz], M.darkSteel, 10);
-  // Flexible bellows frame where the bridge meets the aircraft
-  for (const dz of [-half, half]) box('Jet bridge bellows side', [0.6, wallH + 0.3, 0.15], [xEnd + 0.3, wallH / 2, zTurn + dz], M.black);
-  box('Jet bridge bellows top', [0.6, 0.2, 2 * half + 0.15], [xEnd + 0.3, wallH + 0.1, zTurn], M.black);
+  // Flexible bellows where the bridge meets the aircraft, stepped in to follow the curve of the skin
+  for (const dz of [-half, half]) {
+    box('Jet bridge bellows side', [0.6, wallH + 0.3, 0.15], [xSkin + 0.3, wallH / 2, zTurn + dz], M.black);
+    for (let y = 0; y < wallH; y += 0.25) {
+      const x0 = AC.x + skinOut(y + 0.25) + 0.04;
+      if (xSkin - x0 > 0.02) box('Jet bridge bellows seal', [xSkin - x0, 0.25, 0.15], [(x0 + xSkin) / 2, y + 0.125, zTurn + dz], M.black, { cast: false });
+    }
+  }
+  box('Jet bridge bellows top', [0.6, 0.2, 2 * half + 0.15], [xSkin + 0.3, wallH + 0.1, zTurn], M.black);
   // Accordion canopy: stacked rubber folds around the bellows frame
   for (let i = 0; i < 6; i++) {
-    const x = xEnd + 0.05 + i * 0.1, grow = 0.06 + (i % 2) * 0.05;
+    const x = xSkin + 0.05 + i * 0.1, grow = 0.06 + (i % 2) * 0.05;
     for (const dz of [-half - grow, half + grow]) box('Canopy fold', [0.07, wallH + 0.3 + 2 * grow, 0.08], [x, wallH / 2 + 0.05, zTurn + dz], M.rubber, { cast: false });
     box('Canopy fold', [0.07, 0.08, 2 * (half + grow) + 0.08], [x, wallH + 0.2 + grow, zTurn], M.rubber, { cast: false });
   }
@@ -702,6 +750,7 @@ const cabinMat = {
   brass: material('#c9a25a', 0.3, 0.9), leather: material('#7a4b2e', 0.55, 0.05), panel: material('#22262c', 0.5, 0.3),
   glassRail: new THREE.MeshPhysicalMaterial({ color: '#cfe8f2', roughness: 0.05, transparent: true, opacity: 0.25, depthWrite: false }),
   warmLight: material('#ffffff', 0.3, 0, '#fff1d6', 0.8), lavWall: material('#cbb99d', 0.5, 0.05), rope: material('#9b1f2a', 0.7, 0),
+  pillow: material('#b8862b', 0.8, 0),
 };
 cabinMat.reveal.side = THREE.DoubleSide; cabinMat.bezel.side = THREE.DoubleSide;
 M.brass = cabinMat.brass;
@@ -738,16 +787,32 @@ function hangingSign(name, pos, size, tex, rotY = 0, ceilingY = null, backTex = 
   }
   return g;
 }
-function cabinSeat(x, z, business, name, y0 = 0, matOverride) {
+function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
   const g = new THREE.Group(); g.position.set(x, y0, z); g.name = name; world.add(g);
-  const d = business ? { w: 0.78, depth: 0.8, backH: 1.0, backZ: 0.36, head: 1.5 } : { w: 0.46, depth: 0.5, backH: 0.75, backZ: 0.22, head: 1.22 };
+  const d = business ? { w: 0.72, depth: 0.8, backH: 1.0, backZ: 0.36, head: 1.5 } : { w: 0.46, depth: 0.5, backH: 0.75, backZ: 0.22, head: 1.22 };
   const mat = matOverride || (business ? cabinMat.bizSeat : cabinMat.ecoSeat);
   rbox(`${name} base`, [d.w - 0.08, 0.3, d.depth - 0.1], [0, 0.18, 0], M.darkSteel, 0.03, g);
-  rbox(`${name} cushion`, [d.w, 0.14, d.depth - 0.04], [0, 0.4, -0.02], mat, 0.05, g);
-  const back = rbox(`${name} back`, [d.w, d.backH, 0.14], [0, 0.45 + d.backH / 2, d.backZ], mat, 0.05, g);
+  rbox(`${name} cushion`, [d.w, business ? 0.18 : 0.12, d.depth - 0.04], [0, business ? 0.42 : 0.4, -0.02], mat, business ? 0.07 : 0.04, g);
+  const back = rbox(`${name} back`, [d.w, d.backH, business ? 0.2 : 0.1], [0, 0.45 + d.backH / 2, d.backZ], mat, business ? 0.08 : 0.04, g);
   back.rotation.x = 0.12;
   rbox(`${name} headrest`, [d.w * 0.8, 0.18, 0.1], [0, d.head, d.backZ + 0.07], business ? cabinMat.bizShell : mat, 0.04, g);
-  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.07, 0.08, d.depth * 0.75], [s * (d.w / 2 + 0.02), 0.62, 0], business ? cabinMat.bizShell : M.darkSteel, 0.02, g);
+  if (!business) {
+    for (const s of [-1, 1]) box(`${name} armrest`, [0.05, 0.05, d.depth * 0.7], [s * (d.w / 2 + 0.02), 0.6, 0], M.darkSteel, { parent: g });
+    return g;
+  }
+  // Business: a cream privacy shell with walnut trim, padded armrests, a cushion, and a reading lamp between pairs
+  rbox(`${name} shell`, [d.w + 0.1, 1.42, 0.06], [0, 0.71, d.backZ + 0.16], cabinMat.bizShell, 0.03, g);
+  box(`${name} shell trim`, [d.w + 0.12, 0.03, 0.08], [0, 1.43, d.backZ + 0.16], cabinMat.barWood, { parent: g });
+  for (const s of [-1, 1]) {
+    rbox(`${name} wing`, [0.04, 1.0, d.depth + 0.1], [s * (d.w / 2 + 0.03), 0.5, 0.02], cabinMat.bizShell, 0.015, g);
+    box(`${name} wing trim`, [0.06, 0.025, d.depth + 0.1], [s * (d.w / 2 + 0.03), 1.01, 0.02], cabinMat.barWood, { parent: g });
+    rbox(`${name} armrest`, [0.09, 0.07, d.depth * 0.7], [s * (d.w / 2 - 0.04), 0.66, 0], cabinMat.leather, 0.03, g);
+  }
+  rbox(`${name} cushion pillow`, [d.w * 0.55, 0.26, 0.09], [0, 0.82, d.backZ - 0.14], cabinMat.pillow, 0.04, g).rotation.x = 0.12;
+  if (lamp) {
+    cylinder(`${name} lamp stem`, 0.012, 0.012, 0.22, [d.w / 2 + 0.03, 1.12, -0.2], M.brass, 8, g);
+    cylinder(`${name} lamp shade`, 0.04, 0.06, 0.07, [d.w / 2 + 0.03, 1.25, -0.2], cabinMat.warmLight, 14, g).castShadow = false;
+  }
   return g;
 }
 function seatedPassenger(x, z, business, seed) {
@@ -911,9 +976,15 @@ function makeStairs() {
   const rope = cylinder('Velvet rope', 0.025, 0.025, width - 0.24, [xc, 0.88, ropeZ], cabinMat.rope, 10); rope.rotation.z = Math.PI / 2;
   const closedCard = lockedCard('Upper deck', ['Closed for boarding.', 'The Sky Bar and the upper lounge', 'open after take-off.']);
   clue(rope, closedCard, 'Read the rope sign');
-  const ropeSign = wallSign('Rope sign', [xc, 0.7, ropeZ - 0.03], [0.5, 0.2], signTexture('UPPER DECK', { sub: 'Opens after take-off', size: 80, subSize: 46, h: 200 }), Math.PI);
-  clue(ropeSign, closedCard, 'Read the rope sign');
-  lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.05, S.z0 + 0.5, MAIN, () => { rope.visible = false; ropeSign.visible = false; });
+  // A sign on a stand in front of the rope, at eye height, with room in front of it to stand and read it
+  const stand = new THREE.Group(); stand.position.set(xc, 0, ropeZ - 0.4); stand.rotation.y = Math.PI; world.add(stand);
+  cylinder('Sign stand pole', 0.025, 0.025, 1.2, [0, 0.6, 0], M.brass, 10, stand);
+  cylinder('Sign stand base', 0.2, 0.22, 0.03, [0, 0.015, 0], M.brass, 20, stand);
+  box('Sign stand board', [0.74, 0.5, 0.03], [0, 1.35, -0.02], cabinMat.panel, { parent: stand });
+  const ropeSign = wallSign('Rope sign', [0, 1.35, 0.0], [0.7, 0.46], signTexture('UPPER DECK', { sub: 'Opens after take-off', size: 90, subSize: 50, w: 512, h: 336 }));
+  world.remove(ropeSign); stand.add(ropeSign);
+  clue(ropeSign, closedCard, 'Read the sign');
+  lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.55, S.z0 + 0.5, MAIN, () => { rope.visible = false; stand.visible = false; });
   wallSign('Upper deck sign', [cx + S.x1 + 0.005, 1.7, S.z1 - 1.0], [1.0, 0.4], signTexture('UPPER DECK · SKY BAR', { sub: 'Opens after take-off', size: 62, subSize: 46, w: 640, h: 256 }), Math.PI / 2);
 }
 
@@ -940,7 +1011,7 @@ function makeUpperDeck() {
   box('Upper ceiling light', [0.16, 0.02, B - front - 0.6], [cx, UPPER_CEIL - 0.03, (B + front) / 2], cabinMat.warmLight, { cast: false });
 
   // Sky Bar: island bar on the starboard side, back bar with bottles, stools
-  const barZ0 = -20.4, barZ1 = -14.4, barX = cx + 2.0, barMid = (barZ0 + barZ1) / 2;
+  const barZ0 = -19.2, barZ1 = -13.2, barX = cx + 2.0, barMid = (barZ0 + barZ1) / 2;
   rbox('Bar counter', [0.7, 1.05, barZ1 - barZ0], [barX, U + 0.525, barMid], cabinMat.barWood, 0.05);
   rbox('Bar top', [0.85, 0.05, barZ1 - barZ0 + 0.15], [barX, U + 1.075, barMid], cabinMat.marble, 0.02);
   box('Bar foot rail', [0.03, 0.03, barZ1 - barZ0], [barX - 0.42, U + 0.25, barMid], M.brass);
@@ -1033,9 +1104,10 @@ function animateShades(dt) {
 let binOpen = false;
 const dialValues = DIALS.map(() => PICTURES.length - 1);
 const dialTextures = DIALS.map(d => PICTURES.map(p => canvasTexture((g, w, h) => {
-  g.fillStyle = d.hex; g.beginPath(); g.roundRect(0, 0, w, h, 34); g.fill();
+  g.fillStyle = '#2b3446'; g.beginPath(); g.roundRect(0, 0, w, h, 34); g.fill();
   g.fillStyle = '#f7f6f1'; g.beginPath(); g.roundRect(22, 22, w - 44, h - 44, 22); g.fill();
-  drawPicture(g, p, w / 2, h / 2 + 6, 170);
+  drawPicture(g, p, w / 2, h / 2 + 18, 150);
+  g.fillStyle = '#2b3446'; g.font = '700 40px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(d.label, w / 2, 66);
 }, 256, 256)));
 function binPlateTexture(open) {
   return canvasTexture((g, w, h) => {
@@ -1054,15 +1126,15 @@ function makeBinLock(faceX, zc) {
   const plate = wallSign('Bin lock plate', [0, 0, 0], [0.3, 0.1], binPlateTexture(false), -Math.PI / 2);
   world.remove(plate); hinge.add(plate); plate.position.set(-0.02, -0.08, 0);
   const card = paperTexture('Overhead bin · Row 5 C D', [
-    { text: 'Four dials, four colours.', size: 44, bold: true },
-    { text: 'Set each dial to what its colour shows you.', size: 38 },
+    { text: 'Four dials, numbered 1 to 4.', size: 44, bold: true },
+    { text: 'Crew: set them in ramp service order.', size: 38 },
     { text: 'Please stow all bags before departure.', size: 38 },
   ], { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
   clue(plate, card, 'Read the bin lock');
   const dials = DIALS.map((d, i) => {
-    const m = plane(`Bin dial ${d.colour}`, [-0.02, -0.29, -0.3 + i * 0.2], [0.17, 0.17], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
+    const m = plane(`Bin dial ${d.label}`, [-0.02, -0.29, -0.3 + i * 0.2], [0.17, 0.17], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
     m.material.side = THREE.FrontSide;
-    m.userData.kind = 'dial'; m.userData.index = i; m.userData.label = `Turn the ${d.colour} dial`;
+    m.userData.kind = 'dial'; m.userData.index = i; m.userData.label = `Turn dial ${d.label}`;
     return m;
   });
   // The bag, hidden in the bin until it opens
@@ -1126,43 +1198,54 @@ function makeCabin() {
   WINDOW_Z.forEach((z, i) => {
     for (const side of [-1, 1]) {
       const key = keyWindow(side, z);
-      const tabHex = key?.tab ? DIALS.find(d => d.colour === key.tab).hex : null;
+      const tabHex = key?.tab ? TAB_COLOURS[key.tab] : null;
       // Shades start in a mix of up and down; the ones with a coloured tab start down so the tabs show.
       cabinWindow(side, z, key?.tab ? false : (i * 7 + (side > 0 ? 3 : 0)) % 5 < 3, tabHex);
     }
   });
 
-  // Overhead bins (two runs, broken by the mid bathrooms) and side ledges
-  const binW = skinX(BIN.y1) - 0.12 - A;
+  // Overhead bins: Business has one run per side; Economy's two aisles get side bins plus a centre bin
+  const ECO_EDGE = 2.49;
+  const bin = (x0, x1, z0, z1) => {
+    rbox('Overhead bin', [x1 - x0, BIN.y1 - BIN.y0, z1 - z0], [(x0 + x1) / 2, (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
+    for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) box('Overhead bin lip', [0.04, 0.05, z1 - z0], [x + (x === x0 ? 0.02 : -0.02), BIN.y0 - 0.02, (z0 + z1) / 2], M.darkSteel, { cast: false });
+  };
+  const wallX = skinX(BIN.y1) - 0.12;
   for (const s of [-1, 1]) {
-    for (const [z0, z1] of [[-17.0, -5.6], [-2.2, 2.4]]) {
-      rbox('Overhead bin', [binW, BIN.y1 - BIN.y0, z1 - z0], [cx + s * (A + binW / 2), (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
-      box('Overhead bin lip', [0.04, 0.05, z1 - z0], [cx + s * (A + 0.02), BIN.y0 - 0.02, (z0 + z1) / 2], M.darkSteel, { cast: false });
-    }
+    bin(s < 0 ? cx - wallX : cx + A, s < 0 ? cx - A : cx + wallX, -17.0, -5.6);
+    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -2.2, 2.4);
     box('Side ledge', [0.12, 0.05, 23], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.0], cabinMat.wall, { cast: false });
   }
+  bin(cx - 0.5, cx + 0.5, -2.2, 2.4);
 
   // Seats, passengers and row placards, straight from the seat map data
   let seed = 0;
   for (const cabin of CABINS) {
     const business = cabin.name === 'Business';
-    const xs = business ? CABIN.business : CABIN.economy;
+    const xs = business ? CABIN.business : CABIN.economy, half = business ? 0.36 : 0.23;
+    // Seat blocks between the aisles: Business A B | C D, Economy A B | C D | E F
+    const sections = []; let cur = '';
+    for (const L of cabin.letters) { cur += L; if (cabin.aisleAfter.includes(L)) { sections.push(cur); cur = ''; } }
+    sections.push(cur);
     for (const row of cabin.rows) {
       const z = CABIN.rowZ(row);
       for (const L of cabin.letters) {
-        const seat = cabinSeat(cx + xs[L], z, business, `Seat ${row}${L}`);
+        const seat = cabinSeat(cx + xs[L], z, business, `Seat ${row}${L}`, 0, null, business && (L === 'A' || L === 'C'));
         if (isTaken(cabin, row, L)) seatedPassenger(cx + xs[L], z, business, seed++ * 7 + row);
         // 5D is the player's seat; the empty 5C beside it sits between 5D and the aisle, so it also leads there.
         if (`${row}${L}` === ANSWER) scene.userData.mySeat = seat;
         if (`${row}${L}` === ANSWER || `${row}${L}` === '5C') { seat.userData.kind = 'seat'; seat.userData.label = 'Take your seat, 5D'; }
         // Business seats block one at a time, so you can step between the rows to a window
-        if (business) block(cx + xs[L] - 0.44, cx + xs[L] + 0.44, z - 0.4, z + 0.42, ...MAIN);
+        if (business) block(cx + xs[L] - 0.41, cx + xs[L] + 0.41, z - 0.42, z + 0.44, ...MAIN);
       }
-      for (const s of [-1, 1]) {
-        const pair = s < 0 ? cabin.letters.slice(0, cabin.letters.indexOf(cabin.aisleAfter) + 1) : cabin.letters.slice(cabin.letters.indexOf(cabin.aisleAfter) + 1);
-        wallSign('Row placard', [cx + s * (A - 0.005), BIN.y1 - 0.12, z + (business ? 0.68 : 0)], [0.34, 0.13], signTexture(`${row}  ${pair.split('').join(' ')}`, { size: 96 }), -s * Math.PI / 2);
-        if (!business) block(s < 0 ? cx - 3.6 : cx + 1.88, s < 0 ? cx - 1.88 : cx + 3.6, z - 0.33, z + 0.33, ...MAIN);
-      }
+      sections.forEach((sec, si) => {
+        const sx = sec.split('').map(L => xs[L]), lo = Math.min(...sx) - half, hi = Math.max(...sx) + half;
+        const label = signTexture(`${row}  ${sec.split('').join(' ')}`, { size: 96 }), pz = z + (business ? 0.68 : 0);
+        // placards on the aisle faces of the bins above this block
+        if (si > 0) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, pz], [0.34, 0.13], label, -Math.PI / 2);
+        if (si < sections.length - 1) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, pz], [0.34, 0.13], label, Math.PI / 2);
+        if (!business) block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.33, z + 0.33, ...MAIN);
+      });
     }
   }
 
@@ -1170,7 +1253,7 @@ function makeCabin() {
   makeBinLock(cx + A, CABIN.rowZ(5));
 
   // Full-size bathrooms where the seat map puts the lavatories. All locked for now.
-  bathroom(-1, -21.6, -18.8, 0, { lock: 'lavForward' });
+  bathroom(-1, -20.6, -17.8, 0, { lock: 'lavForward' });
   bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort' }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard' });
   bathroom(-1, 2.6, 5.4, 0, { lock: 'lavAftPort' }); bathroom(1, 2.6, 5.4, 0, { lock: 'lavAftStarboard' });
   // Economy is behind a drawn curtain for now
@@ -1197,6 +1280,25 @@ function makeCabin() {
   box('Galley worktop', [0.74, 0.04, 3.64], [cx + 3.0, 1.02, -24.3], M.steel);
   rbox('Galley cabinets', [0.45, 0.6, 3.6], [cx + 3.35, 1.95, -24.3], cabinMat.bin, 0.03);
   for (let z = -25.8; z < -22.6; z += 0.6) box('Galley drawer', [0.02, 0.12, 0.5], [cx + 2.64, 0.75, z], M.chrome, { cast: false });
+  // ROOM 02 clue: the crew's ramp service card, clipped to the galley cabinets. It lists shade-tab colours in order.
+  const rampTex = canvasTexture((g, w, h) => {
+    g.fillStyle = '#f7f5ee'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#1d2a44'; g.fillRect(0, 0, w, 70);
+    g.fillStyle = '#ffffff'; g.font = '700 38px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('RAMP SERVICE ORDER', w / 2, 48);
+    g.textAlign = 'left';
+    RAMP_ORDER.forEach((c, i) => {
+      const y = 100 + i * 70;
+      g.fillStyle = '#1d2a44'; g.font = '700 40px "Segoe UI", Arial, sans-serif'; g.fillText(`${i + 1}`, 40, y + 42);
+      g.fillStyle = TAB_COLOURS[c]; g.beginPath(); g.roundRect(90, y + 8, 120, 44, 8); g.fill();
+      g.fillStyle = '#4a5560'; g.font = '30px "Segoe UI", Arial, sans-serif'; g.fillText('see window tab', 230, y + 41);
+    });
+  }, 512, 400);
+  const rampCard = wallSign('Ramp service card', [cx + 3.12, 1.92, -23.0], [0.36, 0.28], rampTex, -Math.PI / 2);
+  clue(rampCard, paperTexture('Ramp service order', [
+    { text: 'Crew card, clipped in the galley:', size: 40, bold: true },
+    ...RAMP_ORDER.map((c, i) => ({ text: `${i + 1}.  ${c[0].toUpperCase() + c.slice(1)} tab`, size: 40 })),
+    { text: 'Service each in turn before doors close.', size: 34 },
+  ], { bg: '#f7f5ee', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' }), 'Read the crew card');
   block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
   const fa = new THREE.Group(); fa.position.set(cx + 1.6, 0, door + 1.5); fa.rotation.y = Math.PI * 0.75; world.add(fa);
   mesh(new THREE.CapsuleGeometry(0.22, 0.7, 6, 16), M.uniform, [0, 1.0, 0], 'Attendant body', fa);
@@ -1214,7 +1316,7 @@ function makeCabin() {
 
   // Seat-back screen in front of 5D (on the back of 4D)
   const z4 = CABIN.rowZ(4);
-  const ife = wallSign('Seat-back screen 4D', [cx + CABIN.business.D, 1.08, z4 + 0.47], [0.36, 0.22], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
+  const ife = wallSign('Seat-back screen 4D', [cx + CABIN.business.D, 1.08, z4 + 0.565], [0.36, 0.22], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
   ife.rotation.x = 0.12;
   scene.userData.ife = ife;
 

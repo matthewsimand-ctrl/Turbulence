@@ -1,5 +1,6 @@
 // Seat data and rule checks for the Gate 03 seat puzzle.
-// Business rows 1-7 (A B | C D), Economy rows 10-14 (A B C | D E F).
+// Business rows 1-7 (A B | C D), Economy rows 10-14 (A B | C D | E F, two aisles).
+// aisleAfter lists the letters an aisle follows.
 // Lavatories: forward of row 1, between rows 7 and 10 (mid), aft of row 14.
 // The player's rules: Business, window, empty neighbour, third row from a lavatory.
 
@@ -13,7 +14,7 @@ export const CABINS = [
     lavBefore: true, lavAfter: true,
   },
   {
-    name: 'Economy', rows: [10, 11, 12, 13, 14], letters: 'ABCDEF', aisleAfter: 'C', windows: 'AF',
+    name: 'Economy', rows: [10, 11, 12, 13, 14], letters: 'ABCDEF', aisleAfter: 'BD', windows: 'AF',
     neighbour: { A: 'B', F: 'E' },
     taken: { 10: 'ABDF', 11: 'BCDEF', 12: 'ACD', 13: 'ABEF', 14: 'CDE' },
     lavBefore: false, lavAfter: true,
