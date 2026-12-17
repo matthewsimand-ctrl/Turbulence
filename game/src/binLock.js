@@ -1,6 +1,6 @@
 // Room 02: the locked overhead bin above 5D.
-// Four picture dials, each framed in a colour. Four Business windows on the D side have their shades up,
-// each with a pull tab in one of those colours; what you see outside that window is the dial's answer.
+// Four picture dials, each framed in a colour. Four Business window shades on the D side have a pull tab
+// in one of those colours; raise the shade and what is parked outside that window is the dial's answer.
 
 export const PICTURES = ['fuel truck', 'baggage cart', 'traffic cone', 'stair truck', 'control tower', 'aircraft'];
 
@@ -12,14 +12,15 @@ export const DIALS = [
   { colour: 'yellow', hex: '#e8b21c' },
 ];
 
-// Open windows. `tab` is the pull-tab colour (null = plain tab, a red herring).
+// Key windows. `tab` is the colour of the pull tab on the shade (null = plain tab, a red herring); `side` is
+// -1 for the port (A) side and +1 for the starboard (D) side. Each starboard key window has its vehicle parked
+// straight out from it on the apron, so you have to raise the shade and look down to read it.
 export const WINDOWS = [
-  { seat: '6D', tab: 'red', view: 'baggage cart' },
-  { seat: '1D', tab: 'blue', view: 'fuel truck' },
-  { seat: '7D', tab: 'green', view: 'stair truck' },
-  { seat: '4D', tab: 'yellow', view: 'traffic cone' },
-  { seat: '3A', tab: null, view: 'control tower' },
-  { seat: '12F', tab: null, view: 'aircraft' },
+  { seat: '5D', side: 1, tab: 'red', view: 'baggage cart' },
+  { seat: '1D', side: 1, tab: 'blue', view: 'fuel truck' },
+  { seat: '7D', side: 1, tab: 'green', view: 'stair truck' },
+  { seat: '3D', side: 1, tab: 'yellow', view: 'traffic cone' },
+  { seat: '3A', side: -1, tab: null, view: 'control tower' },
 ];
 
 export const BIN_ANSWER = DIALS.map(d => WINDOWS.find(w => w.tab === d.colour).view);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ANSWER, CABINS, AGENT_LINES, checkSeat, isTaken, allSolutions } from './seatPuzzle.js';
 import { PICTURES, DIALS, WINDOWS, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
 
@@ -243,22 +244,22 @@ function carpetTexture() {
 // ---------------------------------------------------------------------------
 const ROOM = { minX: -7.55, maxX: 7.6, minZ: -9.6, maxZ: 9.6 };
 const H = 5.2;
-const APRON_Y = -3.4;
-// Aircraft: a double-decker. Centreline x, fuselage centre height, radius, vertical stretch, nose/tail z,
+const APRON_Y = -4.6;
+// Aircraft: a large double-decker. Centreline x, fuselage centre height, half-width, vertical stretch, nose/tail z,
 // boarding door z (starboard, +x side) and the upper deck floor height.
-const AC = { x: -21, cy: 2.2, r: 3.1, sy: 4.0 / 3.1, noseZ: -25.5, tailZ: 20, doorZ: -20, doorHalf: 0.7, upperY: 2.7 };
-// Door opening in the fuselage as cylinder angles: from the floor to just above head height on the +x side.
-AC.gapStart = Math.acos((AC.cy + 0.05) / (AC.r * AC.sy));
-AC.gapEnd = Math.acos((AC.cy - 2.4) / (AC.r * AC.sy));
+const AC = { x: -23, cy: 2.6, r: 4.2, sy: 1.24, noseZ: -31.5, tailZ: 24, doorZ: -20, doorHalf: 0.7, upperY: 3.0 };
 // Cabin layout along z (front of aircraft at -z), matching the seat map.
+// Windows sit every 0.8 m; Business rows are two windows apart and Economy rows one, so every seat lines up with a window.
+const WIN_PITCH = 0.8, WIN_Z0 = -16.1;
 const CABIN = {
-  front: -25, back: 3.6, cockpitWall: -22, upperFront: -21.6,
-  rowZ(row) { return row <= 7 ? -13.5 + (row - 1) * 1.05 : -3.3 + (row - 10) * 0.82; },
-  // seat centre x by letter, relative to the centreline
-  business: { A: -1.45, B: -0.85, C: 0.85, D: 1.45 },
-  economy: { A: -1.52, B: -1.06, C: -0.6, D: 0.6, E: 1.06, F: 1.52 },
+  front: -31, back: 6, cockpitWall: -27.5, upperFront: -27,
+  rowZ(row) { return row <= 7 ? WIN_Z0 + 0.1 + (row - 1) * 2 * WIN_PITCH : WIN_Z0 + 0.1 + (18 + row - 10) * WIN_PITCH; },
+  // seat centre x by letter, relative to the centreline; window seats sit against the wall
+  business: { A: -3.1, B: -2.25, C: 2.25, D: 3.1 },
+  economy: { A: -3.22, B: -2.68, C: -2.14, D: 2.14, E: 2.68, F: 3.22 },
+  aisle: 1.85, // half-width of the aisle (edge of the seat blocks and overhead bins)
   // staircase to the upper deck, on the port side behind the cockpit (x relative to the centreline)
-  stair: { x0: -2.35, x1: -0.95, z0: -21.0, z1: -17.2 },
+  stair: { x0: -3.3, x1: -1.8, z0: -26.6, z1: -22.0 },
 };
 
 function makeShell() {
@@ -303,8 +304,8 @@ function liveryMaterial() {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float belly = 1.0 - smoothstep(-0.42, -0.36, vWPos.y);
-        float cheat = smoothstep(-0.30, -0.26, vWPos.y) * (1.0 - smoothstep(-0.08, -0.04, vWPos.y));
+        float belly = 1.0 - smoothstep(-0.86, -0.8, vWPos.y);
+        float cheat = smoothstep(-0.72, -0.68, vWPos.y) * (1.0 - smoothstep(-0.46, -0.42, vWPos.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.08, 0.2), belly);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.62), cheat);`);
   };
@@ -334,32 +335,122 @@ function sweptPlan(points, depth, mat, name) {
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: depth * 0.35, bevelSize: 0.08, bevelSegments: 3 });
   return mesh(geo, mat, [0, 0, 0], name);
 }
+// ---------------------------------------------------------------------------
+// Fuselage hull with real window openings.
+// The barrel is built as a grid over (angle around the fuselage, z) that leaves out every window and the boarding door,
+// so you can see out of the cabin and into it from outside. Angle 0 is the starboard (+x) side, PI the port side.
+// ---------------------------------------------------------------------------
+const WIN = { w: 0.3, h: 0.42, holeW: 0.34, holeH: 0.46, mainY: 1.2, upperY: AC.upperY + 1.2, rMid: AC.r - 0.05 };
+const DOORS_Z = [AC.doorZ, -3.7]; // door positions on both decks and sides; windows skip them
+// A seat's key window is the one just ahead of its row, so it faces the gap you can step into and you look straight out of it.
+const keyWindowZ = seat => CABIN.rowZ(+seat.slice(0, -1)) - 0.9;
+const WINDOW_Z = [];
+for (let k = -13; k <= 27; k++) { const z = +(WIN_Z0 + k * WIN_PITCH).toFixed(3); if (DOORS_Z.every(d => Math.abs(z - d) > 0.95)) WINDOW_Z.push(z); }
+function hullAngle(y, side, r = WIN.rMid) { const a = Math.asin(THREE.MathUtils.clamp((y - AC.cy) / (r * AC.sy), -1, 1)); return side > 0 ? a : Math.PI - a; }
+function hullPoint(r, phi, z) { return new THREE.Vector3(AC.x + r * Math.cos(phi), AC.cy + r * AC.sy * Math.sin(phi), z); }
+function hullNormal(phi) { return new THREE.Vector3(Math.cos(phi) / AC.r, Math.sin(phi) / (AC.r * AC.sy), 0).normalize(); }
+const HULL_HOLES = [];
+for (const side of [-1, 1]) for (const yc of [WIN.mainY, WIN.upperY]) {
+  const a = hullAngle(yc - WIN.holeH / 2, side), b = hullAngle(yc + WIN.holeH / 2, side);
+  for (const z of WINDOW_Z) HULL_HOLES.push({ p0: Math.min(a, b), p1: Math.max(a, b), z0: z - WIN.holeW / 2, z1: z + WIN.holeW / 2 });
+}
+HULL_HOLES.push({ p0: hullAngle(-0.05, 1), p1: hullAngle(2.4, 1), z0: AC.doorZ - AC.doorHalf, z1: AC.doorZ + AC.doorHalf, door: true });
+const HULL_PS = (() => {
+  const P = new Set();
+  for (let i = 0; i <= 128; i++) P.add(-Math.PI / 2 + 2 * Math.PI * i / 128);
+  for (const h of HULL_HOLES) { P.add(h.p0); P.add(h.p1); }
+  return [...P].sort((a, b) => a - b);
+})();
+function hullInHole(p, z) { return HULL_HOLES.some(h => p > h.p0 && p < h.p1 && z > h.z0 && z < h.z1); }
+// One layer of the hull between z0 and z1. inward: faces point into the cabin (the cabin's inner wall).
+function hullGeometry(r, z0, z1, inward) {
+  const Z = new Set([z0, z1]);
+  for (const h of HULL_HOLES) for (const z of [h.z0, h.z1]) if (z > z0 && z < z1) Z.add(z);
+  const zs = [...Z].sort((a, b) => a - b), ps = HULL_PS, pos = [], nor = [];
+  const vert = (p, z) => { const v = hullPoint(r, p, z), n = hullNormal(p); if (inward) n.negate(); pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); };
+  for (let i = 0; i < ps.length - 1; i++) for (let j = 0; j < zs.length - 1; j++) {
+    const pa = ps[i], pb = ps[i + 1], za = zs[j], zb = zs[j + 1];
+    if (hullInHole((pa + pb) / 2, (za + zb) / 2)) continue;
+    const quad = inward ? [[pa, za], [pb, zb], [pb, za], [pa, za], [pa, zb], [pb, zb]] : [[pa, za], [pb, za], [pb, zb], [pa, za], [pb, zb], [pa, zb]];
+    for (const [p, z] of quad) vert(p, z);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return geo;
+}
+// The short walls inside each opening, joining the outer skin to the cabin wall.
+function hullReveals(rIn, rOut) {
+  const pos = [], ps = HULL_PS;
+  const quad = (a, b, c, d) => { for (const v of [a, b, c, a, c, d]) pos.push(v.x, v.y, v.z); };
+  for (const h of HULL_HOLES) {
+    const inner = ps.filter(p => p >= h.p0 - 1e-9 && p <= h.p1 + 1e-9);
+    for (const p of [h.p0, h.p1]) quad(hullPoint(rIn, p, h.z0), hullPoint(rOut, p, h.z0), hullPoint(rOut, p, h.z1), hullPoint(rIn, p, h.z1));
+    for (const z of [h.z0, h.z1]) for (let i = 0; i < inner.length - 1; i++)
+      quad(hullPoint(rIn, inner[i], z), hullPoint(rOut, inner[i], z), hullPoint(rOut, inner[i + 1], z), hullPoint(rIn, inner[i + 1], z));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+// A small flat part laid on the hull at (side, y, z), facing out (or into the cabin), offset from the surface.
+function hullFrame(r, side, y, z, inward, offset = 0) {
+  const phi = hullAngle(y, side, r), n = hullNormal(phi);
+  if (inward) n.negate();
+  const o = new THREE.Object3D(); o.position.copy(hullPoint(r, phi, z)).addScaledVector(n, offset);
+  o.lookAt(o.position.clone().add(n)); o.updateMatrix();
+  return o;
+}
+// Many copies of one shape merged into a single mesh.
+function mergedMesh(name, shapeGeo, frames, mat) {
+  const m = mesh(mergeGeometries(frames.map(f => shapeGeo.clone().applyMatrix4(f.matrix))), mat, [0, 0, 0], name);
+  m.castShadow = false;
+  return m;
+}
+const windowRingShape = (() => { const s = roundedRectShape(0.5, 0.62, 0.17); s.holes.push(roundedRectShape(WIN.w, WIN.h, 0.12)); return s; })();
+const windowRingGeo = new THREE.ShapeGeometry(windowRingShape, 6);
+const windowPaneGeo = new THREE.ShapeGeometry(roundedRectShape(WIN.w + 0.02, WIN.h + 0.02, 0.12), 6);
+// Fuselage-hugging copy of a flat shape centred at (side, y, z): x runs along the fuselage, y around it.
+function hullConforming(shapeGeo, r, side, yc, zc) {
+  const g = shapeGeo.clone(), pos = g.attributes.position, nor = g.attributes.normal;
+  const phiC = hullAngle(yc, side, r), rate = Math.hypot(r * Math.sin(phiC), r * AC.sy * Math.cos(phiC));
+  for (let i = 0; i < pos.count; i++) {
+    const phi = phiC + side * pos.getY(i) / rate, p = hullPoint(r, phi, zc + pos.getX(i)), n = hullNormal(phi);
+    pos.setXYZ(i, p.x, p.y, p.z); nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  return g;
+}
+
 function makeAircraftExterior() {
-  const ax = AC.x, ay = AC.cy, R = AC.r, SY = AC.sy, door = AC.doorZ, dh = AC.doorHalf;
+  const ax = AC.x, ay = AC.cy, R = AC.r, SY = AC.sy;
   const paint = liveryMaterial();
   const skinXOut = y => R * Math.sqrt(Math.max(0, 1 - ((ay - y) / (R * SY)) ** 2));
-  // Centre barrel in three pieces so the boarding door stays open
-  const barrel = (z0, z1, open) => {
-    const geo = open
-      ? new THREE.CylinderGeometry(R, R, z1 - z0, 72, 1, true, AC.gapEnd, Math.PI * 2 - (AC.gapEnd - AC.gapStart))
-      : new THREE.CylinderGeometry(R, R, z1 - z0, 72, 1, true);
-    const m = mesh(geo, paint, [ax, ay, (z0 + z1) / 2], 'Fuselage');
-    m.rotation.x = Math.PI / 2; m.scale.z = SY;
-  };
-  barrel(AC.noseZ, door - dh, false);
-  barrel(door - dh, door + dh, true);
-  barrel(door + dh, AC.tailZ, false);
+  const barrel = mesh(hullGeometry(R, AC.noseZ, AC.tailZ, false), paint, [0, 0, 0], 'Fuselage');
+  barrel.raycast = () => {}; // too big to test every frame, and nothing on it is interactive
+  barrel.castShadow = true;
+  // Window frames and tinted glass on every cabin window
+  const ringMat = material('#aab2b8', 0.45, 0.3); ringMat.side = THREE.DoubleSide;
+  const glassOut = new THREE.MeshStandardMaterial({ color: '#30475e', roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide });
+  const rings = [], panes = [], fakes = [], fakePanes = [];
+  for (const side of [-1, 1]) for (const y of [WIN.mainY, WIN.upperY]) {
+    for (const z of WINDOW_Z) { rings.push(hullFrame(R, side, y, z, false, 0.012)); panes.push(hullFrame(R, side, y, z, false, -0.025)); }
+    // Behind the cabin's aft wall the windows are painted on
+    for (let z = CABIN.back + 0.5; z < AC.tailZ - 3; z += WIN_PITCH) if (Math.abs(z - 13) > 0.95) { fakes.push(hullFrame(R, side, y, z, false, 0.012)); fakePanes.push(hullFrame(R, side, y, z, false, 0.006)); }
+  }
+  mergedMesh('Window frames', windowRingGeo, [...rings, ...fakes], ringMat);
+  mergedMesh('Window glass', windowPaneGeo, panes, glassOut);
+  mergedMesh('Painted windows', windowPaneGeo, fakePanes, material('#14243c', 0.2, 0.5));
 
-  // Nose: smooth taper with a slight droop; windshield band wrapping the upper nose
-  const NL = 7.5, nose = [];
+  // Nose: smooth taper with a slight droop; cockpit windows wrapping the upper nose
+  const NL = 9, nose = [];
   for (let i = 0; i <= 28; i++) { const t = i / 28; nose.push([R * Math.pow(1 - Math.pow(t, 1.7), 0.58), t * NL]); }
-  const droop = t => -0.9 * t * t;
+  const droop = t => -1.1 * t * t;
   fuselageLathe('Nose', nose, AC.noseZ, -1, paint, droop);
   const glass = material('#0f1a2c', 0.15, 0.6);
-  // Cockpit windows: rounded panes placed on the nose surface, wrapping from side to side
   const noseR = d => R * Math.pow(1 - Math.pow(d / NL, 1.7), 0.58);
   const noseAt = (d, phi) => new THREE.Vector3(ax + noseR(d) * Math.sin(phi), ay + SY * noseR(d) * Math.cos(phi) + droop(d / NL), AC.noseZ - d);
-  const paneGeo = new THREE.ShapeGeometry(roundedRectShape(0.62, 0.42, 0.1), 4);
+  const paneGeo = new THREE.ShapeGeometry(roundedRectShape(0.78, 0.52, 0.12), 4);
   for (const phi of [-1.2, -0.72, -0.24, 0.24, 0.72, 1.2]) {
     const d = NL * 0.8, p = noseAt(d, phi);
     const n = new THREE.Vector3().subVectors(noseAt(d, phi + 0.01), p).cross(new THREE.Vector3().subVectors(noseAt(d + 0.01, phi), p)).normalize();
@@ -370,57 +461,50 @@ function makeAircraftExterior() {
   }
 
   // Tail cone with upsweep
-  const TL = 11, tail = [];
+  const TL = 13, tail = [];
   for (let i = 0; i <= 24; i++) { const t = i / 24; tail.push([R * (1 - 0.86 * Math.pow(t, 1.4)), t * TL]); }
-  fuselageLathe('Tail cone', tail, AC.tailZ, 1, paint, t => 2.1 * Math.pow(t, 1.6));
+  fuselageLathe('Tail cone', tail, AC.tailZ, 1, paint, t => 2.7 * Math.pow(t, 1.6));
 
-  // Rounded passenger windows on both decks, both sides
-  const winGeo = new THREE.ShapeGeometry(roundedRectShape(0.24, 0.34, 0.11), 4);
-  const winMat = material('#14243c', 0.2, 0.5);
-  for (const side of [-1, 1]) for (let z = -22.6; z < 17; z += 1.0) {
-    if (side > 0 && Math.abs(z - door) < 1) continue;
-    for (const [y, dz] of [[1.25, 0], [3.95, 0.3]]) {
-      const w = new THREE.Mesh(winGeo, winMat); w.position.set(ax + side * (skinXOut(y) + 0.012), y, z + dz);
-      const nx = side * skinXOut(y) / (R * R), ny = (y - ay) / (R * SY) ** 2, nl = Math.hypot(nx, ny);
-      w.position.x += side * 0.03; w.lookAt(w.position.x + nx / nl, y + ny / nl, z + dz); world.add(w);
-    }
+  // Door outlines on both decks, hugging the skin (the starboard main door is the open boarding door)
+  const ring = roundedRectShape(1.12, 2.0, 0.24); ring.holes.push(roundedRectShape(1.02, 1.9, 0.2));
+  const ringGeo = new THREE.ShapeGeometry(ring, 6), doorRingMat = material('#8b9399', 0.4, 0.4); doorRingMat.side = THREE.DoubleSide;
+  const doorRings = [];
+  const doorShape = roundedRectShape(1.64, 2.66, 0.28); doorShape.holes.push(roundedRectShape(1.46, 2.52, 0.22));
+  const boardingRingGeo = new THREE.ShapeGeometry(doorShape, 6);
+  for (const side of [-1, 1]) for (const z of [...DOORS_Z, 13]) for (const y of [1.15, AC.upperY + 1.15]) {
+    const boarding = side > 0 && z === AC.doorZ && y < 2;
+    doorRings.push(hullConforming(boarding ? boardingRingGeo : ringGeo, R + 0.015, side, boarding ? 1.18 : y, z));
   }
-  // Door outlines on both decks
-  const ring = roundedRectShape(1.12, 2.0, 0.24); ring.holes.push(roundedRectShape(1.04, 1.92, 0.2));
-  const ringGeo = new THREE.ShapeGeometry(ring, 6), ringMat = material('#8b9399', 0.4, 0.4);
-  for (const side of [-1, 1]) for (const z of [-20, -9.9, 1.5, 12]) for (const y of [1.05, 3.75]) {
-    if (side > 0 && z === door && y < 2) continue;
-    const r = new THREE.Mesh(ringGeo, ringMat); r.position.set(ax + side * (skinXOut(y) + 0.015), y, z);
-    r.lookAt(ax + side * 50, y, z); world.add(r);
-  }
+  mesh(mergeGeometries(doorRings), doorRingMat, [0, 0, 0], 'Door outlines').castShadow = false;
 
-  // Swept wings with winglets, engines on pylons
-  const wingMat = material('#e9ecee', 0.35, 0.25);
+  // Swept wings with winglets, engines on pylons. The wing sits mid-fuselage, aft of the Business cabin.
+  const wingMat = material('#e9ecee', 0.35, 0.25), WY = -1.2, WZ = 4, tipX = 13.5;
   for (const side of [-1, 1]) {
-    const tipX = side * 11.5, wing = sweptPlan([[0, -10], [side * 2.5, -10.5], [tipX, -0.5], [tipX, 2.2], [side * 2.5, 2.5], [0, 2.5]], 0.32, wingMat, 'Wing');
-    wing.rotation.x = Math.PI / 2; wing.position.set(ax, -0.45, 0);
-    const winglet = box('Winglet', [0.18, 2.2, 2.0], [ax + tipX, 0.5, 0.9], M.tail); winglet.rotation.z = -side * 0.2;
-    for (const ex of [5.0, 9.0]) {
-      const ez = -10.5 + (ex - 2.5) / 9 * 10 + 0.9;
-      const nacelleProfile = [[0.001, -0.15], [0.86, 0], [1.08, 0.7], [1.08, 2.4], [0.8, 3.6], [0.55, 3.9], [0.001, 3.95]];
-      const nac = mesh(new THREE.LatheGeometry(nacelleProfile.map(([r, d]) => new THREE.Vector2(r, d)), 40), material('#dfe3e6', 0.3, 0.4), [ax + side * ex, -1.75, ez - 1.6], 'Engine');
+    const wing = sweptPlan([[0, -12.5], [side * 3.1, -13.1], [side * tipX, -0.6], [side * tipX, 2.75], [side * 3.1, 3.1], [0, 3.1]], 0.4, wingMat, 'Wing');
+    wing.rotation.x = Math.PI / 2; wing.position.set(ax, WY, WZ);
+    const winglet = box('Winglet', [0.2, 2.6, 2.4], [ax + side * tipX, WY + 1.2, WZ + 1.3], M.tail); winglet.rotation.z = -side * 0.2;
+    for (const ex of [6.0, 10.0]) {
+      const ez = WZ + -13.1 + (ex - 3.1) / 10.4 * 12.5 + 0.9;
+      const nacelleProfile = [[0.001, -0.2], [1.08, 0], [1.35, 0.9], [1.35, 3.0], [1.0, 4.5], [0.7, 4.9], [0.001, 4.95]];
+      const nac = mesh(new THREE.LatheGeometry(nacelleProfile.map(([r, d]) => new THREE.Vector2(r, d)), 40), material('#dfe3e6', 0.3, 0.4), [ax + side * ex, WY - 1.5, ez - 2.0], 'Engine');
       nac.rotation.x = Math.PI / 2;
-      const intake = cylinder('Engine intake', 0.84, 0.84, 0.02, [ax + side * ex, -1.75, ez - 1.6 + 0.02], M.black, 32); intake.rotation.x = Math.PI / 2;
-      box('Engine pylon', [0.3, 0.9, 3.2], [ax + side * ex, -0.95, ez], wingMat);
+      const intake = cylinder('Engine intake', 1.05, 1.05, 0.02, [ax + side * ex, WY - 1.5, ez - 2.0 + 0.02], M.black, 32); intake.rotation.x = Math.PI / 2;
+      box('Engine pylon', [0.36, 1.0, 4.0], [ax + side * ex, WY - 0.55, ez], wingMat);
     }
   }
   // Tail fin with the EV logo, and swept stabilisers
-  const fin = sweptPlan([[0, 0], [6.5, 0], [10.5, 9.5], [7.6, 9.5]], 0.36, M.tail, 'Tail fin');
-  fin.rotation.y = -Math.PI / 2; fin.position.set(ax + 0.18, ay + 2.7, AC.tailZ + 3.2);
+  const finY = ay + 3.2, finZ = AC.tailZ + 4.2;
+  const fin = sweptPlan([[0, 0], [8.5, 0], [13.6, 12.4], [9.9, 12.4]], 0.44, M.tail, 'Tail fin');
+  fin.rotation.y = -Math.PI / 2; fin.position.set(ax + 0.22, finY, finZ);
   const logo = canvasTexture((g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.font = '800 300px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('EV', w / 2, h / 2 + 20); g.fillStyle = '#f3b234'; g.fillRect(w * 0.2, h * 0.82, w * 0.6, 26);
   }, 512, 512);
   for (const side of [-1, 1]) {
-    const p = plane('Tail logo', [ax + side * 0.34, ay + 6.6, AC.tailZ + 9.9], [2.6, 2.6], logo, [0, side * Math.PI / 2, 0]);
-    p.material.transparent = true;
-    const stab = sweptPlan([[0, 0], [side * 8, 3.2], [side * 8, 5], [0, 5.6]], 0.22, wingMat, 'Stabiliser');
-    stab.rotation.x = Math.PI / 2; stab.position.set(ax, ay + 1.6, AC.tailZ + 4.6);
+    const p = plane('Tail logo', [ax + side * 0.42, finY + 5.1, finZ + 8.7], [3.4, 3.4], logo, [0, side * Math.PI / 2, 0]);
+    p.material.transparent = true; p.material.side = THREE.FrontSide;
+    const stab = sweptPlan([[0, 0], [side * 10.4, 4.2], [side * 10.4, 6.5], [0, 7.3]], 0.28, wingMat, 'Stabiliser');
+    stab.rotation.x = Math.PI / 2; stab.position.set(ax, ay + 2.0, AC.tailZ + 6);
   }
   // Fuselage titles above the upper-deck windows, laid flat against the curved skin so nothing is cut off
   const titles = canvasTexture((g, w, h) => {
@@ -429,43 +513,96 @@ function makeAircraftExterior() {
     g.fillStyle = '#f3b234'; g.fillRect(w * 0.22, h - 34, w * 0.56, 14);
   }, 900, 220);
   for (const side of [-1, 1]) {
-    const y = 4.62, sx = skinXOut(y), nx = side * sx / (R * R), ny = (y - ay) / (R * SY) ** 2, nl = Math.hypot(nx, ny);
-    const t = plane('Fuselage titles', [ax + side * sx + 0.07 * nx / nl, y + 0.07 * ny / nl, -12], [3.6, 0.88], titles);
-    t.lookAt(t.position.x + nx / nl, t.position.y + ny / nl, -12);
+    const y = 5.1, sx = skinXOut(y), nx = side * sx / (R * R), ny = (y - ay) / (R * SY) ** 2, nl = Math.hypot(nx, ny);
+    const t = plane('Fuselage titles', [ax + side * sx + 0.07 * nx / nl, y + 0.07 * ny / nl, -14], [4.4, 1.07], titles);
+    t.lookAt(t.position.x + nx / nl, t.position.y + ny / nl, -14);
     t.material.transparent = true; t.material.side = THREE.FrontSide;
   }
 
-  // Landing gear: twin nose wheels and four-wheel main bogies
+  // Landing gear: twin nose wheels and four-wheel main bogies under the wing
   const belly = ay - R * SY;
-  const wheel = (x, z, r = 0.55) => { const w = cylinder('Gear wheel', r, r, 0.38, [x, APRON_Y + r, z], M.black, 24); w.rotation.z = Math.PI / 2; cylinder('Hub', r * 0.45, r * 0.45, 0.4, [x, APRON_Y + r, z], M.gray, 16).rotation.z = Math.PI / 2; };
-  const noseZ = AC.noseZ + 3.5;
-  cylinder('Nose gear strut', 0.12, 0.12, belly - APRON_Y, [ax, (belly + APRON_Y) / 2 + 0.25, noseZ], M.darkSteel, 12);
-  wheel(ax - 0.26, noseZ, 0.45); wheel(ax + 0.26, noseZ, 0.45);
-  for (const dx of [-2.6, -1.2, 1.2, 2.6]) {
-    cylinder('Main gear strut', 0.14, 0.14, belly - APRON_Y + 0.4, [ax + dx, (belly + APRON_Y) / 2 + 0.3, -1.5], M.darkSteel, 12);
-    for (const dz of [-2.2, -1.1, -0.8 + 1.1]) wheel(ax + dx, -1.5 + dz + 0.7, 0.55);
+  const wheel = (x, z, r = 0.65) => { const w = cylinder('Gear wheel', r, r, 0.42, [x, APRON_Y + r, z], M.black, 24); w.rotation.z = Math.PI / 2; cylinder('Hub', r * 0.45, r * 0.45, 0.44, [x, APRON_Y + r, z], M.gray, 16).rotation.z = Math.PI / 2; };
+  const noseGearZ = AC.noseZ + 3.5;
+  cylinder('Nose gear strut', 0.14, 0.14, belly - APRON_Y + 0.6, [ax, (belly + APRON_Y) / 2 + 0.3, noseGearZ], M.darkSteel, 12);
+  wheel(ax - 0.3, noseGearZ, 0.5); wheel(ax + 0.3, noseGearZ, 0.5);
+  for (const dx of [-3.2, -1.6, 1.6, 3.2]) {
+    cylinder('Main gear strut', 0.16, 0.16, belly - APRON_Y + 0.8, [ax + dx, (belly + APRON_Y) / 2 + 0.4, WZ - 1.5], M.darkSteel, 12);
+    for (const dz of [-1.5, 0, 1.5]) wheel(ax + dx, WZ - 1.5 + dz);
   }
 
   // Apron: lead-in line, stop bar, gate sign on a pole, baggage dollies and a belt loader
-  for (let z = AC.noseZ - 30; z < 40; z += 0.8) box('Lead-in line', [0.22, 0.01, 0.55], [ax, APRON_Y + 0.02, z], M.amber, { cast: false });
-  box('Stop bar', [5, 0.01, 0.3], [ax, APRON_Y + 0.02, AC.noseZ - 7.2], M.amber, { cast: false });
-  box('Safety line', [0.15, 0.01, 60], [ax + 9, APRON_Y + 0.02, -5], material('#c33', 0.6, 0), { cast: false });
-  cylinder('Gate sign pole', 0.1, 0.1, 6, [ax + 4, APRON_Y + 3, AC.noseZ - 9], M.darkSteel, 10);
-  plane('Apron gate sign', [ax + 4, APRON_Y + 6.3, AC.noseZ - 8.95], [1.6, 1.0], canvasTexture((g, w, h) => {
+  for (let z = AC.noseZ - 30; z < 45; z += 0.8) box('Lead-in line', [0.22, 0.01, 0.55], [ax, APRON_Y + 0.02, z], M.amber, { cast: false });
+  box('Stop bar', [5, 0.01, 0.3], [ax, APRON_Y + 0.02, AC.noseZ - NL + 0.3], M.amber, { cast: false });
+  box('Safety line', [0.15, 0.01, 70], [ax + 11.5, APRON_Y + 0.02, -5], material('#c33', 0.6, 0), { cast: false });
+  cylinder('Gate sign pole', 0.1, 0.1, 7, [ax + 5, APRON_Y + 3.5, AC.noseZ - NL - 2], M.darkSteel, 10);
+  plane('Apron gate sign', [ax + 5, APRON_Y + 7.3, AC.noseZ - NL - 1.95], [1.6, 1.0], canvasTexture((g, w, h) => {
     g.fillStyle = '#0c1d3d'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234'; g.font = '700 240px "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('03', w / 2, h / 2 + 12);
   }, 400, 250), [0, Math.PI, 0]);
   const dollyMat = material('#e3b11b', 0.5, 0.1);
-  for (let i = 0; i < 4; i++) {
-    const z = 6 + i * 2.6, x = ax + 6.5;
-    box('Baggage dolly', [1.5, 0.12, 2.1], [x, APRON_Y + 0.55, z], dollyMat);
-    for (const sx of [-0.72, 0.72]) box('Dolly rail', [0.06, 0.9, 2.1], [x + sx, APRON_Y + 1.05, z], dollyMat);
-    box('Dolly roof', [1.55, 0.06, 2.15], [x, APRON_Y + 1.52, z], dollyMat);
-    for (const [wx, wz] of [[-0.6, -0.8], [0.6, -0.8], [-0.6, 0.8], [0.6, 0.8]]) cylinder('Dolly wheel', 0.2, 0.2, 0.12, [x + wx, APRON_Y + 0.2, z + wz], M.black, 12).rotation.z = Math.PI / 2;
-    rbox('Bag', [0.5, 0.35, 0.7], [x - 0.3, APRON_Y + 0.8, z - 0.4], i % 2 ? M.suitcaseRed : M.suitcaseNavy, 0.05);
+  for (let i = 0; i < 4; i++) baggageDolly(ax + 8.5, 10 + i * 2.6, 0, i, dollyMat);
+  const loader = box('Belt loader', [1.0, 0.25, 8], [ax + 5.4, APRON_Y + 2.0, 9.0], dollyMat); loader.rotation.x = -0.42;
+  box('Belt loader base', [1.8, 0.8, 3.2], [ax + 5.4, APRON_Y + 0.6, 10.6], M.gray);
+  makeApronVehicles();
+}
+
+// ---------------------------------------------------------------------------
+// Ground vehicles. Each key window on the D side has one parked straight out from it (see binLock.js).
+// ---------------------------------------------------------------------------
+function baggageDolly(x, z, rotY, i, mat, covered = true) {
+  const g = new THREE.Group(); g.position.set(x, APRON_Y, z); g.rotation.y = rotY; g.name = 'Baggage cart'; world.add(g);
+  box('Baggage dolly', [1.5, 0.12, 2.1], [0, 0.55, 0], mat, { parent: g });
+  if (covered) for (const sx of [-0.72, 0.72]) box('Dolly rail', [0.06, 0.9, 2.1], [sx, 1.05, 0], mat, { parent: g });
+  if (covered) box('Dolly roof', [1.55, 0.06, 2.15], [0, 1.52, 0], mat, { parent: g });
+  for (const [wx, wz] of [[-0.6, -0.8], [0.6, -0.8], [-0.6, 0.8], [0.6, 0.8]]) cylinder('Dolly wheel', 0.2, 0.2, 0.12, [wx, 0.2, wz], M.black, 12, g).rotation.z = Math.PI / 2;
+  rbox('Bag', [0.5, 0.35, 0.7], [-0.3, 0.8, -0.4], i % 2 ? M.suitcaseRed : M.suitcaseNavy, 0.05, g);
+  rbox('Bag', [0.45, 0.3, 0.6], [0.25, 0.78, 0.45], i % 2 ? M.suitcaseNavy : M.suitcaseRed, 0.05, g);
+  return g;
+}
+function vehicleCab(g, x, colourMat) {
+  rbox('Vehicle cab', [1.9, 1.5, 1.7], [x, 1.35, 0], colourMat, 0.12, g);
+  box('Cab windscreen', [0.05, 0.6, 1.5], [x + 0.95, 1.65, 0], M.screenBlack, { parent: g });
+  for (const dz of [-0.75, 0.75]) cylinder('Vehicle wheel', 0.42, 0.42, 0.3, [x, 0.42, dz], M.black, 16, g).rotation.x = Math.PI / 2;
+}
+function makeApronVehicles() {
+  const out = AC.x + 9.0; // a good way out from the starboard side, so you look down on it from the window
+  const at = keyWindowZ;
+  for (const w of WINDOWS) {
+    if (w.side !== 1) continue;
+    // the stair truck sits further out, clear of the inner engine
+    const z = at(w.seat), g = new THREE.Group(); g.position.set(out + (w.view === 'stair truck' ? 2.5 : 0), APRON_Y, z); g.name = `Apron ${w.view}`; world.add(g);
+    if (w.view === 'fuel truck') {
+      const red = material('#c8432e', 0.5, 0.1);
+      vehicleCab(g, -2.4, red);
+      box('Truck chassis', [6.0, 0.4, 2.0], [0.2, 0.7, 0], M.darkSteel, { parent: g });
+      const tank = cylinder('Fuel tank', 1.0, 1.0, 4.2, [0.9, 1.9, 0], material('#e9ecee', 0.3, 0.6), 24, g); tank.rotation.z = Math.PI / 2;
+      box('Tank stripe', [4.22, 0.25, 2.04], [0.9, 1.9, 0], red, { parent: g });
+      for (const dx of [0.4, 2.2]) for (const dz of [-0.85, 0.85]) cylinder('Vehicle wheel', 0.45, 0.45, 0.3, [dx, 0.45, dz], M.black, 16, g).rotation.x = Math.PI / 2;
+      const hose = cylinder('Fuel hose', 0.07, 0.07, 3.2, [-1.6, 1.0, 1.1], M.black, 8, g); hose.rotation.z = 1.2;
+    } else if (w.view === 'baggage cart') {
+      const tug = material('#3d6fb6', 0.5, 0.1);
+      rbox('Baggage tug', [1.8, 1.0, 1.4], [-2.8, 0.9, 0], tug, 0.1, g);
+      for (const dz of [-0.6, 0.6]) cylinder('Vehicle wheel', 0.35, 0.35, 0.25, [-2.8, 0.35, dz], M.black, 14, g).rotation.x = Math.PI / 2;
+      for (let i = 0; i < 2; i++) { const d = baggageDolly(0, 0, Math.PI / 2, i, material('#e3b11b', 0.5, 0.1), false); world.remove(d); d.position.set(-0.6 + i * 2.5, 0, 0); g.add(d); }
+    } else if (w.view === 'stair truck') {
+      const white = material('#f1f1ee', 0.5, 0.1);
+      vehicleCab(g, -2.6, material('#2f9a55', 0.5, 0.1));
+      box('Truck chassis', [6.0, 0.4, 2.0], [0, 0.7, 0], M.darkSteel, { parent: g });
+      for (const dx of [1.6, 2.4]) for (const dz of [-0.85, 0.85]) cylinder('Vehicle wheel', 0.42, 0.42, 0.3, [dx, 0.42, dz], M.black, 16, g).rotation.x = Math.PI / 2;
+      const len = 6.2, rise = 4.4, ang = Math.atan2(rise, len);
+      const stairs = box('Stair ramp', [len * 1.0, 0.25, 1.4], [0.4, 0.9 + rise / 2, 0], white, { parent: g }); stairs.rotation.z = -ang;
+      for (let i = 0; i < 16; i++) box('Stair tread', [0.3, 0.05, 1.4], [0.4 - len / 2 + i * len / 16, 1.1 + rise - i * rise / 16, 0], M.darkSteel, { parent: g, cast: false });
+      for (const dz of [-0.72, 0.72]) { const r = box('Stair rail', [len, 0.05, 0.05], [0.4, 1.9 + rise / 2, dz], white, { parent: g }); r.rotation.z = -ang; }
+      box('Stair platform', [1.3, 0.2, 1.6], [-2.9, 1.0 + rise, 0], white, { parent: g });
+    } else if (w.view === 'traffic cone') {
+      const orange = material('#ff6a1a', 0.5, 0), stripe = material('#f6f6f2', 0.4, 0);
+      for (const [dx, dz, s] of [[0, 0, 1.6], [-2.2, -1.3, 1.0], [-2.2, 1.3, 1.0], [2.0, 0, 1.0]]) {
+        cylinder('Traffic cone', 0.05 * s, 0.32 * s, 0.9 * s, [dx, 0.05 + 0.45 * s, dz], orange, 18, g);
+        cylinder('Cone stripe', 0.15 * s, 0.2 * s, 0.14 * s, [dx, 0.05 + 0.5 * s, dz], stripe, 18, g);
+        box('Cone base', [0.7 * s, 0.06, 0.7 * s], [dx, 0.03, dz], orange, { parent: g });
+      }
+    }
   }
-  const loader = box('Belt loader', [1.0, 0.25, 7], [ax + 4.6, APRON_Y + 1.5, 4.8], dollyMat); loader.rotation.x = -0.35;
-  box('Belt loader base', [1.8, 0.8, 3.2], [ax + 4.6, APRON_Y + 0.6, 6.2], M.gray);
 }
 
 function makeOutside() {
@@ -510,7 +647,7 @@ function makeGate() {
 }
 
 // Jet bridge: straight out behind the gate doors, then a left turn out to the aircraft's door.
-const BRIDGE = { z0: -10, zTurn: AC.doorZ, half: 1.3, xEnd: AC.x + 2.9 };
+const BRIDGE = { z0: -10, zTurn: AC.doorZ, half: 1.3, xEnd: AC.x + 3.75 };
 function makeJetBridge() {
   const { z0, zTurn, half, xEnd } = BRIDGE;
   const wallH = 2.6, zFar = zTurn - half, zNear = zTurn + half;
@@ -532,7 +669,7 @@ function makeJetBridge() {
   for (let x = -3.5; x > xEnd + 1.5; x -= 2.2) box('Jet bridge window', [1.4, 0.7, 0.02], [x, 1.55, zNear - 0.07], material('#bfe3f7', 0.2, 0, '#bfe3f7', 0.6), { cast: false });
   for (let x = -2; x > xEnd + 1; x -= 3) cylinder('Jet bridge light', 0.25, 0.25, 0.04, [x, wallH - 0.02, zTurn], M.led, 16);
   // Support legs down to the apron and a flexible bellows at the aircraft end
-  for (const x of [-9, -14]) for (const dz of [-0.9, 0.9]) cylinder('Jet bridge leg', 0.12, 0.12, -APRON_Y, [x, APRON_Y / 2 - 0.1, zTurn + dz], M.darkSteel, 10);
+  for (const x of [-9, -13, -17]) for (const dz of [-0.9, 0.9]) cylinder('Jet bridge leg', 0.12, 0.12, -APRON_Y, [x, APRON_Y / 2 - 0.1, zTurn + dz], M.darkSteel, 10);
   // Flexible bellows frame where the bridge meets the aircraft
   for (const dz of [-half, half]) box('Jet bridge bellows side', [0.6, wallH + 0.3, 0.15], [xEnd + 0.3, wallH / 2, zTurn + dz], M.black);
   box('Jet bridge bellows top', [0.6, 0.2, 2 * half + 0.15], [xEnd + 0.3, wallH + 0.1, zTurn], M.black);
@@ -556,56 +693,85 @@ function makeJetBridge() {
 // puts its lavatories (forward, between rows 7 and 10, aft). Upper deck: Sky Bar lounge, spa bathrooms, aft lounge.
 // ---------------------------------------------------------------------------
 const cabinMat = {
-  shell: new THREE.MeshStandardMaterial({ color: '#eceee9', roughness: 0.7, side: THREE.BackSide }),
+  shell: material('#eceee9', 0.7, 0), reveal: material('#dfe2dd', 0.6, 0), bezel: material('#f4f4f0', 0.4, 0),
   wall: material('#e8eae6', 0.7, 0), carpet: material('#2b3a5e', 0.95, 0), upperCarpet: material('#3b2f4f', 0.95, 0), bin: material('#f3f4f1', 0.5, 0),
   bizSeat: material('#1d2a44', 0.55, 0.05), bizShell: material('#e1d7c6', 0.5, 0.05), ecoSeat: material('#3a5d8f', 0.6, 0.05),
-  pilotSeat: material('#4a3424', 0.6, 0.05), window: material('#bfe3f7', 0.2, 0, '#cbe9fb', 0.9), curtain: material('#2b3a5e', 0.8, 0),
+  pilotSeat: material('#4a3424', 0.6, 0.05), curtain: material('#2b3a5e', 0.8, 0),
   lavDoor: material('#b89a72', 0.45, 0.05), tile: material('#3f454d', 0.3, 0.05), marble: material('#a59c8e', 0.2, 0.05),
   mirror: material('#dfe6ea', 0.05, 1.0), porcelain: material('#fbfbf8', 0.15, 0), barWood: material('#5b3a26', 0.45, 0.05),
   brass: material('#c9a25a', 0.3, 0.9), leather: material('#7a4b2e', 0.55, 0.05), panel: material('#22262c', 0.5, 0.3),
   glassRail: new THREE.MeshPhysicalMaterial({ color: '#cfe8f2', roughness: 0.05, transparent: true, opacity: 0.25, depthWrite: false }),
-  warmLight: material('#ffffff', 0.3, 0, '#fff1d6', 0.8), lavWall: material('#cbb99d', 0.5, 0.05),
+  warmLight: material('#ffffff', 0.3, 0, '#fff1d6', 0.8), lavWall: material('#cbb99d', 0.5, 0.05), rope: material('#9b1f2a', 0.7, 0),
 };
+cabinMat.reveal.side = THREE.DoubleSide; cabinMat.bezel.side = THREE.DoubleSide;
 M.brass = cabinMat.brass;
 const MAIN = [-1, 2.5], UPPER = [2.6, 6.5]; // collider height ranges per deck
+const MAIN_CEIL = AC.upperY - 0.3, UPPER_CEIL = AC.upperY + 2.38;
 function skinX(y) { const R = AC.r - 0.1, t = (AC.cy - y) / (R * AC.sy); return R * Math.sqrt(Math.max(0, 1 - t * t)); }
-function cabinShellPiece(z0, z1, open) {
-  const r = AC.r - 0.1;
-  const geo = open
-    ? new THREE.CylinderGeometry(r, r, z1 - z0, 56, 1, true, AC.gapEnd, Math.PI * 2 - (AC.gapEnd - AC.gapStart))
-    : new THREE.CylinderGeometry(r, r, z1 - z0, 56, 1, true);
-  const m = mesh(geo, cabinMat.shell, [AC.x, AC.cy, (z0 + z1) / 2], 'Cabin wall');
-  m.rotation.x = Math.PI / 2; m.scale.z = AC.sy; m.castShadow = false;
-}
 function signTexture(text, opts = {}) {
   return canvasTexture((g, w, h) => {
     g.fillStyle = opts.bg || '#1d2a44'; g.fillRect(0, 0, w, h);
-    g.fillStyle = opts.color || '#ffffff'; g.font = `700 ${opts.size || 110}px "Segoe UI", Arial, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 6);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    // Shrink the type until the line fits with a margin, so no sign is ever cut off at the edges
+    const fit = (str, weight, size) => { do g.font = `${weight} ${size}px "Segoe UI", Arial, sans-serif`; while (g.measureText(str).width > w * 0.88 && --size > 10); };
+    g.fillStyle = opts.color || '#ffffff'; fit(text, 700, opts.size || 110);
+    if (opts.sub) {
+      g.fillText(text, w / 2, h * 0.36);
+      g.fillStyle = opts.subColor || '#f3b234'; fit(opts.sub, 600, opts.subSize || 52); g.fillText(opts.sub, w / 2, h * 0.76);
+    } else g.fillText(text, w / 2, h / 2 + 6);
   }, opts.w || 512, opts.h || 200);
+}
+
+// Signs never use a double-sided plane, because the back of one reads mirrored. A wall sign has one face;
+// a hanging sign is a panel with a face on each side (optionally saying something different on the back).
+function wallSign(name, pos, size, tex, rotY = 0) {
+  const p = plane(name, pos, size, tex, [0, rotY, 0]); p.material.side = THREE.FrontSide;
+  return p;
+}
+function hangingSign(name, pos, size, tex, rotY = 0, ceilingY = null, backTex = tex) {
+  const g = new THREE.Group(); g.position.set(...pos); g.rotation.y = rotY; g.name = name; world.add(g);
+  box(`${name} panel`, [size[0] + 0.04, size[1] + 0.04, 0.05], [0, 0, 0], cabinMat.panel, { parent: g, cast: false });
+  for (const [z, ry, t] of [[0.027, 0, tex], [-0.027, Math.PI, backTex]]) plane(name, [0, 0, z], size, t, [0, ry, 0], g).material.side = THREE.FrontSide;
+  if (ceilingY) {
+    const len = ceilingY - pos[1] - size[1] / 2;
+    for (const dx of [-size[0] * 0.38, size[0] * 0.38]) box('Sign hanger', [0.015, len, 0.015], [dx, size[1] / 2 + len / 2, 0], M.chrome, { parent: g, cast: false });
+  }
+  return g;
 }
 function cabinSeat(x, z, business, name, y0 = 0, matOverride) {
   const g = new THREE.Group(); g.position.set(x, y0, z); g.name = name; world.add(g);
-  const w = business ? 0.56 : 0.44, mat = matOverride || (business ? cabinMat.bizSeat : cabinMat.ecoSeat);
-  rbox(`${name} base`, [w, 0.3, business ? 0.7 : 0.5], [0, 0.18, 0], M.darkSteel, 0.03, g);
-  rbox(`${name} cushion`, [w, 0.14, business ? 0.66 : 0.48], [0, 0.4, -0.02], mat, 0.05, g);
-  const back = rbox(`${name} back`, [w, business ? 0.85 : 0.75, 0.14], [0, 0.85, business ? 0.3 : 0.22], mat, 0.05, g);
+  const d = business ? { w: 0.78, depth: 0.8, backH: 1.0, backZ: 0.36, head: 1.5 } : { w: 0.46, depth: 0.5, backH: 0.75, backZ: 0.22, head: 1.22 };
+  const mat = matOverride || (business ? cabinMat.bizSeat : cabinMat.ecoSeat);
+  rbox(`${name} base`, [d.w - 0.08, 0.3, d.depth - 0.1], [0, 0.18, 0], M.darkSteel, 0.03, g);
+  rbox(`${name} cushion`, [d.w, 0.14, d.depth - 0.04], [0, 0.4, -0.02], mat, 0.05, g);
+  const back = rbox(`${name} back`, [d.w, d.backH, 0.14], [0, 0.45 + d.backH / 2, d.backZ], mat, 0.05, g);
   back.rotation.x = 0.12;
-  rbox(`${name} headrest`, [w * 0.8, 0.18, 0.1], [0, business ? 1.33 : 1.22, business ? 0.36 : 0.28], business ? cabinMat.bizShell : mat, 0.04, g);
-  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.06, 0.08, business ? 0.55 : 0.4], [s * (w / 2 + 0.02), 0.6, 0], business ? cabinMat.bizShell : M.darkSteel, 0.02, g);
+  rbox(`${name} headrest`, [d.w * 0.8, 0.18, 0.1], [0, d.head, d.backZ + 0.07], business ? cabinMat.bizShell : mat, 0.04, g);
+  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.07, 0.08, d.depth * 0.75], [s * (d.w / 2 + 0.02), 0.62, 0], business ? cabinMat.bizShell : M.darkSteel, 0.02, g);
   return g;
 }
 function seatedPassenger(x, z, business, seed) {
   const colors = ['#8c3b3b', '#3b6e8c', '#6b8c3b', '#8c6b3b', '#5a3b8c', '#2f2f2f', '#b5a48a', '#3b8c7a'];
   const skins = ['#c99a76', '#8d5a3b', '#e1b899', '#a8724f', '#f0c8a8'];
   const hairs = ['#2a1d14', '#5a3a22', '#bfa060', '#111111', '#8a8a8a'];
-  const g = new THREE.Group(); g.position.set(x, 0, z + (business ? 0.05 : 0.02)); world.add(g);
+  const g = new THREE.Group(); g.position.set(x, 0, z + (business ? 0.1 : 0.02)); world.add(g);
   mesh(new THREE.CapsuleGeometry(0.17, 0.32, 4, 12), material(colors[seed % colors.length], 0.7, 0), [0, 0.82, 0.08], 'Passenger torso', g);
   mesh(new THREE.SphereGeometry(0.12, 18, 12), material(skins[seed % skins.length], 0.7, 0), [0, 1.2, 0.06], 'Passenger head', g);
   mesh(new THREE.SphereGeometry(0.125, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), material(hairs[(seed * 3) % hairs.length], 0.8, 0), [0, 1.22, 0.08], 'Passenger hair', g);
   for (const s of [-1, 1]) box('Passenger thigh', [0.12, 0.12, 0.42], [s * 0.08, 0.52, -0.16], material('#2b2f38', 0.8, 0), { parent: g });
 }
-// A wall running across the cabin (along x) at z, with collider.
+
+// Things that start locked and open later in the game. Each lock is a collider that can be switched off.
+const LOCKS = {};
+function lockable(id, minX, maxX, minZ, maxZ, level, onOpen) {
+  const c = { minX, maxX, minZ, maxZ, yMin: level[0], yMax: level[1], on: true };
+  colliders.push(c);
+  LOCKS[id] = { collider: c, open() { c.on = false; onOpen?.(); } };
+}
+const lockedCard = (title, lines) => paperTexture(title, lines.map((text, i) => ({ text, size: i ? 38 : 44, bold: !i })),
+  { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
+const lavLockedCard = lockedCard('Lavatory', ['Locked.', 'The lavatories stay closed until', 'the seatbelt sign goes off.']);
+
 // Wall across the cabin (along x) at z, clipped so it never pokes through the fuselage; collider keeps the full width.
 function crossWall(z, x0, x1, y0, h, mat, level, name = 'Cabin partition') {
   const lim = Math.min(skinX(y0), skinX(y0 + h)) - 0.03;
@@ -632,18 +798,27 @@ function sideWallWithDoor(x, z0, z1, dz0, dz1, y0, h, mat, level, name = 'Bathro
   box(`${name} header`, [0.08, h - 2.05, dz1 - dz0], [x, y0 + 2.05 + (h - 2.05) / 2, (dz0 + dz1) / 2], mat);
 }
 // Walk-in bathroom against the fuselage side (side -1 port, +1 starboard), door facing the aisle.
+// opts.lock: id of a lock that keeps the door shut until it is opened.
 function bathroom(side, z0, z1, y0, opts = {}) {
-  const cx = AC.x, level = y0 > 1 ? UPPER : MAIN, h = opts.height || 2.3;
-  const inner = cx + side * 0.75, outer = cx + side * (Math.min(skinX(y0), skinX(y0 + h)) - 0.06);
+  const cx = AC.x, level = y0 > 1 ? UPPER : MAIN, h = opts.height || (y0 > 1 ? 2.3 : MAIN_CEIL - 0.02);
+  const inner = cx + side * CABIN.aisle, outer = cx + side * (Math.min(skinX(y0), skinX(y0 + h)) - 0.06);
   const lo = Math.min(inner, outer), hi = Math.max(inner, outer), mid = (z0 + z1) / 2;
   sideWallWithDoor(inner, z0, z1, mid - 0.4, mid + 0.4, y0, h, cabinMat.lavWall, level);
   crossWall(z0, lo, hi, y0, h, cabinMat.lavWall, level);
   crossWall(z1, lo, hi, y0, h, cabinMat.lavWall, level);
-  // open door swung into the room
-  const door = box('Bathroom door', [0.78, 2.0, 0.04], [inner + side * 0.39, y0 + 1.0, mid + 0.42], cabinMat.lavDoor);
+  // Door hinged at the aft side of the doorway; shut when locked, swung into the room when open
+  const hinge = new THREE.Group(); hinge.position.set(inner, y0, mid + 0.4); world.add(hinge);
+  const door = box('Bathroom door', [0.04, 2.0, 0.8], [0, 1.0, -0.4], cabinMat.lavDoor, { parent: hinge });
+  box('Door handle', [0.04, 0.03, 0.14], [-side * 0.04, 1.0, -0.68], M.chrome, { parent: hinge, cast: false });
+  const swing = () => { hinge.rotation.y = -side * Math.PI / 2; };
+  if (opts.lock) {
+    lockable(opts.lock, inner - 0.04, inner + 0.04, mid - 0.4, mid + 0.4, level, swing);
+    clue(door, lavLockedCard, 'Try the lavatory door');
+    wallSign('Lock indicator', [inner - side * 0.03, y0 + 1.2, mid - 0.25], [0.16, 0.06], signTexture('LOCKED', { size: 120, bg: '#7a1414', w: 400, h: 150 }), side < 0 ? Math.PI / 2 : -Math.PI / 2);
+  } else swing();
   box('Bathroom floor', [hi - lo - 0.05, 0.01, z1 - z0 - 0.06], [(lo + hi) / 2, y0 + 0.006, mid], cabinMat.tile, { cast: false });
   box('Bathroom ceiling light', [0.5, 0.02, 0.5], [(inner + outer) / 2, y0 + h - 0.02, mid], cabinMat.warmLight, { cast: false });
-  plane('Bathroom sign', [inner + side * 0.045, y0 + 2.18, mid], [0.62, 0.17], signTexture(opts.label || 'LAVATORY', { size: 70, color: '#f3b234' }), [0, side < 0 ? Math.PI / 2 : -Math.PI / 2, 0]);
+  wallSign('Bathroom sign', [inner - side * 0.045, y0 + 2.05 + (h - 2.05) / 2, mid], [0.62, 0.17], signTexture(opts.label || 'LAVATORY', { size: 70, color: '#f3b234' }), side < 0 ? Math.PI / 2 : -Math.PI / 2);
   // toilet near the front wall
   const tx = outer - side * 0.42, tz = z0 + 0.42;
   rbox('Toilet base', [0.4, 0.42, 0.5], [tx, y0 + 0.21, tz], cabinMat.porcelain, 0.12);
@@ -666,12 +841,18 @@ function bathroom(side, z0, z1, y0, opts = {}) {
 }
 
 function makeCockpit() {
-  const cx = AC.x, F = CABIN.front, W = CABIN.cockpitWall;
-  crossWall(W, cx - 2.6, cx - 0.45, 0, 2.4, cabinMat.wall, MAIN, 'Cockpit wall');
-  crossWall(W, cx + 0.45, cx + 2.6, 0, 2.4, cabinMat.wall, MAIN, 'Cockpit wall');
-  box('Cockpit door header', [0.9, 0.3, 0.08], [cx, 2.25, W], cabinMat.wall);
-  const cdoor = rbox('Cockpit door', [0.85, 2.05, 0.06], [cx + 0.45, 1.03, W - 0.42], cabinMat.lavDoor, 0.02); cdoor.rotation.y = Math.PI / 2;
-  plane('Cockpit sign', [cx, 2.25, W + 0.045], [0.7, 0.18], signTexture('FLIGHT DECK', { size: 76 }), [0, 0, 0]);
+  const cx = AC.x, F = CABIN.front, W = CABIN.cockpitWall, h = MAIN_CEIL;
+  crossWall(W, cx - 4.1, cx - 0.5, 0, h, cabinMat.wall, MAIN, 'Cockpit wall');
+  crossWall(W, cx + 0.5, cx + 4.1, 0, h, cabinMat.wall, MAIN, 'Cockpit wall');
+  box('Cockpit door header', [1.0, h - 2.05, 0.08], [cx, 2.05 + (h - 2.05) / 2, W], cabinMat.wall);
+  // Locked flight deck door with a keypad
+  const cdoor = rbox('Cockpit door', [0.98, 2.05, 0.07], [cx, 1.03, W], cabinMat.lavDoor, 0.02);
+  rbox('Cockpit keypad', [0.12, 0.18, 0.03], [cx + 0.62, 1.25, W + 0.05], cabinMat.panel, 0.01);
+  box('Cockpit keypad light', [0.02, 0.02, 0.01], [cx + 0.62, 1.33, W + 0.07], material('#d12a2a', 0.3, 0, '#ff3030', 2), { cast: false });
+  box('Cockpit door handle', [0.14, 0.03, 0.04], [cx + 0.32, 1.0, W + 0.05], M.chrome, { cast: false });
+  lockable('flightDeck', cx - 0.5, cx + 0.5, W - 0.04, W + 0.04, MAIN, () => { cdoor.rotation.y = -Math.PI / 2; cdoor.position.set(cx - 0.5, 1.03, W - 0.5); });
+  clue(cdoor, lockedCard('Flight deck', ['Crew only.', 'The door is locked from the inside,', 'and the keypad light is red.']), 'Try the flight deck door');
+  wallSign('Cockpit sign', [cx, 2.05 + (h - 2.05) / 2, W + 0.045], [0.8, 0.2], signTexture('FLIGHT DECK', { size: 76 }));
   // Windshield on the front bulkhead
   for (const [x, rotY] of [[-1.25, 0.35], [-0.42, 0], [0.42, 0], [1.25, -0.35]]) {
     const w = box('Windshield', [0.78, 0.5, 0.03], [cx + x, 1.8, F + 0.08], material('#9fd3f2', 0.1, 0, '#bfe6fb', 1.1), { cast: false });
@@ -690,7 +871,7 @@ function makeCockpit() {
   }, 512, 300);
   const displays = [['SPD', '250', 'KNOTS', '#f3f6f8'], ['ALT', '36000', 'FEET', '#f3b234'], ['HDG', '047', 'DEGREES', '#f3f6f8'], ['FUEL', '82%', 'TOTAL', '#7fe3d8']];
   displays.forEach(([t, v, s, c], i) => {
-    const p = plane(`Display ${t}`, [cx - 1.08 + i * 0.72, 1.07, F + 0.79], [0.6, 0.35], display(t, v, s, c), [-0.35, 0, 0]);
+    const p = wallSign(`Display ${t}`, [cx - 1.08 + i * 0.72, 1.07, F + 0.79], [0.6, 0.35], display(t, v, s, c)); p.rotation.x = -0.35;
     clue(p, display(t, v, s, c), `Read the ${t} display`);
   });
   block(cx - 1.6, cx + 1.6, F, F + 0.85, ...MAIN);
@@ -698,12 +879,12 @@ function makeCockpit() {
   rbox('Centre pedestal', [0.45, 0.75, 0.95], [cx, 0.38, F + 1.25], cabinMat.panel, 0.04);
   for (const dx of [-0.12, -0.04, 0.04, 0.12]) box('Thrust lever', [0.04, 0.18, 0.04], [cx + dx, 0.85, F + 1.0], M.chrome);
   block(cx - 0.25, cx + 0.25, F + 0.75, F + 1.75, ...MAIN);
-  const ovh = box('Overhead panel', [1.6, 0.06, 0.9], [cx, 2.25, F + 1.0], cabinMat.panel); ovh.rotation.x = 0.3;
-  for (let i = 0; i < 18; i++) box('Overhead switch', [0.05, 0.02, 0.05], [cx - 0.6 + (i % 9) * 0.15, 2.2, F + 0.8 + Math.floor(i / 9) * 0.3], i % 4 === 0 ? M.amber : M.chrome, { cast: false });
+  const ovh = box('Overhead panel', [1.6, 0.06, 0.9], [cx, 2.3, F + 1.0], cabinMat.panel); ovh.rotation.x = 0.3;
+  for (let i = 0; i < 18; i++) box('Overhead switch', [0.05, 0.02, 0.05], [cx - 0.6 + (i % 9) * 0.15, 2.25, F + 0.8 + Math.floor(i / 9) * 0.3], i % 4 === 0 ? M.amber : M.chrome, { cast: false });
   for (const dx of [-0.65, 0.65]) {
-    cabinSeat(cx + dx, F + 1.65, true, 'Pilot seat', 0, cabinMat.pilotSeat);
-    box('Sidestick', [0.04, 0.22, 0.04], [cx + dx * 1.55, 0.78, F + 1.35], cabinMat.panel);
-    block(cx + dx - 0.32, cx + dx + 0.32, F + 1.25, F + 2.05, ...MAIN);
+    cabinSeat(cx + dx, F + 1.75, true, 'Pilot seat', 0, cabinMat.pilotSeat);
+    box('Sidestick', [0.04, 0.22, 0.04], [cx + dx * 1.7, 0.78, F + 1.4], cabinMat.panel);
+    block(cx + dx - 0.4, cx + dx + 0.4, F + 1.3, F + 2.2, ...MAIN);
   }
 }
 
@@ -721,114 +902,131 @@ function makeStairs() {
   rail.rotation.x = -angle;
   const hand = cylinder('Stair handrail', 0.025, 0.025, len, [cx + S.x1, U / 2 + 0.92, (S.z0 + S.z1) / 2], M.brass, 10);
   hand.rotation.x = Math.PI / 2 - angle;
-  // Stop people walking into the side of the stairs from the main deck
-  plane('Upper deck sign', [cx + S.x1 + 0.02, 2.15, S.z0 + 0.3], [0.8, 0.2], signTexture('UPPER DECK · SKY BAR ↑', { size: 56 }), [0, Math.PI / 2, 0]);
+  // Closed for now: a rope across the foot of the stairs, and a sign on the side of the staircase facing the aisle
+  const ropeZ = S.z0 - 0.15;
+  for (const x of [S.x0 + 0.12, S.x1 - 0.12]) {
+    cylinder('Stanchion', 0.03, 0.03, 0.95, [cx + x, 0.48, ropeZ], M.brass, 12);
+    cylinder('Stanchion base', 0.16, 0.18, 0.04, [cx + x, 0.02, ropeZ], M.brass, 20);
+  }
+  const rope = cylinder('Velvet rope', 0.025, 0.025, width - 0.24, [xc, 0.88, ropeZ], cabinMat.rope, 10); rope.rotation.z = Math.PI / 2;
+  const closedCard = lockedCard('Upper deck', ['Closed for boarding.', 'The Sky Bar and the upper lounge', 'open after take-off.']);
+  clue(rope, closedCard, 'Read the rope sign');
+  const ropeSign = wallSign('Rope sign', [xc, 0.7, ropeZ - 0.03], [0.5, 0.2], signTexture('UPPER DECK', { sub: 'Opens after take-off', size: 80, subSize: 46, h: 200 }), Math.PI);
+  clue(ropeSign, closedCard, 'Read the rope sign');
+  lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.05, S.z0 + 0.5, MAIN, () => { rope.visible = false; ropeSign.visible = false; });
+  wallSign('Upper deck sign', [cx + S.x1 + 0.005, 1.7, S.z1 - 1.0], [1.0, 0.4], signTexture('UPPER DECK · SKY BAR', { sub: 'Opens after take-off', size: 62, subSize: 46, w: 640, h: 256 }), Math.PI / 2);
 }
 
 function makeUpperDeck() {
-  const cx = AC.x, U = AC.upperY, B = CABIN.back, S = CABIN.stair, front = CABIN.upperFront;
+  const cx = AC.x, U = AC.upperY, B = CABIN.back, S = CABIN.stair, front = CABIN.upperFront, half = 4.05;
   // Floor slab (also the main deck ceiling), with the stairwell left open
   const slab = (x0, x1, z0, z1) => {
     box('Deck slab', [x1 - x0, 0.3, z1 - z0], [(x0 + x1) / 2, U - 0.15, (z0 + z1) / 2], cabinMat.bin, { cast: false });
     box('Upper carpet', [x1 - x0, 0.01, z1 - z0], [(x0 + x1) / 2, U + 0.005, (z0 + z1) / 2], cabinMat.upperCarpet, { cast: false });
   };
-  slab(cx - 3.0, cx + 3.0, CABIN.front, S.z0);
-  slab(cx + S.x1, cx + 3.0, S.z0, S.z1);
-  slab(cx - 3.0, cx + 3.0, S.z1, B);
-  box('Main deck light', [0.5, 0.02, B - CABIN.cockpitWall - 1], [cx, U - 0.31, (B + CABIN.cockpitWall) / 2], material('#ffffff', 0.3, 0, '#fff6e6', 1.6), { cast: false });
-  crossWall(front, cx - 3.0, cx + 3.0, U, 2.5, cabinMat.wall, UPPER, 'Upper deck front wall');
+  slab(cx - half, cx + half, CABIN.front, S.z0);
+  slab(cx + S.x1, cx + half, S.z0, S.z1);
+  slab(cx - half, cx + S.x0, S.z0, S.z1);
+  slab(cx - half, cx + half, S.z1, B);
+  box('Main deck light', [0.3, 0.02, B - CABIN.cockpitWall - 1], [cx, U - 0.31, (B + CABIN.cockpitWall) / 2], material('#ffffff', 0.3, 0, '#fff6e6', 0.9), { cast: false });
+  crossWall(front, cx - half, cx + half, U, 2.5, cabinMat.wall, UPPER, 'Upper deck front wall');
   bulkheadAbove(front, U, material('#e8eae6', 0.7, 0), 'Upper deck front bulkhead');
   // Stairwell railing and its collider
-  box('Stairwell glass', [0.03, 1.0, front - S.z1 + 0.4], [cx + S.x1, U + 0.5, (front + S.z1 - 0.4) / 2 + 0.0], cabinMat.glassRail, { cast: false });
+  box('Stairwell glass', [0.03, 1.0, S.z1 - 0.4 - front], [cx + S.x1, U + 0.5, (front + S.z1 - 0.4) / 2], cabinMat.glassRail, { cast: false });
   cylinder('Stairwell handrail', 0.025, 0.025, S.z1 - 0.4 - front, [cx + S.x1, U + 1.02, (front + S.z1 - 0.4) / 2], M.brass, 10).rotation.x = Math.PI / 2;
-  block(cx - 3.0, cx + S.x1 + 0.02, front, S.z1 - 0.7, ...UPPER);
+  block(cx - half, cx + S.x1 + 0.02, front, S.z1 - 0.7, ...UPPER);
   // Ceiling and lights
-  box('Upper ceiling', [4.0, 0.06, B - front], [cx, U + 2.38, (B + front) / 2], cabinMat.bin, { cast: false });
-  box('Upper ceiling light', [0.12, 0.02, B - front - 0.6], [cx, U + 2.35, (B + front) / 2], cabinMat.warmLight, { cast: false });
-  for (let z = front + 0.6; z < B - 0.5; z += 1.0) for (const s of [-1, 1]) rbox('Upper window', [0.04, 0.32, 0.22], [cx + s * (skinX(U + 1.2) - 0.03), U + 1.2, z], cabinMat.window, 0.08);
+  box('Upper ceiling', [2 * skinX(UPPER_CEIL) - 0.05, 0.06, B - front], [cx, UPPER_CEIL, (B + front) / 2], cabinMat.bin, { cast: false });
+  box('Upper ceiling light', [0.16, 0.02, B - front - 0.6], [cx, UPPER_CEIL - 0.03, (B + front) / 2], cabinMat.warmLight, { cast: false });
 
   // Sky Bar: island bar on the starboard side, back bar with bottles, stools
-  const barZ0 = -15.4, barZ1 = -10.2, barX = cx + 1.25;
-  rbox('Bar counter', [0.7, 1.05, barZ1 - barZ0], [barX, U + 0.525, (barZ0 + barZ1) / 2], cabinMat.barWood, 0.05);
-  rbox('Bar top', [0.85, 0.05, barZ1 - barZ0 + 0.15], [barX, U + 1.075, (barZ0 + barZ1) / 2], cabinMat.marble, 0.02);
-  box('Bar foot rail', [0.03, 0.03, barZ1 - barZ0], [barX - 0.42, U + 0.25, (barZ0 + barZ1) / 2], M.brass);
+  const barZ0 = -20.4, barZ1 = -14.4, barX = cx + 2.0, barMid = (barZ0 + barZ1) / 2;
+  rbox('Bar counter', [0.7, 1.05, barZ1 - barZ0], [barX, U + 0.525, barMid], cabinMat.barWood, 0.05);
+  rbox('Bar top', [0.85, 0.05, barZ1 - barZ0 + 0.15], [barX, U + 1.075, barMid], cabinMat.marble, 0.02);
+  box('Bar foot rail', [0.03, 0.03, barZ1 - barZ0], [barX - 0.42, U + 0.25, barMid], M.brass);
   block(barX - 0.35, barX + 0.35, barZ0, barZ1, ...UPPER);
   const backX = cx + skinX(U + 2.0) - 0.25;
-  box('Back bar glow', [0.04, 1.2, barZ1 - barZ0], [backX + 0.12, U + 1.5, (barZ0 + barZ1) / 2], material('#ffd9a0', 0.3, 0, '#ffb85c', 0.9), { cast: false });
+  box('Back bar glow', [0.04, 1.2, barZ1 - barZ0], [backX + 0.12, U + 1.5, barMid], material('#ffd9a0', 0.3, 0, '#ffb85c', 0.9), { cast: false });
   let bottleIndex = 0;
   for (const y of [1.05, 1.45, 1.85]) {
-    box('Back bar shelf', [0.28, 0.03, barZ1 - barZ0], [backX, U + y, (barZ0 + barZ1) / 2], M.brass);
+    box('Back bar shelf', [0.28, 0.03, barZ1 - barZ0], [backX, U + y, barMid], M.brass);
     for (let z = barZ0 + 0.2; z < barZ1 - 0.1; z += 0.22) {
       const c = ['#3f7a45', '#7a2f22', '#c9a25a', '#2f5a8c', '#b8862b', '#5a2f6e'][bottleIndex++ % 6];
       cylinder('Bottle', 0.04, 0.045, 0.28, [backX, U + y + 0.155, z], new THREE.MeshStandardMaterial({ color: c, roughness: 0.15, transparent: true, opacity: 0.85 }), 10);
     }
   }
-  block(backX - 0.2, cx + 3.0, barZ0, barZ1, ...UPPER);
+  block(backX - 0.2, cx + half, barZ0, barZ1, ...UPPER);
   for (let z = barZ0 + 0.5; z < barZ1; z += 1.05) {
     cylinder('Bar stool seat', 0.2, 0.2, 0.07, [barX - 0.75, U + 0.78, z], cabinMat.leather, 24);
     cylinder('Bar stool post', 0.025, 0.025, 0.75, [barX - 0.75, U + 0.39, z], M.brass, 10);
   }
   for (let z = barZ0 + 0.4; z < barZ1; z += 1.3) {
     const l = cylinder('Bar pendant', 0.1, 0.16, 0.18, [barX, U + 2.0, z], M.brass, 16);
-    box('Pendant cord', [0.01, 0.3, 0.01], [barX, U + 2.24, z], M.black, { cast: false });
+    box('Pendant cord', [0.01, UPPER_CEIL - U - 2.09, 0.01], [barX, (U + 2.09 + UPPER_CEIL) / 2, z], M.black, { cast: false });
     l.castShadow = false;
   }
-  plane('Sky Bar sign', [barX, U + 2.22, barZ0 + 0.1], [1.0, 0.25], signTexture('SKY BAR', { size: 110, color: '#f3d58e', bg: '#2a1d14' }), [0, Math.PI, 0]);
+  hangingSign('Sky Bar sign', [barX - 0.1, U + 2.05, barZ0 - 0.35], [1.2, 0.3], signTexture('SKY BAR', { size: 110, color: '#f3d58e', bg: '#2a1d14' }), Math.PI, UPPER_CEIL);
   const menuTex = paperTexture('SKY BAR · Cocktails', [
     { text: 'Gate 03 Sour', size: 42, bold: true }, { text: '2 gin  ·  1 lemon  ·  4 dashes bitters', size: 34 },
     { text: 'Jet Stream', size: 42, bold: true }, { text: '3 rum  ·  1 lime  ·  2 ginger', size: 34 },
     { text: 'Red Eye', size: 42, bold: true }, { text: '1 vodka  ·  5 tomato  ·  2 dashes hot sauce', size: 34 },
   ], { bg: '#2a1d14', border: '#c9a25a', accent: '#f3d58e', text: '#f4efe3', font: 'Georgia, serif' });
-  rbox('Menu stand', [0.04, 0.24, 0.18], [barX - 0.2, U + 1.2, -12.6], cabinMat.barWood, 0.01);
-  clue(plane('Cocktail menu', [barX - 0.225, U + 1.2, -12.6], [0.16, 0.22], menuTex, [0, -Math.PI / 2, 0]), menuTex, 'Read the cocktail menu');
+  rbox('Menu stand', [0.04, 0.24, 0.18], [barX - 0.2, U + 1.2, barMid], cabinMat.barWood, 0.01);
+  clue(wallSign('Cocktail menu', [barX - 0.225, U + 1.2, barMid], [0.16, 0.22], menuTex, -Math.PI / 2), menuTex, 'Read the cocktail menu');
 
   // Lounge on the port side: banquette and low tables
   const loungeX = cx - skinX(U + 0.6) + 0.45;
-  rbox('Banquette seat', [0.6, 0.42, 6.0], [loungeX, U + 0.21, -12.6], cabinMat.leather, 0.08);
-  rbox('Banquette back', [0.18, 0.7, 6.0], [loungeX - 0.25, U + 0.75, -12.6], cabinMat.leather, 0.06);
-  block(loungeX - 0.4, loungeX + 0.3, -15.6, -9.6, ...UPPER);
-  for (const z of [-14.6, -12.6, -10.6]) {
+  rbox('Banquette seat', [0.6, 0.42, 6.0], [loungeX, U + 0.21, barMid], cabinMat.leather, 0.08);
+  rbox('Banquette back', [0.18, 0.7, 6.0], [loungeX - 0.25, U + 0.75, barMid], cabinMat.leather, 0.06);
+  block(loungeX - 0.4, loungeX + 0.3, barMid - 3, barMid + 3, ...UPPER);
+  for (const z of [barMid - 2, barMid, barMid + 2]) {
     cylinder('Lounge table', 0.3, 0.3, 0.04, [loungeX + 0.75, U + 0.55, z], cabinMat.marble, 24);
     cylinder('Lounge table stem', 0.04, 0.04, 0.52, [loungeX + 0.75, U + 0.27, z], M.brass, 10);
     block(loungeX + 0.45, loungeX + 1.05, z - 0.3, z + 0.3, ...UPPER);
   }
 
   // Spa bathrooms behind the bar (port has a shower) and an aft lounge with club chairs
-  bathroom(-1, -8.4, -5.6, U, { shower: true, label: 'SPA · SHOWER', height: 2.2 });
-  bathroom(1, -8.4, -5.6, U, { height: 2.2 });
-  for (const z of [-3.6, -1.4, 0.8]) for (const s of [-1, 1]) {
-    const chair = cabinSeat(cx + s * 1.5, z, true, 'Club chair', U, cabinMat.leather);
-    if ((z === -1.4)) chair.rotation.y = Math.PI;
-    block(cx + s * 1.5 - 0.35, cx + s * 1.5 + 0.35, z - 0.45, z + 0.45, ...UPPER);
+  bathroom(-1, -10.0, -7.2, U, { shower: true, label: 'SPA · SHOWER' });
+  bathroom(1, -10.0, -7.2, U);
+  for (const z of [-4.5, -2.0, 0.5, 3.0]) for (const s of [-1, 1]) {
+    const chair = cabinSeat(cx + s * 2.4, z, true, 'Club chair', U, cabinMat.leather);
+    if (z === -2.0 || z === 3.0) chair.rotation.y = Math.PI;
+    block(cx + s * 2.4 - 0.45, cx + s * 2.4 + 0.45, z - 0.5, z + 0.5, ...UPPER);
   }
-  plane('Lounge sign', [cx, U + 2.15, -4.9], [1.4, 0.26], signTexture('UPPER DECK LOUNGE', { size: 72 }), [0, Math.PI, 0]);
-  crossWall(B, cx - 3.0, cx + 3.0, U, 2.5, cabinMat.wall, UPPER, 'Upper deck aft wall');
+  hangingSign('Lounge sign', [cx, U + 2.05, -6.4], [1.4, 0.26], signTexture('UPPER DECK LOUNGE', { size: 72 }), 0, UPPER_CEIL);
+  crossWall(B, cx - half, cx + half, U, 2.5, cabinMat.wall, UPPER, 'Upper deck aft wall');
 }
 
-// What you see out of an open window: one bold picture on the apron, framed by the window.
-function windowViewTexture(view) {
-  return canvasTexture((g, w, h) => {
-    g.fillStyle = '#d9dde0'; g.fillRect(0, 0, w, h);
-    g.save(); g.beginPath(); g.roundRect(170, 40, w - 340, h - 80, 200); g.clip();
-    const sky = g.createLinearGradient(0, 40, 0, h * 0.62); sky.addColorStop(0, '#2f6fbf'); sky.addColorStop(1, '#f0b58a');
-    g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#7d8587'; g.fillRect(0, h * 0.62, w, h);
-    g.fillStyle = '#f3b234'; g.fillRect(0, h * 0.8, w, 8);
-    drawPicture(g, view, w / 2, h * 0.6, 330, '#14213a', '#f3b234');
-    g.restore();
-    g.strokeStyle = '#b9bec2'; g.lineWidth = 26; g.beginPath(); g.roundRect(170, 40, w - 340, h - 80, 200); g.stroke();
-  }, 1024, 768);
+// Window shades: E raises or lowers the shade on the window you are looking at.
+const shades = [];
+const SHADE_H = WIN.h + 0.04;
+const shadeGeo = new THREE.PlaneGeometry(WIN.w + 0.04, SHADE_H).translate(0, -SHADE_H / 2, 0);
+const shadeMat = material('#e6e1d6', 0.7, 0); shadeMat.side = THREE.DoubleSide;
+const paneInMat = new THREE.MeshStandardMaterial({ color: '#d8ecf6', roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false });
+function cabinWindow(side, z, open, tabHex) {
+  const f = hullFrame(AC.r - 0.1, side, WIN.mainY, z, true, 0);
+  const g = new THREE.Group(); g.position.copy(f.position); g.quaternion.copy(f.quaternion); g.name = 'Cabin window'; world.add(g);
+  const pane = new THREE.Mesh(windowPaneGeo, paneInMat); pane.position.z = -0.04; pane.name = 'Window pane'; g.add(pane);
+  const shade = new THREE.Mesh(shadeGeo, shadeMat); shade.position.set(0, SHADE_H / 2, 0.004); shade.name = 'Window shade'; g.add(shade);
+  const tab = box('Shade pull tab', [0.1, 0.035, 0.02], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0), { parent: g, cast: false });
+  const s = { group: g, shade, tab, open, t: open ? 1 : 0, side, z };
+  g.userData.kind = 'window'; g.userData.shade = s;
+  updateShade(s); shades.push(s);
+  return s;
 }
-// Window with its shade. Shades are down unless the window is in WINDOWS; open ones get a pull tab and a view.
-const shadeMat = material('#e6e1d6', 0.7, 0);
-function cabinWindow(x, z, side, open) {
-  const win = rbox('Cabin window', [0.04, 0.36, 0.26], [x, 1.15, z], cabinMat.window, 0.08);
-  const inX = x - side * 0.03;
-  if (!open) { box('Window shade (down)', [0.02, 0.37, 0.27], [inX, 1.15, z], shadeMat, { cast: false }); return; }
-  box('Window shade (up)', [0.02, 0.07, 0.27], [inX, 1.3, z], shadeMat, { cast: false });
-  const tabHex = open.tab ? DIALS.find(d => d.colour === open.tab).hex : '#f4f4f0';
-  box('Shade pull tab', [0.025, 0.06, 0.1], [inX - side * 0.005, 1.24, z], material(tabHex, 0.5, 0), { cast: false });
-  clue(win, windowViewTexture(open.view), 'Look out of the window');
+function updateShade(s) {
+  const k = 1 - 0.88 * s.t;
+  s.shade.scale.y = k; s.tab.position.y = SHADE_H / 2 - SHADE_H * k + 0.02;
+  s.group.userData.label = s.open ? 'Lower the shade' : 'Raise the shade';
+}
+function toggleShade(s) { s.open = !s.open; updateShade(s); }
+function animateShades(dt) {
+  for (const s of shades) {
+    const goal = s.open ? 1 : 0;
+    if (Math.abs(s.t - goal) < 0.001) continue;
+    s.t = Math.abs(s.t - goal) < 0.01 ? goal : THREE.MathUtils.damp(s.t, goal, 7, dt);
+    updateShade(s);
+  }
 }
 
 // Bin lock state
@@ -848,11 +1046,13 @@ function binPlateTexture(open) {
     g.fillStyle = '#ffffff'; g.font = '700 74px "Segoe UI", Arial, sans-serif'; g.fillText(open ? 'OPEN' : 'LOCKED', 200, 160);
   }, 512, 220);
 }
+const BIN = { y0: 1.95, y1: 2.45 }; // overhead bin bottom and top
 function makeBinLock(faceX, zc) {
   // Hinged door on the bin face; it swings up when the dials are right.
-  const hinge = new THREE.Group(); hinge.position.set(faceX - 0.02, 2.24, zc); world.add(hinge);
+  const hinge = new THREE.Group(); hinge.position.set(faceX - 0.02, BIN.y1 - 0.01, zc); world.add(hinge);
   box('Bin door 5CD', [0.03, 0.47, 1.0], [0, -0.235, 0], cabinMat.bin, { parent: hinge });
-  const plate = plane('Bin lock plate', [-0.02, -0.08, 0], [0.3, 0.1], binPlateTexture(false), [0, -Math.PI / 2, 0], hinge);
+  const plate = wallSign('Bin lock plate', [0, 0, 0], [0.3, 0.1], binPlateTexture(false), -Math.PI / 2);
+  world.remove(plate); hinge.add(plate); plate.position.set(-0.02, -0.08, 0);
   const card = paperTexture('Overhead bin · Row 5 C D', [
     { text: 'Four dials, four colours.', size: 44, bold: true },
     { text: 'Set each dial to what its colour shows you.', size: 38 },
@@ -861,11 +1061,12 @@ function makeBinLock(faceX, zc) {
   clue(plate, card, 'Read the bin lock');
   const dials = DIALS.map((d, i) => {
     const m = plane(`Bin dial ${d.colour}`, [-0.02, -0.29, -0.3 + i * 0.2], [0.17, 0.17], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
+    m.material.side = THREE.FrontSide;
     m.userData.kind = 'dial'; m.userData.index = i; m.userData.label = `Turn the ${d.colour} dial`;
     return m;
   });
   // The bag, hidden in the bin until it opens
-  const bag = rbox('Your bag in the bin', [0.5, 0.32, 0.7], [faceX + 0.45, 2.0, zc], M.suitcaseNavy, 0.05);
+  const bag = rbox('Your bag in the bin', [0.5, 0.32, 0.7], [faceX + 0.45, BIN.y0 + 0.2, zc], M.suitcaseNavy, 0.05);
   bag.visible = false;
   scene.userData.binLock = { hinge, plate, dials, bag };
 }
@@ -897,31 +1098,51 @@ function openBin() {
 }
 
 function makeCabin() {
-  const cx = AC.x, front = CABIN.front, back = CABIN.back, door = AC.doorZ, dh = AC.doorHalf;
-  cabinShellPiece(front, door - dh, false);
-  cabinShellPiece(door - dh, door + dh, true);
-  cabinShellPiece(door + dh, back, false);
+  const cx = AC.x, front = CABIN.front, back = CABIN.back, door = AC.doorZ, dh = AC.doorHalf, A = CABIN.aisle;
+  // Cabin wall: the inside of the hull, with the window openings, and the reveals joining it to the outer skin
+  const wall = mesh(hullGeometry(AC.r - 0.1, front, back, true), cabinMat.shell, [0, 0, 0], 'Cabin wall'); wall.castShadow = false; wall.raycast = () => {};
+  mesh(hullReveals(AC.r - 0.1, AC.r), cabinMat.reveal, [0, 0, 0], 'Window reveals').castShadow = false;
   for (const [z, ry] of [[front, 0], [back, Math.PI]]) {
     const disc = mesh(new THREE.CircleGeometry(AC.r - 0.1, 56), cabinMat.wall, [cx, AC.cy, z], 'Cabin bulkhead');
     disc.rotation.y = ry; disc.scale.y = AC.sy;
   }
-  box('Cabin floor', [5.2, 0.1, back - front], [cx, -0.05, (front + back) / 2], cabinMat.carpet);
-  box('Aisle runner', [0.7, 0.012, back - CABIN.cockpitWall - 1], [cx, 0.006, (back + CABIN.cockpitWall) / 2], material('#3d4f78', 0.95, 0), { cast: false });
+  box('Cabin floor', [2 * skinX(0), 0.1, back - front], [cx, -0.05, (front + back) / 2], cabinMat.carpet);
+  box('Aisle runner', [1.4, 0.012, back - CABIN.cockpitWall - 1], [cx, 0.006, (back + CABIN.cockpitWall) / 2], material('#3d4f78', 0.95, 0), { cast: false });
 
   makeCockpit();
   makeStairs();
   makeUpperDeck();
 
-  // Overhead bins (two runs, broken by the mid bathrooms) and side ledges
-  for (const s of [-1, 1]) {
-    for (const [z0, z1] of [[-14.1, -6.75], [-3.85, 0.45]]) {
-      rbox('Overhead bin', [1.6, 0.5, z1 - z0], [cx + s * 1.95, 2.0, (z0 + z1) / 2], cabinMat.bin, 0.08);
-      box('Overhead bin lip', [0.04, 0.05, z1 - z0], [cx + s * 1.16, 1.76, (z0 + z1) / 2], M.darkSteel, { cast: false });
+  // Window bezels on both decks; main deck windows also get shades (see cabinWindow)
+  const bezels = [], upperPanes = [];
+  for (const side of [-1, 1]) for (const z of WINDOW_Z) for (const y of [WIN.mainY, WIN.upperY]) {
+    if (y > 2 && z < CABIN.upperFront) continue;
+    bezels.push(hullFrame(AC.r - 0.1, side, y, z, true, 0.012));
+    if (y > 2) upperPanes.push(hullFrame(AC.r - 0.1, side, y, z, true, -0.04));
+  }
+  mergedMesh('Window bezels', windowRingGeo, bezels, cabinMat.bezel).userData.nearestShade = true;
+  mergedMesh('Upper window panes', windowPaneGeo, upperPanes, paneInMat);
+  const keyWindow = (side, z) => WINDOWS.find(w => w.side === side && Math.abs(keyWindowZ(w.seat) - z) < 0.05);
+  WINDOW_Z.forEach((z, i) => {
+    for (const side of [-1, 1]) {
+      const key = keyWindow(side, z);
+      const tabHex = key?.tab ? DIALS.find(d => d.colour === key.tab).hex : null;
+      // Shades start in a mix of up and down; the ones with a coloured tab start down so the tabs show.
+      cabinWindow(side, z, key?.tab ? false : (i * 7 + (side > 0 ? 3 : 0)) % 5 < 3, tabHex);
     }
-    box('Side ledge', [0.12, 0.05, 15], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.6], cabinMat.wall, { cast: false });
+  });
+
+  // Overhead bins (two runs, broken by the mid bathrooms) and side ledges
+  const binW = skinX(BIN.y1) - 0.12 - A;
+  for (const s of [-1, 1]) {
+    for (const [z0, z1] of [[-17.0, -5.6], [-2.2, 2.4]]) {
+      rbox('Overhead bin', [binW, BIN.y1 - BIN.y0, z1 - z0], [cx + s * (A + binW / 2), (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
+      box('Overhead bin lip', [0.04, 0.05, z1 - z0], [cx + s * (A + 0.02), BIN.y0 - 0.02, (z0 + z1) / 2], M.darkSteel, { cast: false });
+    }
+    box('Side ledge', [0.12, 0.05, 23], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.0], cabinMat.wall, { cast: false });
   }
 
-  // Seats, passengers, windows and row placards, straight from the seat map data
+  // Seats, passengers and row placards, straight from the seat map data
   let seed = 0;
   for (const cabin of CABINS) {
     const business = cabin.name === 'Business';
@@ -934,38 +1155,50 @@ function makeCabin() {
         // 5D is the player's seat; the empty 5C beside it sits between 5D and the aisle, so it also leads there.
         if (`${row}${L}` === ANSWER) scene.userData.mySeat = seat;
         if (`${row}${L}` === ANSWER || `${row}${L}` === '5C') { seat.userData.kind = 'seat'; seat.userData.label = 'Take your seat, 5D'; }
+        // Business seats block one at a time, so you can step between the rows to a window
+        if (business) block(cx + xs[L] - 0.44, cx + xs[L] + 0.44, z - 0.4, z + 0.42, ...MAIN);
       }
       for (const s of [-1, 1]) {
-        const wx = cx + s * (skinX(1.15) - 0.03), wz = z + (business ? -0.2 : -0.1);
-        const winSeat = `${row}${s < 0 ? cabin.letters[0] : cabin.letters.at(-1)}`;
-        cabinWindow(wx, wz, s, WINDOWS.find(w => w.seat === winSeat));
         const pair = s < 0 ? cabin.letters.slice(0, cabin.letters.indexOf(cabin.aisleAfter) + 1) : cabin.letters.slice(cabin.letters.indexOf(cabin.aisleAfter) + 1);
-        plane('Row placard', [cx + s * 1.14, 1.68, z], [0.34, 0.13], signTexture(`${row}  ${pair.split('').join(' ')}`, { size: 96 }), [0, -s * Math.PI / 2, 0]);
+        wallSign('Row placard', [cx + s * (A - 0.005), BIN.y1 - 0.12, z + (business ? 0.68 : 0)], [0.34, 0.13], signTexture(`${row}  ${pair.split('').join(' ')}`, { size: 96 }), -s * Math.PI / 2);
+        if (!business) block(s < 0 ? cx - 3.6 : cx + 1.88, s < 0 ? cx - 1.88 : cx + 3.6, z - 0.33, z + 0.33, ...MAIN);
       }
-      const half = business ? 0.42 : 0.33, inner = business ? 0.55 : 0.42, outer = 2.8;
-      block(cx - outer, cx - inner, z - half, z + half, ...MAIN);
-      block(cx + inner, cx + outer, z - half, z + half, ...MAIN);
     }
   }
 
   // ROOM 02: the bin above 5D is locked with four colour-framed picture dials (see binLock.js).
-  makeBinLock(cx + 1.15, CABIN.rowZ(5));
+  makeBinLock(cx + A, CABIN.rowZ(5));
 
-  // Full-size bathrooms where the seat map puts the lavatories
-  bathroom(-1, -17.0, -14.55, 0);
-  bathroom(-1, -6.65, -4.0, 0); bathroom(1, -6.65, -4.0, 0);
-  bathroom(-1, 0.7, 3.4, 0); bathroom(1, 0.7, 3.4, 0);
-  for (const s of [-1, 1]) box('Cabin curtain', [0.3, 1.9, 0.03], [cx + s * 0.58, 1.3, -3.98], cabinMat.curtain);
-  plane('Economy sign', [cx, 2.15, -4.0], [0.9, 0.2], signTexture('ECONOMY  10 – 14', { size: 70 }), [0, Math.PI, 0]);
-  plane('Business sign', [cx, 2.15, -14.3], [0.9, 0.2], signTexture('BUSINESS  1 – 7', { size: 70 }), [0, Math.PI, 0]);
-  crossWall(back, cx - 3.0, cx + 3.0, 0, 2.4, cabinMat.wall, MAIN, 'Main deck aft wall');
+  // Full-size bathrooms where the seat map puts the lavatories. All locked for now.
+  bathroom(-1, -21.6, -18.8, 0, { lock: 'lavForward' });
+  bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort' }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard' });
+  bathroom(-1, 2.6, 5.4, 0, { lock: 'lavAftPort' }); bathroom(1, 2.6, 5.4, 0, { lock: 'lavAftStarboard' });
+  // Economy is behind a drawn curtain for now
+  const curtainZ = -2.42;
+  cylinder('Curtain rail', 0.02, 0.02, 2 * A, [cx, MAIN_CEIL - 0.08, curtainZ], M.chrome, 8).rotation.z = Math.PI / 2;
+  const curtain = new THREE.Group(); world.add(curtain);
+  for (let i = 0; i < 14; i++) {
+    const w = 2 * A / 14;
+    box('Cabin curtain', [w + 0.02, MAIN_CEIL - 0.12, 0.03], [cx - A + w * (i + 0.5), (MAIN_CEIL - 0.1) / 2, curtainZ + (i % 2 ? 0.025 : -0.025)], cabinMat.curtain, { parent: curtain });
+  }
+  const curtainCard = lockedCard('Economy', ['The curtain is drawn and pinned shut.', 'Economy is closed off while', 'Business boards.']);
+  for (const c of curtain.children) clue(c, curtainCard, 'Look at the curtain');
+  lockable('economy', cx - A, cx + A, curtainZ - 0.05, curtainZ + 0.05, MAIN, () => { curtain.visible = false; });
+  hangingSign('Economy sign', [cx, 2.0, curtainZ - 0.12], [1.0, 0.24], signTexture('ECONOMY  10 – 14', { size: 70 }), Math.PI, null, signTexture('BUSINESS  1 – 7', { size: 70 }));
+  hangingSign('Business sign', [cx, 2.35, -17.6], [1.1, 0.26], signTexture('BUSINESS  1 – 7', { size: 70 }), Math.PI, MAIN_CEIL, signTexture('EXIT  ·  FLIGHT DECK', { size: 62 }));
+  crossWall(back, cx - 4.1, cx + 4.1, 0, MAIN_CEIL, cabinMat.wall, MAIN, 'Main deck aft wall');
 
-  // Entry: door frame, crew closet, flight attendant
-  box('Door frame top', [0.1, 0.12, 2 * dh], [cx + skinX(1.0) - 0.12, 2.3, door], M.darkSteel);
-  for (const dz of [-dh, dh]) box('Door frame side', [0.1, 2.3, 0.1], [cx + skinX(1.0) - 0.12, 1.15, door + dz], M.darkSteel);
-  rbox('Crew closet', [1.3, 2.3, 0.9], [cx + 1.7, 1.15, CABIN.cockpitWall + 0.5], cabinMat.wall, 0.04);
-  block(cx + 1.05, cx + 2.8, CABIN.cockpitWall, CABIN.cockpitWall + 0.95, ...MAIN);
-  const fa = new THREE.Group(); fa.position.set(cx + 0.9, 0, door + 1.5); fa.rotation.y = Math.PI * 0.75; world.add(fa);
+  // Entry: door frame, crew closet, galley, flight attendant
+  box('Door frame top', [0.12, 0.12, 2 * dh], [cx + skinX(2.3) - 0.06, 2.36, door], M.darkSteel);
+  for (const dz of [-dh, dh]) box('Door frame side', [0.12, 2.36, 0.08], [cx + skinX(1.0) - 0.06, 1.18, door + dz], M.darkSteel);
+  rbox('Crew closet', [1.3, MAIN_CEIL - 0.05, 0.9], [cx + 2.6, (MAIN_CEIL - 0.05) / 2, CABIN.cockpitWall + 0.5], cabinMat.wall, 0.04);
+  block(cx + 1.9, cx + 4.1, CABIN.cockpitWall, CABIN.cockpitWall + 0.95, ...MAIN);
+  rbox('Galley counter', [0.7, 1.0, 3.6], [cx + 3.0, 0.5, -24.3], cabinMat.wall, 0.03);
+  box('Galley worktop', [0.74, 0.04, 3.64], [cx + 3.0, 1.02, -24.3], M.steel);
+  rbox('Galley cabinets', [0.45, 0.6, 3.6], [cx + 3.35, 1.95, -24.3], cabinMat.bin, 0.03);
+  for (let z = -25.8; z < -22.6; z += 0.6) box('Galley drawer', [0.02, 0.12, 0.5], [cx + 2.64, 0.75, z], M.chrome, { cast: false });
+  block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
+  const fa = new THREE.Group(); fa.position.set(cx + 1.6, 0, door + 1.5); fa.rotation.y = Math.PI * 0.75; world.add(fa);
   mesh(new THREE.CapsuleGeometry(0.22, 0.7, 6, 16), M.uniform, [0, 1.0, 0], 'Attendant body', fa);
   box('Attendant scarf', [0.12, 0.08, 0.05], [0, 1.45, 0.21], M.amber, { parent: fa });
   mesh(new THREE.SphereGeometry(0.14, 20, 14), material('#e1b899', 0.7, 0), [0, 1.7, 0], 'Attendant head', fa);
@@ -973,23 +1206,22 @@ function makeCabin() {
   const faCard = paperTexture('Welcome aboard EV-312', [
     { text: 'Good evening, M. Vale.', size: 44 },
     { text: 'Business is rows 1 to 7, just aft of here.', size: 38 },
-    { text: 'The Sky Bar is up the stairs on your left.', size: 38 },
+    { text: 'The Sky Bar upstairs opens after take-off.', size: 38 },
     { text: 'Please stow your bag before departure.', size: 38 },
   ], { bg: '#13294f', border: '#f3b234', accent: '#f3d58e', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
   clue(fa, faCard, 'Talk to the flight attendant');
-  block(cx + 0.65, cx + 1.15, door + 1.25, door + 1.75, ...MAIN);
+  block(cx + 1.35, cx + 1.85, door + 1.25, door + 1.75, ...MAIN);
 
   // Seat-back screen in front of 5D (on the back of 4D)
   const z4 = CABIN.rowZ(4);
-  const ife = plane('Seat-back screen 4D', [cx + CABIN.business.D, 1.02, z4 + 0.46], [0.32, 0.2], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
+  const ife = wallSign('Seat-back screen 4D', [cx + CABIN.business.D, 1.08, z4 + 0.47], [0.36, 0.22], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
   ife.rotation.x = 0.12;
   scene.userData.ife = ife;
 
   // Cabin lighting: main deck and upper deck
-  for (let z = -23.5; z < 3; z += 6) { const l = new THREE.PointLight('#fff1dc', 5, 8, 2); l.position.set(cx, 2.2, z); scene.add(l); }
-  for (let z = -19; z < 3; z += 6) { const l = new THREE.PointLight('#ffd7a3', 5, 8, 2); l.position.set(cx, AC.upperY + 2.1, z); scene.add(l); }
+  for (let z = -27; z < 6; z += 5.5) { const l = new THREE.PointLight('#fff1dc', 6, 10, 2); l.position.set(cx, 2.45, z); scene.add(l); }
+  for (let z = -25; z < 6; z += 6) { const l = new THREE.PointLight('#ffd7a3', 5, 9, 2); l.position.set(cx, AC.upperY + 2.1, z); scene.add(l); }
 }
-
 
 function makePodium() {
   // Modern white gate podium with steel top; agent behind it
@@ -1392,7 +1624,8 @@ function rayTarget(usePointer) {
   if (usePointer) return raycaster.intersectObjects(physicalButtons, false).find(h => h.distance < 3.5)?.object || null;
   const hit = raycaster.intersectObjects(world.children, true).find(h => h.object.material !== M.glass);
   if (!hit || hit.distance > 3.2) return null;
-  const obj = interactiveAncestor(hit.object);
+  // The window bezels are one merged mesh: aiming at one picks the window it surrounds.
+  const obj = hit.object.userData.nearestShade ? shades.find(s => s.group.position.distanceTo(hit.point) < 0.4)?.group || null : interactiveAncestor(hit.object);
   if (obj && (obj.userData.kind === 'key' || obj.userData.kind === 'enter')) { obj.userData.label = 'Talk to the gate agent'; }
   return obj;
 }
@@ -1402,6 +1635,7 @@ function interact(obj) {
   if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
+  if (kind === 'window') toggleShade(obj.userData.shade);
   if (kind === 'seat') { if (binOpen) sitDown(); else showInspect(stowFirstCard); }
 }
 
@@ -1436,8 +1670,8 @@ renderer.domElement.addEventListener('click', () => {
 // through the terminal glass and down to the player's spot in the gate lounge.
 const INTRO = {
   duration: 6.5,
-  path: new THREE.CatmullRomCurve3([[-8, 2.6, -54], [-11.5, 3.8, -31], [-10.5, 3.5, -9], [-3.5, 2.7, 4.2], [0, 1.66, 8.4]].map(p => new THREE.Vector3(...p))),
-  look: new THREE.CatmullRomCurve3([[-8, 3.0, -24], [-21, 2.4, -19], [-2, 1.8, -6], [0, 1.6, -2], [0, 1.66, 0]].map(p => new THREE.Vector3(...p))),
+  path: new THREE.CatmullRomCurve3([[-6, 4.2, -68], [-11, 4.2, -34], [-10.5, 3.5, -9], [0.5, 2.8, 3.0], [0, 1.66, 8.4]].map(p => new THREE.Vector3(...p))),
+  look: new THREE.CatmullRomCurve3([[-9, 3.2, -26], [-21, 2.4, -19], [-2, 1.8, -6], [0, 1.6, -2], [0, 1.66, 0]].map(p => new THREE.Vector3(...p))),
 };
 let introT = -1, introStart = 0, gameStarted = false;
 const fadeEl = document.querySelector('#fade'), introCard = document.querySelector('#introCard'), objectiveEl = document.querySelector('#objective');
@@ -1491,6 +1725,7 @@ addEventListener('keydown', e => {
   if (k === 't') { hideInspect(); ticketGroup.visible = !ticketGroup.visible; return; }
   if (e.key === 'Escape') { hideInspect(); ticketGroup.visible = false; return; }
   if (k === 'e') { if (inspecting) hideInspect(); else if (seated) standUp(); else if (target) interact(target); return; }
+  if (e.code === 'Space') { e.preventDefault(); if (!seated && jumpH === 0 && controls.isLocked) vy = 4.3; return; }
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -1505,9 +1740,9 @@ const AREAS = [
   { minX: ROOM.minX, maxX: ROOM.maxX, minZ: ROOM.minZ, maxZ: ROOM.maxZ, y: 0 },
   { minX: -BRIDGE.half + RADIUS, maxX: BRIDGE.half - RADIUS, minZ: BRIDGE.zTurn - BRIDGE.half + RADIUS, maxZ: ROOM.minZ + 0.3, y: 0, boarding: true },
   { minX: BRIDGE.xEnd + 0.3, maxX: BRIDGE.half - RADIUS, minZ: BRIDGE.zTurn - BRIDGE.half + RADIUS, maxZ: BRIDGE.zTurn + BRIDGE.half - RADIUS, y: 0, boarding: true },
-  { minX: AC.x + 1.5, maxX: BRIDGE.xEnd + 0.45, minZ: AC.doorZ - AC.doorHalf + RADIUS, maxZ: AC.doorZ + AC.doorHalf - RADIUS, y: 0, boarding: true },
-  { minX: AC.x - 2.1, maxX: AC.x + 2.1, minZ: CABIN.front + RADIUS, maxZ: CABIN.back - RADIUS, y: 0, boarding: true, main: true },
-  { minX: AC.x - 2.1, maxX: AC.x + 2.1, minZ: CABIN.upperFront + RADIUS, maxZ: CABIN.back - RADIUS, y: AC.upperY, boarding: true },
+  { minX: AC.x + 3.0, maxX: BRIDGE.xEnd + 0.45, minZ: AC.doorZ - AC.doorHalf + RADIUS, maxZ: AC.doorZ + AC.doorHalf - RADIUS, y: 0, boarding: true },
+  { minX: AC.x - 3.2, maxX: AC.x + 3.2, minZ: CABIN.front + RADIUS, maxZ: CABIN.back - RADIUS, y: 0, boarding: true, main: true },
+  { minX: AC.x - 3.35, maxX: AC.x + 3.35, minZ: CABIN.upperFront + RADIUS, maxZ: CABIN.back - RADIUS, y: AC.upperY, boarding: true },
 ];
 const STAIR = CABIN.stair;
 // Floor height for (x, z) reached from a floor at `from`, or null if the player can't stand there.
@@ -1531,9 +1766,12 @@ function floorAt(x, z, from) {
 function blocked(x, z, from = feetY) {
   const y = floorAt(x, z, from);
   if (y === null) return true;
-  return colliders.some(c => y >= c.yMin && y < c.yMax && x > c.minX - RADIUS && x < c.maxX + RADIUS && z > c.minZ - RADIUS && z < c.maxZ + RADIUS);
+  return colliders.some(c => c.on !== false && y >= c.yMin && y < c.yMax && x > c.minX - RADIUS && x < c.maxX + RADIUS && z > c.minZ - RADIUS && z < c.maxZ + RADIUS);
 }
-function placeAt(x, z) { feetY = floorAt(x, z, feetY) ?? feetY; camera.position.set(x, feetY + EYE, z); }
+function placeAt(x, z) { feetY = floorAt(x, z, feetY) ?? feetY; camera.position.set(x, feetY + EYE + jumpH, z); }
+// Jumping: Space gives an upward kick; the jump is a height above whatever floor you are on.
+let vy = 0, jumpH = 0;
+const GRAVITY = 13;
 function move(dt) {
   const prev = camera.position.clone();
   const s = 3.5 * dt;
@@ -1546,6 +1784,11 @@ function move(dt) {
   else if (!blocked(next.x, prev.z)) placeAt(next.x, prev.z);
   else if (!blocked(prev.x, next.z)) placeAt(prev.x, next.z);
   else camera.position.copy(prev);
+  if (vy !== 0 || jumpH > 0) {
+    vy -= GRAVITY * dt; jumpH = Math.max(0, jumpH + vy * dt);
+    if (jumpH === 0) vy = 0;
+    camera.position.y = feetY + EYE + jumpH;
+  }
 }
 
 // Gate door reveal after check-in. Returns true while it holds the camera.
@@ -1574,6 +1817,7 @@ function tick() {
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   updatePrompt();
+  animateShades(dt);
   if (doorsOpening) {
     const [l, r] = scene.userData.doors;
     l.position.x = THREE.MathUtils.damp(l.position.x, -1.75, 2.4, dt);
@@ -1591,6 +1835,7 @@ if (solutions.length !== 1 || solutions[0] !== ANSWER) console.error('Seat puzzl
 window.__gate = {
   skipIntro() { startNewGame(); finishIntro(); },
   checkSeat, allSolutions, camera, BIN_ANSWER, get binOpen() { return binOpen; }, dials: () => dialValues.map(v => PICTURES[v]),
+  LOCKS, shades, jump() { vy = 4.3; }, get jumpH() { return jumpH; }, step(dt) { move(dt); }, AC, CABIN,
   get checkedIn() { return checkedIn; },
   look(x, z, tx, ty, tz, feet = 0) { feetY = feet; camera.position.set(x, feet + EYE, z); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); },
   aimed() { const t = rayTarget(false); return t ? `${t.name || t.userData.kind} -> ${t.userData.label}` : null; },

@@ -14,7 +14,7 @@ Then open [http://localhost:8000](http://localhost:8000). The Three.js module is
 
 ## First-person controls
 
-- **WASD** to move; **mouse** to look.
+- **WASD** to move; **mouse** to look; **Space** to jump.
 - Aim at anything you can use and a prompt at the bottom of the screen says what it is and which key to press. Press **E** to read it close up; **E** or **Escape** puts it down.
 - Press **T** to raise the boarding pass; press **T** again to pocket it.
 - Press **E** on the gate agent to use the podium keypad. Click its keys or type the seat; **Backspace** deletes, **Enter** submits, **Escape** leaves the keypad. Click the scene to look around again.
@@ -23,6 +23,6 @@ Then open [http://localhost:8000](http://localhost:8000). The Three.js module is
 
 The passenger always books a Business window seat, with nobody in the seat beside them, in the third row from a lavatory. Each preference is a clue somewhere around the gate, and the EV-312 seat map is on a digital totem at the gate. Red herrings (another passenger's suitcase, tablet and dropped boarding pass, and a magazine) carry other names or advice that is not the passenger's. Only seat 5D fits. Wrong seats get a one-line hint from the agent about the first rule they break, then a short pause before the next try. The seat data and rule checks are in `src/seatPuzzle.js`; the page logs an error if the data ever allows more than one answer.
 
-After 5D, the gate doors open onto a jet bridge that leads to EV-312, a double-decker. The main deck has the cockpit, the Business and Economy cabins (matching the seat map), and walk-in bathrooms; the stairs by the door lead up to the Sky Bar, a lounge and spa bathrooms. The bin above 5D is locked (Room 02): match each coloured dial to what you see out of the window with the same coloured shade tab, stow your bag, then press **E** at 5D to sit down.
+After 5D, the gate doors open onto a jet bridge that leads to EV-312, a large double-decker. The main deck has the cockpit, the Business and Economy cabins (matching the seat map), and walk-in bathrooms; the stairs by the door lead up to the Sky Bar, a lounge and spa bathrooms. At the start only Business is open: the flight deck door, the lavatories, the Economy curtain and the rope across the stairs are all locked (see `LOCKS` in `src/main.js`, each can be opened later). The windows are real openings: aim at one and press **E** to raise or lower its shade. The bin above 5D is locked (Room 02): four shades on the D side have coloured pull tabs, and the vehicle parked straight out from each one is the answer for the dial of that colour. Stow your bag, then press **E** at 5D to sit down.
 
 `window.__gate` exposes a few helpers for playtesting from the browser console (`checkSeat('12F')`, `allSolutions()`).
