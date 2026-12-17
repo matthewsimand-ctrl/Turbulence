@@ -42,6 +42,7 @@ const colliders = [];
 let target = null, terminalActive = false, checkedIn = false, typedSeat = '', retryAt = 0, retrySecondsShown = 0;
 let agentLines = ['Gate 03 · EV-312', 'Speak to me to board.'];
 let inspecting = null;
+let doorReveal = null, doorsOpening = false;
 
 // ---------------------------------------------------------------------------
 // Materials and helpers
@@ -396,11 +397,11 @@ function makeAircraftExterior() {
   // Swept wings with winglets, engines on pylons
   const wingMat = material('#e9ecee', 0.35, 0.25);
   for (const side of [-1, 1]) {
-    const tipX = side * 21, wing = sweptPlan([[0, -10], [side * 2.5, -10.5], [tipX, -0.5], [tipX, 2.2], [side * 2.5, 2.5], [0, 2.5]], 0.32, wingMat, 'Wing');
+    const tipX = side * 11.5, wing = sweptPlan([[0, -10], [side * 2.5, -10.5], [tipX, -0.5], [tipX, 2.2], [side * 2.5, 2.5], [0, 2.5]], 0.32, wingMat, 'Wing');
     wing.rotation.x = Math.PI / 2; wing.position.set(ax, -0.45, 0);
     const winglet = box('Winglet', [0.18, 2.2, 2.0], [ax + tipX, 0.5, 0.9], M.tail); winglet.rotation.z = -side * 0.2;
-    for (const ex of [7.5, 13]) {
-      const ez = -9.8 + (ex / 21) * 8.6;
+    for (const ex of [5.0, 9.0]) {
+      const ez = -10.5 + (ex - 2.5) / 9 * 10 + 0.9;
       const nacelleProfile = [[0.001, -0.15], [0.86, 0], [1.08, 0.7], [1.08, 2.4], [0.8, 3.6], [0.55, 3.9], [0.001, 3.95]];
       const nac = mesh(new THREE.LatheGeometry(nacelleProfile.map(([r, d]) => new THREE.Vector2(r, d)), 40), material('#dfe3e6', 0.3, 0.4), [ax + side * ex, -1.75, ez - 1.6], 'Engine');
       nac.rotation.x = Math.PI / 2;
@@ -1345,6 +1346,10 @@ function submitSeat() {
     const sign = scene.userData.gateSign;
     sign.material.map = screenTexture('EV-312 · HALIFAX', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
+    // Short reveal: after the agent's line, turn the view to the gate doors as they slide open.
+    const start = performance.now() + 1500;
+    const vantage = new THREE.Vector3(0.9, EYE, -4.4);
+    doorReveal = { start, end: start + 3800, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
     return;
   }
   retryAt = performance.now() + 3500; retrySecondsShown = 4;
@@ -1362,6 +1367,7 @@ function setPrompt(html) { if (html !== lastPrompt) { promptEl.innerHTML = html;
 function updatePrompt() {
   if (!gameStarted) return setPrompt('');
   if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
+  if (doorReveal) return setPrompt('');
   if (terminalActive) return setPrompt('<kbd>Click</kbd> the keys or type a seat &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Backspace</kbd> delete &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
@@ -1542,6 +1548,18 @@ function move(dt) {
   else camera.position.copy(prev);
 }
 
+// Gate door reveal after check-in. Returns true while it holds the camera.
+function updateDoorReveal() {
+  if (!doorReveal) return false;
+  const now = performance.now();
+  if (now < doorReveal.start) return true;
+  if (!doorsOpening) { doorsOpening = true; ticketGroup.visible = false; hideInspect(); doorReveal.from = camera.quaternion.clone(); doorReveal.fromPos = camera.position.clone(); }
+  const t = Math.min(1, (now - doorReveal.start) / 1300), e = t * t * (3 - 2 * t);
+  camera.quaternion.slerpQuaternions(doorReveal.from, doorReveal.to, e);
+  camera.position.lerpVectors(doorReveal.fromPos, doorReveal.vantage, e);
+  if (now >= doorReveal.end) doorReveal = null;
+  return true;
+}
 function tick() {
   requestAnimationFrame(tick);
   clock.update();
@@ -1551,12 +1569,12 @@ function tick() {
     if (remaining <= 0) { retryAt = 0; retrySecondsShown = 0; renderMonitor(); }
     else if (remaining !== retrySecondsShown) { retrySecondsShown = remaining; renderMonitor(); }
   }
-  if (!gameStarted || updateIntro(dt)) target = null;
+  if (!gameStarted || updateIntro(dt) || updateDoorReveal()) target = null;
   else if (controls.isLocked && !terminalActive) { if (!seated) move(dt); target = inspecting || seated ? null : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   updatePrompt();
-  if (checkedIn) {
+  if (doorsOpening) {
     const [l, r] = scene.userData.doors;
     l.position.x = THREE.MathUtils.damp(l.position.x, -1.75, 2.4, dt);
     r.position.x = THREE.MathUtils.damp(r.position.x, 1.75, 2.4, dt);
