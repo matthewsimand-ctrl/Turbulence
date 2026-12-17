@@ -16,11 +16,22 @@ The passenger always books the same kind of seat. Four preferences, each hidden 
 
 | Rule | Clue | Where |
 | --- | --- | --- |
-| Business class | Amenity kit stamped BUSINESS, "Prepared for M. Vale" | Café table |
-| Window seat | Picture-only luggage sticker: a plane window beside a seat | Carry-on suitcase by the gate seats |
-| No one in the seat beside you | Text from Jo: "get a seat with NOBODY next to you" | Phone on the charging kiosk |
-| Third row from a lavatory | Notebook: "Third row from the loo" | Window-end gate seat |
-| Seat chart | Crew copy of the EV-312 chart, lavatories drawn as row blocks | Crew noticeboard, partly behind a pillar |
+| Business class | Amenity kit stamped BUSINESS, "Prepared for M. Vale" | High-top bar by the window |
+| Window seat | Picture-only sticker of a plane window, plus an M. VALE luggage tag | Navy spinner suitcase beside the right-hand front gate seats |
+| No one in the seat beside you | Text from Jo on M. Vale's phone: "get a seat with NOBODY next to you" | Charging station near the entrance |
+| Third row from a lavatory | M. Vale's notebook: "Third row from the loo" | End seat of the left-hand back gate seats |
+| Seat map | EV-312 seat map, lavatories drawn as row blocks | Digital totem at the gate, facing the seating |
+
+### Red herrings
+
+Every personal item carries a name, so the player has to check whose it is.
+
+| Item | Where | Why it misleads |
+| --- | --- | --- |
+| R. Okafor's red suitcase with a "Sun Club" beach sticker | Aisle between the gate seats | A second suitcase with a sticker |
+| T. Ruiz's tablet: "AISLE. Never the window. Right next to the lavatory." | High-top bar | Opposite preferences, on the same flight |
+| D. Park's dropped boarding pass, Economy 11B | Carpet near the entrance | A filled-in pass for EV-312 |
+| Skyward magazine: "5 reasons the exit row is the best seat" | Right-hand back gate seats | Seat advice that is not the passenger's |
 
 - Aircraft: Business rows 1–7 (A B | C D, windows A and D), Economy rows 10–14 (A B C | D E F, windows A and F). Lavatories forward of row 1, between rows 7 and 10, and aft of row 14.
 - Answer: **5D**. It is the only open seat that passes all four rules; the game checks this at start-up and logs an error if the data ever allows another answer.
@@ -32,7 +43,7 @@ Talking to the agent (E) frees the mouse for the podium keypad (0–9, A–F, CL
 
 ### Interaction contract
 
-- Explore in first person: WASD + mouse.
+- Explore in first person: WASD + mouse. A prompt at the bottom of the screen names what the reticle is on and which key to press.
 - Aim at a clue and press E to read it close up; E or Escape puts it down.
 - Press T to raise or pocket the boarding pass.
 - E on the agent, monitor or keypad opens the keypad. Escape leaves it; click the scene to look around again.
@@ -41,11 +52,16 @@ Talking to the agent (E) frees the mouse for the podium keypad (0–9, A–F, CL
 ## Playtest notes
 
 - 2026-12-17: Replaced the in-aircraft check-in room (Economy 20A) with the terminal gate and the 5D puzzle.
+- 2026-12-17: Added the jet bridge (straight out behind the gate doors, then left to the aircraft door) and the EV-312 cabin interior, built from the same seat data as the seat map: Business rows 1–7, Economy rows 10–14, lavatories forward, mid and aft, passengers in every taken seat. Taking seat 5D ends Room 01; the seat-back screen says Room 02 is coming soon.
+- 2026-12-17: Rebuilt EV-312 as a double-decker. Main deck: cockpit with readable SPD/ALT/HDG/FUEL displays, an entry hall with a staircase, Business 1–7 and Economy 10–14 (same seat data), and walk-in bathrooms (toilet, vanity, mirror) where the seat map puts the lavatories. Upper deck: Sky Bar with a cocktail menu, a lounge, spa bathrooms (one with a shower) and an aft lounge with club chairs. The bin above 5D is locked (Room 02, below).
+- 2026-12-17: Room 02, the window lock (Matt's idea). The bin above 5D has four picture dials framed red, blue, green and yellow (pictures: fuel truck, baggage cart, traffic cone, stair truck, control tower, aircraft; E turns a dial). Most window shades are down. Four Business D-side windows are up, each with a coloured pull tab, and looking out shows one vehicle: red 6D baggage cart, blue 1D fuel truck, green 7D stair truck, yellow 4D traffic cone. Red herrings: plain-tab open windows at 3A (control tower) and 12F (aircraft). Solving opens the bin, the bag goes in, and only then can you sit in 5D. Data in game/src/binLock.js. The cockpit, bathrooms and bar are kept for a later dedicated search puzzle.
+- 2026-12-17: Smoothed the aircraft exterior after Matt's reference photo: lathed tapered nose with wraparound cockpit windows, upswept tail cone, navy belly and blue cheatline, rounded windows, door outlines, swept wings with winglets, four nacelles, EV tail logo and titles, twin nose wheels, an accordion canopy on the jet bridge, and apron details (lead-in line, stop bar, gate 03 sign, baggage dollies, belt loader).
+- 2026-12-17: Restyled the gate after a modern terminal reference (white ceiling with LED strips, glass curtain wall, blue seats with chrome legs, patterned carpet, totems). Added interaction prompts, a navy hard-shell spinner suitcase, a simpler window sticker, four red herrings, and moved the seat map from behind a pillar to a totem at the gate.
 - Fixed an initialization crash caused by the box helper treating a numeric bevel argument as a parent object.
 - Replaced deprecated `THREE.Clock` usage with `THREE.Timer`.
 
 ## Next design questions
 
 - What room follows Gate 03, and how many puzzle rooms should the escape contain?
-- What should the jet bridge lead to?
+- What is the Room 02 puzzle on board the aircraft?
 - Should the Blender scene be rebuilt as the terminal gate?
