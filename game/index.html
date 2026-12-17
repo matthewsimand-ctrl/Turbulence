@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#07121c" />
+  <title>Exit Velocity — Gate 03</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./src/style.css" />
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <div id="game" aria-label="First-person airport check-in puzzle"></div>
+  <div id="reticle" aria-hidden="true"></div>
+  <div id="startScreen">
+    <div class="start-card">
+      <div class="eyebrow">EXIT VELOCITY · ROOM 01</div>
+      <h1>Gate 03</h1>
+      <p>Your ticket is missing its seat number. Check in before boarding.</p>
+      <button id="startButton">ENTER THE CABIN</button>
+      <div class="start-help">WASD MOVE · MOUSE LOOK · T TICKET · E INTERACT</div>
+    </div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
