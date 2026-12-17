@@ -1,6 +1,6 @@
 # Turbulence — Gate 03 prototype
 
-A first-person escape-room prototype set in an airport-style check-in area inside an aircraft. This repository contains the playable Three.js blockout, its Blender visual companion, a current render, and the puzzle-flow notes.
+A first-person escape-room prototype that opens at Gate 03 of an airport terminal. This repository contains the playable Three.js blockout, its Blender visual companion, a render, and the puzzle-flow notes.
 
 ## Project layout
 
@@ -9,7 +9,7 @@ A first-person escape-room prototype set in an airport-style check-in area insid
 - `blender/renders/gate-checkin-render.png` — rendered Blender preview.
 - `design/escape-flow-whiteboard.md` — maintained puzzle and interaction notes.
 
-The Blender scene is currently a visual design companion. The game builds its own geometry and interactions in `game/src/main.js`; the `.blend` file is not loaded into Three.js yet.
+The Blender scene is a visual design companion and still shows the earlier in-aircraft check-in room. The game builds its own geometry and interactions in `game/src/main.js`; the `.blend` file is not loaded into Three.js yet.
 
 ## Play the prototype
 
@@ -21,7 +21,7 @@ python -m http.server 8000
 
 Open <http://localhost:8000>. The page imports Three.js `0.187.0` from jsDelivr, so the browser needs internet access.
 
-Controls: WASD to move, mouse to look, E to interact, T to raise the ticket. At the terminal, E releases the pointer for mouse or keyboard entry; Escape closes it. The room and puzzle UI stay in first person.
+Controls: WASD to move, mouse to look, E to interact or read a clue, T to raise the boarding pass. At the gate podium, E frees the pointer for the keypad or keyboard entry; Escape closes it.
 
 ## Blender scene
 
@@ -29,7 +29,7 @@ Open the `.blend` file with Blender 5.3 or later. The render output path is rela
 
 ## Puzzle snapshot
 
-The ticket gives flight EV-312 and Economy but has a blank seat. A luggage sticker indicates window preference; a phone message asks to avoid lavatories. The map leaves Economy window seats 20A and 22A open and places the lavatory aft of row 22, leading to seat 20A. Clues are optional; the terminal accepts attempts and briefly pauses after an incorrect entry.
+The boarding pass for flight EV-312 has a blank seat, and the gate agent blocks boarding until the player names it. Clues around the gate give four preferences (Business, window, no neighbour, third row from a lavatory), and a seat chart on a crew noticeboard narrows them to seat 5D. Wrong answers get a hint about the rule they break. See `design/escape-flow-whiteboard.md` for details.
 
 ## Git notes
 
