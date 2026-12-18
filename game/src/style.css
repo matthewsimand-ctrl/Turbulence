@@ -13,3 +13,17 @@
 #caption{position:fixed;z-index:3;left:50%;bottom:19%;transform:translateX(-50%);max-width:min(720px,86vw);padding:12px 20px;border-radius:14px;background:rgba(9,20,38,.82);color:#f1f5f9;font:500 16px/1.45 Manrope,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 #caption b{display:block;margin-bottom:2px;color:#f3b234;font:700 12px 'DM Mono',monospace;letter-spacing:.12em;text-transform:uppercase}
 #caption[hidden]{display:none}
+#seatPad{position:fixed;z-index:4;right:4vw;top:50%;transform:translateY(-50%);width:260px;padding:18px;border-radius:18px;background:rgba(9,20,38,.9);color:#f1f5f9;font:600 14px Manrope,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#seatPad[hidden]{display:none}
+#seatPad .pad-title{font:700 12px 'DM Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:#f3b234;margin-bottom:10px}
+#seatPad .pad-display{height:54px;margin-bottom:12px;border-radius:10px;background:#04101c;color:#7fe3d8;font:700 32px/54px 'DM Mono',monospace;text-align:center;letter-spacing:.2em}
+#seatPad.waiting .pad-display{color:#f3b234;font-size:18px;letter-spacing:.04em}
+#seatPad .pad-keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#seatPad button{height:44px;border:0;border-radius:10px;background:#22303f;color:#f1f4f7;font:700 18px 'DM Mono',monospace;cursor:pointer;box-shadow:0 3px 0 #0f1822}
+#seatPad button:hover{background:#2e4054}
+#seatPad button:active{transform:translateY(2px);box-shadow:0 1px 0 #0f1822}
+#seatPad .pad-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#seatPad .pad-clear{font-size:14px}
+#seatPad .pad-enter{background:#f3b234;color:#13294f;font-size:14px;box-shadow:0 3px 0 #b97d10}
+#seatPad .pad-enter:hover{background:#ffc54d}
+#seatPad .pad-hint{margin-top:10px;color:#9fb1b5;font:500 12px Manrope,sans-serif;text-align:center}

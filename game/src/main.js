@@ -1135,62 +1135,132 @@ function limb(name, a, b, r, mat, parent) {
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   parent.add(m); return m;
 }
+// Tapered limb segment (a truncated cone between two points, with rounded joints), for natural-looking arms and legs
+function taper(name, a, b, r1, r2, mat, parent, joints = true) {
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, len, 14, 1), mat); m.name = name; m.castShadow = true;
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  parent.add(m);
+  if (joints) { const j = new THREE.Mesh(new THREE.SphereGeometry(r1, 14, 10), mat); j.position.copy(a); parent.add(j); }
+  return m;
+}
+// Merge a group's meshes into one mesh per material, to keep draw calls low with many people on board
+function mergeByMaterial(group) {
+  group.updateMatrixWorld(true);
+  const inv = group.matrixWorld.clone().invert(), buckets = new Map();
+  group.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const g2 = geo.index ? geo.toNonIndexed() : geo;
+    for (const k of Object.keys(g2.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g2.deleteAttribute(k);
+    if (!buckets.has(o.material)) buckets.set(o.material, []);
+    buckets.get(o.material).push(g2);
+  });
+  const out = new THREE.Group(); out.name = group.name;
+  for (const [mat, geos] of buckets) { const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = true; out.add(m); }
+  return out;
+}
+// A person built from shaped parts, facing +z, feet at y = 0 (standing) or hips on a seat at y = 0.56 (seated).
+// opts: { seated, skin, hair, hairStyle: 'short' | 'long' | 'bun' | 'bald', top, bottom, shoes, scarf, shirt, female, tall, beard, eyes }
 function humanFigure(opts = {}) {
   const g = new THREE.Group(), V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const skin = hmat(opts.skin || '#c99a76'), hair = hmat(opts.hair || '#2a1d14', 0.85), top = hmat(opts.top || '#3b6e8c'), bottom = hmat(opts.bottom || '#2b2f38'), shoe = hmat(opts.shoes || '#1b1b1d', 0.5);
-  const f = opts.female, sc = opts.tall ? 1.05 : 1, seated = !!opts.seated;
-  const hipY = seated ? 0.56 : 0.92 * sc, shW = f ? 0.17 : 0.2, hipW = f ? 0.11 : 0.1, lean = seated ? 0.06 : 0;
-  const chestY = hipY + 0.5 * sc, neckY = chestY + 0.05, headY = neckY + 0.17;
-  // Torso: a tapered body from hips to shoulders, plus a pelvis
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(shW * 0.95, hipW + 0.05, chestY - hipY, 12), top); torso.scale.z = 0.62;
-  torso.position.set(0, (hipY + chestY) / 2, -lean); torso.rotation.x = seated ? -0.1 : 0; torso.castShadow = true; g.add(torso);
-  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), top); shoulders.scale.set(shW + 0.03, 0.07, 0.12); shoulders.position.set(0, chestY - 0.02, -lean * 1.6); g.add(shoulders);
-  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), bottom); pelvis.scale.set(hipW + 0.07, 0.09, 0.12); pelvis.position.set(0, hipY, 0); g.add(pelvis);
-  if (opts.scarf) { const s = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.025, 6, 14), hmat(opts.scarf, 0.5)); s.rotation.x = Math.PI / 2; s.position.set(0, neckY - 0.01, -lean * 1.6 + 0.01); g.add(s); }
-  if (opts.shirt) { const s = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.22), hmat(opts.shirt)); s.position.set(0, chestY - 0.13, -lean * 1.6 + 0.085); g.add(s); }
-  // Neck and head
-  limb('Neck', V(0, chestY - 0.02, -lean * 1.6), V(0, neckY + 0.04, -lean * 1.8), 0.045, skin, g);
-  const head = new THREE.Group(); head.position.set(0, headY, -lean * 2); g.add(head);
-  g.userData.head = head; g.userData.torso = torso; g.userData.phase = Math.random() * 10; g.userData.seated = seated; PEOPLE_ANIM.push(g);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), skin); skull.scale.set(0.92, 1.18, 1.0); skull.castShadow = true; head.add(skull);
-  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), skin); jaw.position.set(0, -0.055, 0.02); jaw.scale.set(1, 0.9, 1); head.add(jaw);
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), skin); ear.scale.set(0.5, 1, 0.8); ear.position.set(s * 0.093, 0, -0.005); head.add(ear);
-    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), hmat('#f6f4ef', 0.3)); eyeW.scale.set(1.3, 0.8, 0.6); eyeW.position.set(s * 0.036, 0.018, 0.088); head.add(eyeW);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 8, 6), hmat('#2a2320', 0.3)); eye.position.set(s * 0.036, 0.018, 0.097); head.add(eye);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.007, 0.01), hair); brow.position.set(s * 0.037, 0.044, 0.094); brow.rotation.z = s * -0.12; head.add(brow);
+  const skin = hmat(opts.skin || '#c99a76', 0.55), hair = hmat(opts.hair || '#2a1d14', 0.75), top = hmat(opts.top || '#3b6e8c', 0.85);
+  const bottom = hmat(opts.bottom || '#2b2f38', 0.85), shoe = hmat(opts.shoes || '#1b1b1d', 0.35), lip = hmat(opts.female ? '#b0645c' : '#a8766a', 0.5);
+  const uniform = !!opts.shirt, f = !!opts.female, sc = opts.tall ? 1.04 : (f ? 0.97 : 1), seated = !!opts.seated;
+  const body = new THREE.Group(); g.add(body); // static parts, merged at the end
+  const hipY = seated ? 0.56 : 0.94 * sc, lean = seated ? 0.05 : 0;
+  const shW = (f ? 0.165 : 0.195) * sc, hipW = (f ? 0.105 : 0.095) * sc;
+  const chestY = hipY + 0.5 * sc, neckY = chestY + 0.06 * sc, headY = neckY + 0.15 * sc;
+  // Torso: a lathed profile from the hips to the base of the neck (waist, chest, shoulders), slightly flattened front to back
+  const P = (r, y) => new THREE.Vector2(r * sc, y * sc);
+  const prof = f
+    ? [P(0.001, -0.02), P(0.13, 0), P(0.14, 0.06), P(0.115, 0.2), P(0.13, 0.31), P(0.14, 0.38), P(0.145, 0.45), P(0.12, 0.5), P(0.06, 0.55), P(0.001, 0.56)]
+    : [P(0.001, -0.02), P(0.125, 0), P(0.13, 0.07), P(0.125, 0.2), P(0.14, 0.32), P(0.155, 0.42), P(0.15, 0.48), P(0.12, 0.52), P(0.06, 0.56), P(0.001, 0.57)];
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), top); torso.scale.z = 0.62; torso.castShadow = true;
+  torso.position.set(0, hipY, -lean); torso.rotation.x = seated ? -0.08 : 0; g.add(torso);
+  // Shoulders: rounded caps so the arms join smoothly
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.05 * sc, 14, 10), top); c.scale.set(1.1, 0.75, 0.9); c.position.set(s * (shW - 0.025), chestY - 0.035, -lean * 1.5); body.add(c); }
+  // Hips and seat of the trousers
+  const hips = new THREE.Mesh(new THREE.LatheGeometry([P(0.001, -0.1), P(0.11, -0.09), P(0.135, -0.03), P(0.132, 0.05), P(0.12, 0.09)], 24), bottom);
+  hips.scale.z = 0.7; hips.position.set(0, hipY, 0); body.add(hips);
+  box('Belt', [0.25 * sc, 0.03, 0.18 * sc], [0, hipY + 0.075 * sc, -lean * 0.3], hmat('#1c1a18', 0.4), { parent: body, cast: false });
+  if (uniform) {
+    // Uniform jacket front: white shirt V, lapels, buttons and a wings pin; a neck scarf
+    const front = 0.083 * sc - lean * 1.4;
+    const v = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.05, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0, -0.17)])), hmat(opts.shirt, 0.6));
+    v.position.set(0, chestY - 0.02, front + 0.012); body.add(v);
+    for (const s of [-1, 1]) { const l = box('Lapel', [0.035, 0.17, 0.008], [s * 0.036, chestY - 0.1, front + 0.014], hmat(opts.top, 0.6), { parent: body, cast: false }); l.rotation.z = -s * 0.32; }
+    for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 10), hmat('#d8b25a', 0.3)); b.rotation.x = Math.PI / 2; b.position.set(0.012, chestY - 0.22 - i * 0.07, front + 0.012); body.add(b); }
+    box('Wings pin', [0.05, 0.012, 0.006], [-0.075, chestY - 0.08, front + 0.004], hmat('#d8b25a', 0.3), { parent: body, cast: false });
   }
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.042, 6), skin); nose.rotation.x = Math.PI * 0.42; nose.position.set(0, -0.008, 0.103); head.add(nose);
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.006, 0.006), hmat(f ? '#a4483e' : '#7a4a3a', 0.5)); mouth.position.set(0, -0.05, 0.094); head.add(mouth);
-  // Hair
+  if (opts.scarf) { const s = new THREE.Mesh(new THREE.TorusGeometry(0.058 * sc, 0.02, 8, 18), hmat(opts.scarf, 0.55)); s.rotation.x = Math.PI / 2 - 0.25; s.position.set(0, neckY - 0.03, -lean * 1.6 + 0.012); body.add(s);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), hmat(opts.scarf, 0.55)); knot.position.set(0.02, neckY - 0.06, -lean * 1.6 + 0.06); body.add(knot); }
+  // Neck
+  taper('Neck', V(0, chestY - 0.03, -lean * 1.6), V(0, neckY + 0.05, -lean * 1.8), 0.05 * sc, 0.043 * sc, skin, body, false);
+  // Head: skull, jaw, cheeks, nose, lips, eyes with lids and brows, ears, hair
+  const head = new THREE.Group(); head.position.set(0, headY, -lean * 2); g.add(head);
+  const hd = new THREE.Group(); head.add(hd);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), skin); skull.scale.set(0.92, 1.14, 1.02); hd.add(skull);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.072, 20, 14), skin); jaw.position.set(0, -0.06, 0.022); jaw.scale.set(f ? 0.92 : 1.02, 0.85, 1); hd.add(jaw);
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 12), skin); chin.position.set(0, -0.09, 0.052); chin.scale.set(1.3, 0.85, 0.9); hd.add(chin);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.008, 6, 14), skin); ear.scale.set(0.55, 1.2, 1); ear.rotation.y = s * Math.PI / 2.4; ear.position.set(s * 0.088, -0.005, -0.008); hd.add(ear);
+    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.014, 14, 10), hmat('#f4f1ea', 0.25)); eyeW.position.set(s * 0.033, 0.016, 0.083); hd.add(eyeW);
+    const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0075, 16), hmat(opts.eyes || '#4a3424', 0.3)); iris.position.set(s * 0.033, 0.016, 0.0972); hd.add(iris);
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.0036, 12), hmat('#0d0b0a', 0.2)); pupil.position.set(s * 0.033, 0.016, 0.0974); hd.add(pupil);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), skin); lid.position.copy(eyeW.position); lid.rotation.x = 0.35; hd.add(lid);
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.03, 3, 6), hair); brow.rotation.z = Math.PI / 2 + s * 0.15; brow.position.set(s * 0.035, 0.042, 0.09); hd.add(brow);
+  }
+  const bridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.035, 4, 8), skin); bridge.position.set(0, 0.0, 0.094); bridge.rotation.x = 0.35; hd.add(bridge);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), skin); tip.position.set(0, -0.022, 0.104); tip.scale.set(1.15, 0.85, 1); hd.add(tip);
+  for (const s of [-1, 1]) { const al = new THREE.Mesh(new THREE.SphereGeometry(0.009, 10, 8), skin); al.position.set(s * 0.012, -0.026, 0.098); hd.add(al); }
+  const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.0038, 0.022, 3, 8), lip); upper.rotation.z = Math.PI / 2; upper.position.set(0, -0.046, 0.094); upper.scale.z = 0.7; hd.add(upper);
+  const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.018, 3, 8), lip); lower.rotation.z = Math.PI / 2; lower.position.set(0, -0.054, 0.092); lower.scale.z = 0.7; hd.add(lower);
   const style = opts.hairStyle || 'short';
   if (style !== 'bald') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.106, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hair); cap.scale.set(0.95, 1.18, 1.04); cap.position.set(0, 0.006, -0.008); cap.rotation.x = -0.25; head.add(cap);
-    if (style === 'long') { const back = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.24, 0.07), hair); back.position.set(0, -0.08, -0.07); head.add(back); }
-    if (style === 'bun') { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), hair); bun.position.set(0, 0.07, -0.1); head.add(bun); }
-  } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.104, 14, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.2), hair); fringe.scale.set(0.95, 1.18, 1.04); head.add(fringe); }
-  // Arms: shoulder, elbow, wrist. Standing arms hang from a shoulder pivot so they can move (gestures, idle sway).
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.108, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), hair); cap.scale.set(0.95, 1.12, 1.05); cap.position.set(0, 0.012, -0.012); cap.rotation.x = -0.38; hd.add(cap);
+    for (const s of [-1, 1]) { const side = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), hair); side.scale.set(0.5, 1, 1.2); side.position.set(s * 0.082, 0.02, -0.025); hd.add(side); }
+    if (style === 'long') { const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.16, 6, 14), hair); back.scale.set(1.15, 1, 0.55); back.position.set(0, -0.08, -0.06); hd.add(back); }
+    if (style === 'bun') { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), hair); bun.position.set(0, 0.04, -0.115); hd.add(bun); }
+  } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.101, 18, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.16), hair); fringe.scale.set(0.93, 1.12, 1.03); hd.add(fringe); }
+  if (opts.beard) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.074, 18, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), hair); b.position.set(0, -0.055, 0.024); b.scale.set(1.04, 0.95, 1.04); hd.add(b); }
+  const headMerged = mergeByMaterial(hd); head.remove(hd); head.add(headMerged);
+  // Arms: tapered upper arm and forearm with a hand (palm, fingers and thumb), hanging from a shoulder pivot so they can move
   g.userData.arms = {};
+  const sleeve = opts.shortSleeves ? skin : top;
   for (const s of [-1, 1]) {
-    const sh = V(s * (shW + 0.02), chestY - 0.04, -lean * 1.6);
-    const el = seated ? V(s * (shW + 0.06), hipY + 0.2, 0.06) : V(s * (shW + 0.05), chestY - 0.3, -0.01);
-    const wr = seated ? V(s * (hipW + 0.1), hipY + 0.12, 0.3) : V(s * (shW + 0.04), chestY - 0.55, 0.03);
-    const arm = new THREE.Group(); arm.position.copy(seated ? V(0, 0, 0) : sh); g.add(arm);
-    const o = seated ? V(0, 0, 0) : sh;
-    limb('Upper arm', sh.clone().sub(o), el.clone().sub(o), 0.042, top, arm);
-    limb('Forearm', el.clone().sub(o), wr.clone().sub(o), 0.035, opts.shortSleeves ? skin : top, arm);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), skin); hand.scale.set(0.7, 1.1, 0.9); hand.position.copy(wr).sub(o).add(V(0, seated ? 0 : -0.05, seated ? 0.05 : 0)); arm.add(hand);
+    const sh = V(s * (shW + 0.015), chestY - 0.05, -lean * 1.6);
+    const el = seated ? V(s * (shW + 0.05), hipY + 0.22, 0.05) : V(s * (shW + 0.045), chestY - 0.31 * sc, -0.02);
+    const wr = seated ? V(s * (hipW + 0.09), hipY + 0.13, 0.3) : V(s * (shW + 0.03), chestY - 0.56 * sc, 0.035);
+    const arm = new THREE.Group(); arm.position.copy(sh); g.add(arm);
+    const a = new THREE.Group();
+    const o = sh;
+    taper('Upper arm', sh.clone().sub(o), el.clone().sub(o), 0.046 * sc, 0.037 * sc, opts.shortSleeves ? top : top, a);
+    taper('Forearm', el.clone().sub(o), wr.clone().sub(o), 0.036 * sc, 0.027 * sc, sleeve, a);
+    if (opts.shortSleeves) taper('Upper arm skin', sh.clone().sub(o).lerp(el.clone().sub(o), 0.55), el.clone().sub(o), 0.039 * sc, 0.037 * sc, skin, a);
+    const hand = new THREE.Group(); hand.position.copy(wr.clone().sub(o));
+    hand.quaternion.setFromUnitVectors(V(0, -1, 0), wr.clone().sub(el).normalize());
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), skin); palm.scale.set(0.85, 1.05, 0.42); palm.position.y = -0.04; hand.add(palm);
+    for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.045 - Math.abs(i - 1.5) * 0.006, 3, 6), skin); fg.position.set((i - 1.5) * 0.017, -0.098, 0.004); fg.rotation.x = 0.25; hand.add(fg); }
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.035, 3, 6), skin); thumb.position.set(-s * 0.035, -0.055, 0.018); thumb.rotation.z = s * 0.6; hand.add(thumb);
+    a.add(hand);
+    arm.add(mergeByMaterial(a));
     g.userData.arms[s] = arm;
   }
-  // Legs: hip, knee, ankle, then a shoe
+  // Legs: tapered thigh and shin with knee and calf shaping, then a shoe with a sole and a rounded toe
   for (const s of [-1, 1]) {
-    const hp = V(s * hipW, hipY, 0);
-    const kn = seated ? V(s * (hipW + 0.01), hipY + 0.02, 0.44) : V(s * hipW, 0.5 * sc, 0.01);
-    const an = seated ? V(s * (hipW + 0.01), 0.1, 0.5) : V(s * hipW, 0.1, 0);
-    limb('Thigh', hp, kn, 0.065, bottom, g);
-    limb('Shin', kn, an, 0.05, bottom, g);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.24), shoe); sh.position.set(an.x, 0.04, an.z + 0.06); g.add(sh);
+    const hp = V(s * hipW, hipY - 0.03, 0);
+    const kn = seated ? V(s * (hipW + 0.01), hipY + 0.01, 0.45) : V(s * hipW * 0.95, 0.5 * sc, 0.015);
+    const an = seated ? V(s * (hipW + 0.01), 0.09, 0.52) : V(s * hipW * 0.9, 0.085, 0);
+    taper('Thigh', hp, kn, 0.075 * sc, 0.052 * sc, bottom, body);
+    taper('Shin', kn, an, 0.052 * sc, 0.036 * sc, bottom, body);
+    const calf = new THREE.Mesh(new THREE.SphereGeometry(0.05 * sc, 12, 10), bottom); calf.scale.set(0.9, 1.6, 0.9); calf.position.copy(kn.clone().lerp(an, 0.3)).add(V(0, 0, seated ? 0.02 : -0.012)); body.add(calf);
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), shoe); toe.scale.set(0.85, 0.6, 1.9); toe.position.set(an.x, 0.05, an.z + 0.06); body.add(toe);
+    box('Shoe sole', [0.095, 0.022, 0.25], [an.x, 0.011, an.z + 0.06], hmat('#2a2622', 0.6), { parent: body, cast: false });
   }
+  const merged = mergeByMaterial(body); g.remove(body); g.add(merged);
+  g.userData.head = head; g.userData.torso = torso; g.userData.phase = Math.random() * 10; g.userData.seated = seated; PEOPLE_ANIM.push(g);
   return g;
 }
 const PEOPLE = {
@@ -1876,21 +1946,12 @@ function makePodium() {
   }, 720, 260));
   block(1.35, 3.85, -10, -6.75);
 
-  // Agent dialogue monitor (left) and seat keypad (right), on arms
-  for (const x of [1.95, 3.25]) cylinder('Monitor arm', 0.03, 0.03, 0.4, [x, 1.3, -7.1], M.chrome, 12);
+  // Agent dialogue monitor on an arm; the seat is typed on an on-screen panel (see seatPad)
+  for (const x of [1.95]) cylinder('Monitor arm', 0.03, 0.03, 0.4, [x, 1.3, -7.1], M.chrome, 12);
   rbox('Agent monitor bezel', [0.95, 0.62, 0.05], [1.95, 1.62, -7.05], M.black, 0.02);
   const monitor = plane('Agent monitor', [1.95, 1.62, -7.02], [0.88, 0.54], screenTexture('Gate agent'));
   monitor.userData.kind = 'agent'; monitor.userData.label = 'Talk to the gate agent';
   scene.userData.monitor = monitor;
-  const keypadStart = world.children.length; // the seat keypad stays hidden until you first talk to the agent
-  rbox('Keypad panel', [0.95, 0.86, 0.05], [3.25, 1.66, -7.05], M.black, 0.02);
-  const layout = [['1', '2', '3', '4'], ['5', '6', '7', '8'], ['9', '0', 'A', 'B'], ['C', 'D', 'E', 'F']];
-  layout.forEach((row, r) => row.forEach((label, c) => addKey(label, [2.92 + c * 0.22, 1.98 - r * 0.15, -7.0])));
-  addKey('CLEAR', [3.03, 1.37, -7.0]);
-  addKey('ENTER', [3.47, 1.37, -7.0], 'enter');
-  const keypad = new THREE.Group(); keypad.name = 'Seat keypad'; keypad.visible = false;
-  for (const o of world.children.slice(keypadStart)) keypad.add(o);
-  world.add(keypad); scene.userData.keypad = keypad;
 
   // Agent figure
   const agent = humanFigure({ skin: '#c99a76', hair: '#3a2a1e', hairStyle: 'bun', top: '#13294f', bottom: '#0f1f3d', scarf: '#f3b234', shirt: '#eef1f4', female: true });
@@ -2180,7 +2241,23 @@ function hideInspect() { inspectFace.visible = false; inspecting = null; }
 // ---------------------------------------------------------------------------
 // Agent, keypad and gate state
 // ---------------------------------------------------------------------------
+// On-screen seat entry panel, shown on the right while you talk to the agent (the agent's screen stays in view)
+const seatPad = document.createElement('div'); seatPad.id = 'seatPad'; seatPad.hidden = true;
+seatPad.innerHTML = `<div class="pad-title">Enter your seat</div><div class="pad-display" id="padDisplay">_</div>
+  <div class="pad-keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'A', 'B', 'C', 'D', 'E', 'F'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
+  <div class="pad-actions"><button data-k="CLEAR" class="pad-clear">Clear</button><button data-k="ENTER" class="pad-enter">Enter</button></div>
+  <div class="pad-hint">Esc to step away</div>`;
+document.body.appendChild(seatPad);
+seatPad.addEventListener('mousedown', e => e.stopPropagation());
+seatPad.addEventListener('click', e => { e.stopPropagation(); const k = e.target.closest('button')?.dataset.k; if (k) enterKey(k); });
+function updateSeatPad() {
+  seatPad.hidden = !(terminalActive && !checkedIn);
+  const waiting = performance.now() < retryAt;
+  seatPad.querySelector('#padDisplay').textContent = waiting ? `One moment... ${retrySecondsShown}` : (typedSeat || '') + (typedSeat.length < 3 ? '_' : '');
+  seatPad.classList.toggle('waiting', waiting);
+}
 function renderMonitor() {
+  updateSeatPad();
   const lines = agentLines.map(t => ({ text: t, size: 56, step: 72 }));
   let title = 'Gate agent', accent = '#f3b234';
   if (terminalActive && !checkedIn) {
@@ -2197,7 +2274,7 @@ function say(lines) { agentLines = lines; renderMonitor(); }
 
 function openTerminal() {
   if (checkedIn) { say(['You\'re all set, M. Vale.', 'Door\'s open. Seat 5D.']); return; }
-  terminalActive = true; hideInspect(); controls.unlock(); renderer.domElement.style.cursor = 'default'; scene.userData.keypad.visible = true;
+  terminalActive = true; hideInspect(); controls.unlock(); renderer.domElement.style.cursor = 'default';
   if (agentLines[0].startsWith('Gate 03')) say(AGENT_LINES.greet); else renderMonitor();
 }
 function closeTerminal() { terminalActive = false; typedSeat = ''; renderMonitor(); }
@@ -2252,7 +2329,7 @@ function updatePrompt() {
   if (!gameStarted) return setPrompt('');
   if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
   if (doorReveal) return setPrompt('');
-  if (terminalActive) return setPrompt('<kbd>Click</kbd> the keys or type a seat &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Backspace</kbd> delete &nbsp; <kbd>Esc</kbd> step away');
+  if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
   if (seated) return setPrompt('<kbd>E</kbd> stand up');
