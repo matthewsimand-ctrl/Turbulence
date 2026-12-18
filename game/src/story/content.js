@@ -43,13 +43,6 @@ export const DOCS = {
     },
   },
   // --- overhead bin above 5D ---
-  binNote: {
-    cat: 'Unexplained', title: 'Folded note, bin 5D', where: 'Overhead bin above 5D',
-    spec: {
-      style: 'note',
-      text: 'AKE 31842. Aft hold, left side.\nLast on, first off.\n\nStay in your seat until the sign goes off. Then find out what they\'re carrying.\n\nThe screen will tell you where to go.',
-    },
-  },
   gloveTag: {
     cat: 'Unexplained', title: 'Bag tag stub, EV-311', where: 'Overhead bin above 5D, through a pair of gloves',
     spec: { style: 'tag', label: 'CABIN', dest: 'LIS', flight: 'EV-311', lines: ['EV-311 · 17 DEC', 'YHZ → LIS', 'SEAT 5D  ·  CABIN BAG'], number: '0 EV 311 090', torn: true },

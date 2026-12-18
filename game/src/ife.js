@@ -1,7 +1,7 @@
 // Room 03: the seat-back screen at 5D (in-flight entertainment).
 // Plug in your headphones. Most channels are static. CH 02, the live flight map, arrives scrambled: a small
 // sliding-tile minigame restores it, and the restored map shows the aircraft's latitude and longitude. A crew notice
-// flickers through the static on CH 07: add the latitude and longitude, in whole degrees, to find the crew training
+// flickers through the static on CH 07 (CH = LAT + LONG, whole degrees): add the latitude and longitude to find the crew training
 // channel. 48° N + 42° W = CH 90, which plays the Module 4 reel: the reading lights and call buttons are wired to the
 // forward galley, and it ends "Report to the forward galley". Its button turns on your reading light (puzzle 4).
 // Story (not needed for the puzzle): CH 08 plays a recording saved on your headphones; the map shows the aircraft a
@@ -125,21 +125,19 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 200; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
     const tmp = staticNoise.c || (staticNoise.c = Object.assign(document.createElement('canvas'), { width: W / 4, height: H / 4 }));
     tmp.getContext('2d').putImageData(img, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, W, H); g.imageSmoothingEnabled = true;
-    // CH 07: a crew notice keeps breaking through the static, readable for about six seconds in every nine
-    const cyc = (now / 1000) % 9, vis = crewNote ? Math.max(0, Math.min(1, (cyc - 2.4) / 0.5, (9 - cyc) / 0.4)) : 0;
-    if (vis > 0) {
-      g.globalAlpha = vis * (0.88 + Math.random() * 0.12);
-      g.fillStyle = 'rgba(12,29,61,.96)'; g.fillRect(36, 50, W - 72, 270);
-      g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText('EV AIR · CABIN CREW NOTICE', 60, 82);
-      g.fillStyle = '#ffffff'; g.font = '600 20px "Segoe UI", Arial, sans-serif';
-      g.fillText('Module 4 is available on the crew training channel.', 60, 118);
-      g.fillText('To locate the reel, add the latitude and longitude', 60, 152);
-      g.fillText('shown on the live flight map.', 60, 178);
-      g.fillText('Use whole degrees only.', 60, 212);
-      g.fillStyle = '#9fb1c8'; g.font = 'italic 18px "Segoe UI", Arial, sans-serif';
-      g.fillText('Example: 50° N + 30° W = CH 80.', 60, 252);
-      g.globalAlpha = 1;
-      if (Math.random() < 0.12) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, Math.random() * H, W, 6 + Math.random() * 14); } // a rolling glitch line
+    // CH 07: only a formula, flickering through the static: a burst of short flashes every five seconds or so
+    const cyc = (now / 1000) % 5.2, flashes = [[1.6, 1.72], [1.8, 1.86], [1.95, 2.35], [2.42, 2.5], [2.6, 3.1], [3.16, 3.22]];
+    const vis = crewNote && flashes.some(([a, b]) => cyc >= a && cyc < b);
+    if (vis) {
+      const jx = (Math.random() - 0.5) * 8, jy = (Math.random() - 0.5) * 4;
+      g.globalAlpha = 0.78 + Math.random() * 0.22;
+      g.fillStyle = 'rgba(4,8,14,.82)'; g.fillRect(40 + jx, 128 + jy, W - 80, 104);
+      g.textAlign = 'center';
+      g.fillStyle = '#7fe3d8'; g.font = '700 15px "DM Mono", monospace'; g.fillText('CREW TRAINING', W / 2 + jx, 154 + jy);
+      g.fillStyle = '#ffffff'; g.font = '700 30px "DM Mono", monospace'; g.fillText('CH = LAT + LONG', W / 2 + jx * 1.6, 196 + jy);
+      g.fillStyle = '#9fb1c8'; g.font = '600 14px "DM Mono", monospace'; g.fillText('WHOLE DEGREES', W / 2 + jx, 220 + jy);
+      g.textAlign = 'left'; g.globalAlpha = 1;
+      g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(0, Math.random() * H, W, 4 + Math.random() * 12); // a rolling glitch line
     } else {
       g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W / 2 - 80, H / 2 - 22, 160, 40);
       g.fillStyle = '#ffffff'; g.font = '700 20px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText('NO SIGNAL', W / 2, H / 2 + 6); g.textAlign = 'left';

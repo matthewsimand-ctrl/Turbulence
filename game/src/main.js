@@ -1653,8 +1653,8 @@ function updateStow(now) {
   if (k > 2.6 && !stowAnim.thud) { stowAnim.thud = true; playTone([140], 0.15, 0.25); }
   if (k > 3.7) {
     stowAnim = null; hasHeadphones = true; ding(); showHeldHeadphones();
-    showCaption(null, 'You pull your headphones from the bag\'s front pocket: plug them into the armrest jack at 5D to use the screen. Already at the back of the bin, something that isn\'t yours: a folded note, and a pair of thin gloves with a bag tag through the strap.', 5200);
-    setTimeout(() => { keep('gloveTag'); keep('binNote'); if (!inspecting && !ticketGroup.visible) showInspect(docTex('binNote')); }, 5200);
+    showCaption(null, 'You take your headphones from the bag\'s front pocket. At the back of the bin, something that isn\'t yours: a pair of thin gloves with a bag tag through the strap.', 6000);
+    setTimeout(() => keep('gloveTag'), 4800);
   }
 }
 
@@ -2606,6 +2606,7 @@ function interact(obj) {
   if (kind === 'window') { const s = obj.userData.shade; if (s.open) startPeer(s); else toggleShade(s); }
   if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) { playVoice(); showCaption('Flight attendant', 'Bag in the bin first, please, M. Vale. The one right above you.', 4000); } }
   if (kind === 'ife') openIFE();
+  if (kind === 'jack') useJack();
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -2793,7 +2794,7 @@ let flight = null, seatbeltOn = false;
 const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)';
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
-function seatTarget() { const t = rayTarget(false); return ['window', 'ife', 'clue'].includes(t?.userData.kind) ? t : null; }
+function seatTarget() { const t = rayTarget(false); return ['window', 'ife', 'clue', 'jack'].includes(t?.userData.kind) ? t : null; }
 // Everything outside the aircraft that its swept path (fuselage, wings and tail, from here to the end of the runway) would pass through
 function inTakeoffPath() {
   const pb = new THREE.Box3(); for (const o of AIRCRAFT_PARTS) pb.expandByObject(o);
@@ -3036,9 +3037,30 @@ const safetyCardTex = canvasTexture((g, w, h) => {
 }, 1024, 540);
 // The marked safety card waits in the seat pocket in front of 5D (on the back of pod 4D): take it out to read it, and it stays in your journal (J)
 world.traverse(o => { if (o.name === 'Seat 4D pocket card') { clue(o, safetyCardTex, 'Take the safety card from the seat pocket', 'safetyCard'); o.userData.noBatch = true; o.scale.set(1.4, 2.2, 1); } });
+// The headphone jack in the 5D armrest: the screen only works once your headphones are plugged in here
+let headphonesPlugged = false;
+const jack = (() => {
+  let arm = null; world.traverse(o => { if (!arm && o.name === 'Seat 5D armrest') arm = o; });
+  const g = new THREE.Group(); g.name = 'Seat 5D headphone jack'; g.position.copy(arm.position).add(new THREE.Vector3(0, 0.036, 0.16)); g.rotation.y = Math.PI; arm.parent.add(g);
+  const plate = rbox('Headphone jack plate', [0.05, 0.004, 0.07], [0, 0.002, 0], M.darkSteel, 0.008, g);
+  const hole = cylinder('Headphone jack socket', 0.007, 0.007, 0.006, [0, 0.004, 0.012], material('#050505', 0.4), 12, g);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.011, 16), M.chrome); ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.0045, 0.012); g.add(ring);
+  const icon = new THREE.Mesh(new THREE.CircleGeometry(0.006, 12), material('#9aa2ab', 0.5)); icon.rotation.x = -Math.PI / 2; icon.position.set(0, 0.0045, -0.016); g.add(icon);
+  // the plug and a short loop of cord, shown once plugged in
+  const plug = new THREE.Group(); plug.visible = false; g.add(plug);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.03, 10), material('#1b1b1b', 0.5)); body.position.set(0, 0.019, 0.012); plug.add(body);
+  const cord = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.034, 0.012), new THREE.Vector3(0.01, 0.07, 0.05), new THREE.Vector3(0.05, 0.06, 0.12), new THREE.Vector3(0.08, 0.02, 0.16)]), 16, 0.0022, 6), material('#111111', 0.6)); plug.add(cord);
+  g.traverse(o => { o.userData.noBatch = true; o.userData.kind = 'jack'; o.userData.label = 'Headphone jack'; });
+  return { plate, plug };
+})();
+function useJack() {
+  if (headphonesPlugged) { showCaption(null, 'Your headphones are plugged in.', 2500); return; }
+  if (!hasHeadphones) { showCaption(null, 'A headphone jack. You have nothing to plug into it yet.', 3500); return; }
+  headphonesPlugged = true; jack.plug.visible = true; skyscreen.turnOn(); playTone([440, 660], 0.08, 0.05);
+  showCaption(null, 'Click. The screen in front of you wakes up.', 3500);
+}
 function openIFE() {
-  if (!hasHeadphones) { showCaption(null, 'The screen is on mute. There is a headphone jack in the armrest, but you have no headphones.', 4500); return; }
-  if (!skyscreen.state.on) { skyscreen.turnOn(); showCaption('Seat 5D', 'You plug the headphones into the armrest jack. The screen wakes up.', 3500); }
+  if (!headphonesPlugged) { showCaption(null, 'The screen won\'t respond.', 3000); return; }
   ifeActive = true; hideInspect(); ifePanel.hidden = false; controls.unlock(); renderer.domElement.style.cursor = 'default';
 }
 function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
