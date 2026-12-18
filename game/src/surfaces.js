@@ -122,6 +122,17 @@ export const SURFACES = {
     for (let i = 0; i < h.length; i++) { const x = i % S; h[i] = 0.5 + 0.5 * Math.sin((x / S) * 40 + n[i] * 18); }
     return (cache[k] = surface({ size: S, height: h, colorA, colorB, roughA: 0.5, roughB: 0.38, normal: 0.9 }));
   },
+  // Square floor tiles with darker grout (lavatory floors)
+  tile(colorA = '#3f454d') {
+    const k = 'tile' + colorA; if (cache[k]) return cache[k];
+    const S = 256, n = fbm(S, { octaves: 4, base: 8, seed: 41 }), h = new Float32Array(S * S), tone = new Float32Array(S * S);
+    for (let i = 0; i < h.length; i++) {
+      const x = i % S, y = (i / S) | 0, gx = Math.min(x % 128, 128 - (x % 128)), gy = Math.min(y % 128, 128 - (y % 128)), e = Math.min(gx, gy);
+      h[i] = e < 3 ? 0 : Math.min(1, e / 6); tone[i] = e < 3 ? 1 : n[i] * 0.5;
+    }
+    const c = hex(colorA), lighter = '#' + c.map(v => Math.min(255, v + 34).toString(16).padStart(2, '0')).join('');
+    return (cache[k] = surface({ size: S, height: h, tone, colorA, colorB: lighter, roughA: 0.9, roughB: 0.3, normal: 2 }));
+  },
   // Stone / marble for vanities and the bar top
   marble(colorA = '#a59c8e', colorB = '#d8d2c6') {
     const k = 'marble' + colorA; if (cache[k]) return cache[k];

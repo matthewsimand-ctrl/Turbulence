@@ -1410,6 +1410,10 @@ function bathroom(side, z0, z1, y0, opts = {}) {
   const hinge = new THREE.Group(); hinge.position.set(inner, y0, mid + 0.4); world.add(hinge);
   const door = box('Bathroom door', [0.04, 2.0, 0.8], [0, 1.0, -0.4], cabinMat.lavDoor, { parent: hinge });
   box('Door handle', [0.04, 0.03, 0.14], [-side * 0.04, 1.0, -0.68], M.chrome, { parent: hinge, cast: false });
+  for (const f of [-1, 1]) {
+    for (const [y, hh] of [[1.45, 0.75], [0.62, 0.62]]) rbox('Door panel inset', [0.012, hh, 0.62], [f * 0.024, y, -0.4], cabinMat.lavDoor, 0.004, hinge);
+    box('Door kick plate', [0.006, 0.16, 0.76], [f * 0.023, 0.09, -0.4], M.steel, { parent: hinge, cast: false });
+  }
   const swing = () => { hinge.rotation.y = -side * Math.PI / 2; };
   if (opts.lock) {
     lockable(opts.lock, inner - 0.04, inner + 0.04, mid - 0.4, mid + 0.4, level, swing);
@@ -2093,6 +2097,30 @@ function makeCabin() {
   rbox('Galley counter', [0.7, 1.0, 3.6], [cx + 3.0, 0.5, -24.3], cabinMat.wall, 0.03);
   box('Galley worktop', [0.74, 0.04, 3.64], [cx + 3.0, 1.02, -24.3], M.steel);
   rbox('Galley cabinets', [0.45, 0.6, 3.6], [cx + 3.35, 1.95, -24.3], cabinMat.bin, 0.03);
+  // Galley fit-out: compartment doors with seams and latches on the upper cabinets, two ovens, a coffee
+  // maker and a water boiler on the worktop, a waste flap, and a cool service strip light under the cabinets
+  {
+    const gx = cx + 3.125, z0 = -26.1, z1 = -22.5;
+    for (let i = 0; i <= 6; i++) box('Galley cabinet seam', [0.006, 0.56, 0.01], [gx - 0.002, 1.95, z0 + i * (z1 - z0) / 6], material('#8d939a', 0.6, 0.1), { cast: false });
+    for (let i = 0; i < 6; i++) {
+      const z = z0 + (i + 0.5) * (z1 - z0) / 6;
+      rbox('Galley latch', [0.02, 0.05, 0.1], [gx - 0.01, 1.72, z], i % 3 === 0 ? material('#c8312a', 0.5, 0.1) : M.chrome, 0.008);
+    }
+    box('Galley task light', [0.04, 0.012, 3.5], [gx + 0.05, 1.644, (z0 + z1) / 2], serviceLightMat, { cast: false });
+    const glass = material('#0d1013', 0.08, 0.6);
+    for (const z of [-25.55, -24.85]) {
+      rbox('Galley oven', [0.36, 0.42, 0.62], [cx + 3.15, 1.26, z], M.steel, 0.02);
+      box('Oven window', [0.005, 0.22, 0.44], [cx + 2.968, 1.24, z], glass, { cast: false });
+      rbox('Oven handle', [0.025, 0.025, 0.4], [cx + 2.955, 1.42, z], M.darkSteel, 0.01);
+      box('Oven display', [0.004, 0.03, 0.08], [cx + 2.966, 1.11, z + 0.2], material('#0a0a0a', 0.3, 0, '#3cff8a', 1.5), { cast: false });
+    }
+    rbox('Coffee maker', [0.34, 0.46, 0.34], [cx + 3.16, 1.27, -23.95], M.darkSteel, 0.03);
+    cylinder('Coffee pot', 0.07, 0.08, 0.16, [cx + 3.0, 1.12, -23.95], glass, 16);
+    box('Coffee light', [0.004, 0.02, 0.02], [cx + 2.988, 1.44, -23.85], material('#200', 0.3, 0, '#ff3b2a', 2), { cast: false });
+    rbox('Water boiler', [0.3, 0.4, 0.3], [cx + 3.17, 1.24, -23.35], M.steel, 0.03);
+    cylinder('Boiler tap', 0.012, 0.012, 0.08, [cx + 3.0, 1.12, -23.35], M.chrome, 8).rotation.z = Math.PI / 2;
+    rbox('Waste flap', [0.006, 0.18, 0.3], [cx + 2.648, 0.85, -22.7], M.steel, 0.004);
+  }
   // Stainless trolley carts stowed under the worktop, with red latches, and an interphone by the door
   for (let i = 0; i < 4; i++) {
     const z = -25.65 + i * 0.9;
@@ -3119,6 +3147,7 @@ function dressSurfaces() {
   set(cabinMat.lavDoor, SURFACES.wood('#a98b63', '#c2a47a'), 0.9);
   set(M.wood, SURFACES.wood('#8d6a48', '#a9835c'), 0.9);
   set(cabinMat.marble, SURFACES.marble('#a59c8e', '#d6cfc2'), 1.0);
+  set(cabinMat.tile, SURFACES.tile('#3f454d'), 0.6);
   set(M.terrazzo, SURFACES.marble('#cfd1cc', '#e2e3df'), 1.6);
   set(M.steel, SURFACES.brushed('#c9ced2'), 0.6); M.steel.metalness = 0.85;
   set(podMat.console, SURFACES.brushed('#6a7179'), 0.5); podMat.console.metalness = 0.5;
