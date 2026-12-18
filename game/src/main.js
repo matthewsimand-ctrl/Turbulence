@@ -1231,6 +1231,12 @@ function sideWallWithDoor(x, z0, z1, dz0, dz1, y0, h, mat, level, name = 'Bathro
 }
 // Walk-in bathroom against the fuselage side (side -1 port, +1 starboard), door facing the aisle.
 // opts.lock: id of a lock that keeps the door shut until it is opened.
+function exitTex2() {
+  return canvasTexture((g, w, h) => {
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ff3b2f'; g.font = '800 84px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w / 2, h / 2 + 4);
+  }, 256, 112);
+}
 function bathroom(side, z0, z1, y0, opts = {}) {
   const cx = AC.x, level = y0 > 1 ? UPPER : MAIN, h = opts.height || (y0 > 1 ? 2.3 : MAIN_CEIL - 0.02);
   const inner = cx + side * (opts.inner || CABIN.aisle), outer = cx + side * (Math.min(skinX(y0), skinX(y0 + h)) - 0.06);
@@ -1565,8 +1571,8 @@ function makeCabin() {
   const runnerMat = material('#2e3a5c', 0.95, 0), stripMat = material('#cfe2c0', 0.4, 0, '#d8f0c0', 0.6);
   box('Aisle runner', [1.4, 0.012, -17 - CABIN.cockpitWall], [cx, 0.006, (-17 + CABIN.cockpitWall) / 2], runnerMat, { cast: false });
   for (const s of [-1, 1]) {
-    box('Aisle runner', [1.1, 0.012, back - 17 - 0.5], [cx + s * 1.85, 0.006, (back - 17) / 2], runnerMat, { cast: false });
-    for (const e of [-0.52, 0.52]) box('Aisle light strip', [0.025, 0.014, back - 17 - 0.5], [cx + s * 1.85 + e, 0.008, (back - 17) / 2], stripMat, { cast: false });
+    box('Aisle runner', [1.1, 0.012, 19.5], [cx + s * 1.85, 0.006, -7.25], runnerMat, { cast: false });
+    for (const e of [-0.52, 0.52]) box('Aisle light strip', [0.025, 0.014, 19.5], [cx + s * 1.85 + e, 0.008, -7.25], stripMat, { cast: false });
   }
 
   makeCockpit();
@@ -1657,10 +1663,10 @@ function makeCabin() {
   bathroom(-1, -20.6, -17.8, 0, { lock: 'lavForward' });
   bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort', inner: 2.5 }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard', inner: 2.5 });
   bathroom(-1, 2.6, 5.4, 0, { lock: 'lavAftPort' }); bathroom(1, 2.6, 5.4, 0, { lock: 'lavAftStarboard' });
-  // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains on rails over both aisles,
-  // tied back with sashes against the bins. Economy is roped off with belt barriers for now.
+  // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains drawn across both aisles.
+  // Economy stays closed until the curtains open.
   const curtainZ = -2.42;
-  const goldMat = material('#c9a23a', 0.75, 0.05), sashMat = material('#8a6a1c', 0.6, 0.1);
+  const goldMat = material('#c9a23a', 0.75, 0.05);
   rbox('Divider bulkhead', [2 * ECO_EDGE + 0.1, 0.34, 0.16], [cx, MAIN_CEIL - 0.19, curtainZ], cabinMat.bin, 0.03);
   const exitTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h);
@@ -1670,37 +1676,23 @@ function makeCabin() {
     const ex = plane('EXIT sign', [cx, MAIN_CEIL - 0.19, curtainZ + f * 0.085], [0.42, 0.18], exitTex, [0, f < 0 ? Math.PI : 0, 0]);
     ex.material.toneMapped = false;
   }
-  const barriers = new THREE.Group(); world.add(barriers);
-  const beltTex = canvasTexture((g, w, h) => {
-    g.fillStyle = '#1d2a44'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#ffffff'; g.font = '700 40px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ECONOMY CLOSED', w / 2, h / 2 + 2);
-  }, 512, 64);
-  const curtainCard = lockedCard('Economy', ['A belt barrier ropes off Economy.', 'Economy is closed while', 'Business boards.']);
+  // Gold curtains drawn shut across both Economy aisles, pleated, with a small sign pinned on
+  const curtains = new THREE.Group(); world.add(curtains);
+  const curtainCard = lockedCard('Economy', ['The curtain is drawn and pinned shut.', 'Economy is closed while', 'Business boards.']);
+  const pinTex = signTexture('ECONOMY CLOSED', { size: 70, color: '#f3b234' });
   for (const s of [-1, 1]) {
     const ac = cx + s * 1.5, e0 = ac - 0.95, e1 = ac + 0.95; // the Economy aisle, between the seat blocks
     cylinder('Curtain rail', 0.015, 0.015, e1 - e0, [ac, MAIN_CEIL - 0.38, curtainZ], M.chrome, 8).rotation.z = Math.PI / 2;
-    for (const [ex, inward] of [[e0, 1], [e1, -1]]) {
-      // A gathered panel: a few deep folds, pinched by a sash at waist height and flaring out below
-      for (let f = 0; f < 6; f++) {
-        const fx = ex + inward * (0.04 + f * 0.03), fz = curtainZ + (f % 2 ? 0.035 : -0.035);
-        cylinder('Gold curtain fold', 0.05, 0.035, MAIN_CEIL - 1.38, [fx + inward * f * 0.01, 1.0 + (MAIN_CEIL - 1.38) / 2, fz], goldMat, 8);
-        const low = cylinder('Gold curtain fold', 0.035, 0.075, 0.98, [fx + inward * 0.03, 0.5, fz], goldMat, 8); low.rotation.z = -inward * 0.06;
-      }
-      const sash = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 8, 20), sashMat);
-      sash.position.set(ex + inward * 0.12, 1.0, curtainZ); sash.rotation.x = Math.PI / 2; sash.name = 'Curtain sash'; world.add(sash);
-      box('Sash tail', [0.05, 0.3, 0.012], [ex + inward * 0.16, 0.86, curtainZ - 0.09], sashMat, { cast: false });
+    const n = 14, w = (e1 - e0) / n, hgt = MAIN_CEIL - 0.42;
+    for (let i = 0; i < n; i++) {
+      const p = box('Gold curtain', [w + 0.03, hgt, 0.035], [e0 + w * (i + 0.5), hgt / 2 + 0.02, curtainZ + (i % 2 ? 0.03 : -0.03)], goldMat, { parent: curtains });
+      p.rotation.y = (i % 2 ? 1 : -1) * 0.25;
+      clue(p, curtainCard, 'Look at the curtain');
     }
-    // Belt barrier across the aisle, just aft of the curtains
-    for (const px of [e0 + 0.12, e1 - 0.12]) {
-      cylinder('Barrier post', 0.03, 0.03, 0.95, [px, 0.475, curtainZ + 0.25], M.chrome, 12, barriers);
-      cylinder('Barrier base', 0.13, 0.15, 0.04, [px, 0.02, curtainZ + 0.25], M.darkSteel, 18, barriers);
-    }
-    const belt = plane('Barrier belt', [ac, 0.88, curtainZ + 0.25], [e1 - e0 - 0.24, 0.07], beltTex, [0, Math.PI, 0], barriers);
-    clue(belt, curtainCard, 'Look at the barrier');
+    plane('Curtain sign', [ac, 1.55, curtainZ - 0.07], [0.5, 0.13], pinTex, [0, Math.PI, 0], curtains);
   }
-  lockable('economy', cx - 4.2, cx + 4.2, curtainZ + 0.2, curtainZ + 0.3, MAIN, () => { barriers.visible = false; });
+  lockable('economy', cx - 4.2, cx + 4.2, curtainZ - 0.06, curtainZ + 0.06, MAIN, () => { curtains.visible = false; });
   hangingSign('Economy sign', [cx, 2.0, curtainZ - 0.7], [1.0, 0.24], signTexture('ECONOMY  10 – 14', { size: 70 }), Math.PI, null, signTexture('BUSINESS  1 – 7', { size: 70 }));
-  hangingSign('Business sign', [cx, 2.35, -17.6], [1.1, 0.26], signTexture('BUSINESS  1 – 7', { size: 70 }), Math.PI, MAIN_CEIL, signTexture('EXIT  ·  FLIGHT DECK', { size: 62 }));
   crossWall(back, cx - 4.1, cx + 4.1, 0, MAIN_CEIL, cabinMat.wall, MAIN, 'Main deck aft wall');
 
   // Entry: a deep cream door lining with blue latch fittings and an assist handle, like a real boarding door
@@ -1716,6 +1708,39 @@ function makeCabin() {
   for (const y of [1.0, 1.7]) box('Assist handle mount', [0.06, 0.03, 0.03], [jx - 0.19, y, door + dh + 0.04], M.chrome, { cast: false });
   // Ceiling light panels over the entry
   for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], material('#ffffff', 0.3, 0, '#fff6e6', 1.1), { cast: false });
+  // Door vestibule: an enclosed bay at the door, with a forward partition (crew jumpseat and monitor) and the
+  // Business bulkhead aft, so you step into a small lobby and not straight into the open cabin.
+  const panelMat = material('#d9dcd8', 0.6, 0.05), leatherMat = material('#6e7378', 0.7, 0.05), bz = -17.7, fz = -21.3;
+  const wall2 = (z, x0, x1, name) => { crossWall(z, x0, x1, 0, 1.6, panelMat, MAIN, name); crossWall(z, x0, x1, 1.6, MAIN_CEIL - 1.6, panelMat, MAIN, name); };
+  wall2(fz, cx + 1.5, cx + 4.3, 'Vestibule partition');
+  box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx + 1.5, MAIN_CEIL / 2, fz], cabinMat.bin);
+  wall2(bz, cx - 4.3, cx - 1.85, 'Business bulkhead'); wall2(bz, cx - 0.95, cx + 1.3, 'Business bulkhead'); wall2(bz, cx + 2.45, cx + 4.3, 'Business bulkhead');
+  for (const [a, b] of [[-1.85, -0.95], [1.3, 2.45]]) {
+    box('Bulkhead header', [b - a, MAIN_CEIL - 2.15, 0.1], [cx + (a + b) / 2, (MAIN_CEIL + 2.15) / 2, bz], panelMat);
+    for (const x of [a, b]) box('Bulkhead doorway trim', [0.05, 2.15, 0.12], [cx + x, 1.075, bz], cabinMat.bin, { cast: false });
+  }
+  wallSign('Business sign', [cx + 0.18, 2.0, bz - 0.05], [0.9, 0.22], signTexture('BUSINESS  1 – 7', { size: 70 }), Math.PI);
+  wallSign('Business sign', [cx + 0.18, 2.0, bz + 0.05], [0.9, 0.22], signTexture('EXIT  ·  FLIGHT DECK', { size: 62 }), 0);
+  // Double crew jumpseat (folded up) with harness straps, storage below and a crew monitor above
+  for (const x of [cx + 2.35, cx + 2.95]) {
+    rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, fz + 0.1], leatherMat, 0.04);
+    rbox('Jumpseat headrest', [0.42, 0.2, 0.1], [x, 1.72, fz + 0.1], leatherMat, 0.04);
+    rbox('Jumpseat pan (folded)', [0.5, 0.42, 0.12], [x, 0.78, fz + 0.18], leatherMat, 0.04);
+    for (const dx of [-0.12, 0.12]) box('Jumpseat harness', [0.05, 0.62, 0.012], [x + dx, 1.25, fz + 0.16], M.darkSteel, { cast: false });
+    rbox('Crew stowage', [0.5, 0.5, 0.3], [x, 0.27, fz + 0.2], panelMat, 0.03);
+  }
+  block(cx + 2.05, cx + 3.25, fz, fz + 0.38, ...MAIN);
+  rbox('Crew monitor housing', [0.5, 0.36, 0.12], [cx + 2.65, 2.2, fz + 0.08], panelMat, 0.03);
+  plane('Crew monitor', [cx + 2.65, 2.21, fz + 0.145], [0.36, 0.24], screenTexture('DOORS', [{ text: '2R  OPEN', color: '#f3b234', size: 50 }], { titleSize: 60 }));
+  plane('Crew only label', [cx + 2.65, 0.6, fz + 0.355], [0.3, 0.07], signTexture('Crew only', { size: 80, bg: '#ffffff', color: '#1d2a44' }));
+  // Storage compartments and a magazine pocket on the Business bulkhead, facing the door bay
+  rbox('Bulkhead stowage', [0.9, 1.6, 0.3], [cx + 3.15, 0.8, bz - 0.19], panelMat, 0.03);
+  for (const y of [0.45, 1.05]) box('Stowage latch', [0.12, 0.03, 0.02], [cx + 3.15, y, bz - 0.35], M.chrome, { cast: false });
+  block(cx + 2.7, cx + 3.6, bz - 0.36, bz, ...MAIN);
+  rbox('Magazine pocket', [0.34, 0.3, 0.05], [cx + 2.7, 1.25, bz - 0.06], panelMat, 0.02);
+  // EXIT sign and door number over the door
+  plane('Door EXIT sign', [jx - 0.18, 2.6, door], [0.42, 0.16], exitTex2(), [0, -Math.PI / 2, 0]);
+  plane('Door number', [jx - 0.18, 2.6, door - 0.55], [0.18, 0.13], signTexture('2R', { size: 90, bg: '#ece6d6', color: '#1d2a44' }), [0, -Math.PI / 2, 0]);
   rbox('Crew closet', [1.3, MAIN_CEIL - 0.05, 0.9], [cx + 2.6, (MAIN_CEIL - 0.05) / 2, CABIN.cockpitWall + 0.5], cabinMat.wall, 0.04);
   block(cx + 1.9, cx + 4.1, CABIN.cockpitWall, CABIN.cockpitWall + 0.95, ...MAIN);
   rbox('Galley counter', [0.7, 1.0, 3.6], [cx + 3.0, 0.5, -24.3], cabinMat.wall, 0.03);
@@ -1732,8 +1757,8 @@ function makeCabin() {
   rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.55, -22.35], liningMat, 0.02);
   rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.56, -22.35], material('#d9d4c4', 0.5, 0), 0.02);
   const crew2 = humanFigure({ skin: '#8d5a3b', hair: '#140e0a', hairStyle: 'bun', female: true, top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4' });
-  crew2.position.set(cx + 1.9, 0, door - 1.5); crew2.rotation.y = Math.PI * 0.25; world.add(crew2);
-  block(cx + 1.65, cx + 2.15, door - 1.75, door - 1.25, ...MAIN);
+  crew2.position.set(cx + 1.15, 0, door - 0.95); crew2.rotation.y = Math.PI * 0.4; world.add(crew2);
+  block(cx + 0.9, cx + 1.4, door - 1.2, door - 0.7, ...MAIN);
   // ROOM 02 clue: the crew's ramp service card, clipped to the galley cabinets. It lists shade-tab colours in order.
   const rampTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#f7f5ee'; g.fillRect(0, 0, w, h);
@@ -1755,7 +1780,7 @@ function makeCabin() {
   ], { bg: '#f7f5ee', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' }), 'Read the crew card');
   block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
   const fa = humanFigure({ skin: '#e1b899', hair: '#2a1d14', hairStyle: 'short', top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4', tall: true });
-  fa.position.set(cx + 1.6, 0, door + 1.5); fa.rotation.y = Math.PI * 0.75; world.add(fa);
+  fa.position.set(cx + 1.15, 0, door + 1.0); fa.rotation.y = Math.PI * 0.6; world.add(fa);
   const faCard = paperTexture('Welcome aboard EV-312', [
     { text: 'Good evening, M. Vale.', size: 44 },
     { text: 'Business is rows 1 to 7, just aft of here.', size: 38 },
@@ -1763,7 +1788,7 @@ function makeCabin() {
     { text: 'Please stow your bag before departure.', size: 38 },
   ], { bg: '#13294f', border: '#f3b234', accent: '#f3d58e', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
   clue(fa, faCard, 'Talk to the flight attendant');
-  block(cx + 1.35, cx + 1.85, door + 1.25, door + 1.75, ...MAIN);
+  block(cx + 0.9, cx + 1.4, door + 0.75, door + 1.25, ...MAIN);
 
   // Seat-back screen in front of 5D, on the back of 4D's shell
   const ife = wallSign('Seat-back screen 4D', [0, 0, 0], [0.4, 0.24], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
