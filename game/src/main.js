@@ -13,7 +13,7 @@ const host = document.querySelector('#game');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#cfe2f0');
 scene.fog = new THREE.Fog('#cfe2f0', 40, 140);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 200);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 260);
 camera.position.set(0, 1.66, 8.4);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
@@ -657,6 +657,65 @@ function makeOutside() {
   for (let i = 0; i < 14; i++) box('Skyline', [4 + Math.random() * 6, 4 + Math.random() * 14, 6], [-95 - Math.random() * 8, APRON_Y + 3, -60 + i * 9], material('#9fb2c2', 0.9, 0), { cast: false });
   cylinder('Control tower', 1.2, 1.6, 22, [-70, APRON_Y + 11, 30], M.white, 20);
   cylinder('Tower cab', 3.2, 2.4, 3, [-70, APRON_Y + 23, 30], M.mullion, 20);
+  makeAirportSurroundings();
+}
+
+// A simple airliner for the other gates and the far apron (nose points -z before rotation)
+function distantJet(x, z, rotY, tail = '#2f6fd6', scale = 1) {
+  const g = new THREE.Group(); g.position.set(x, APRON_Y, z); g.rotation.y = rotY; g.scale.setScalar(scale); g.name = 'Parked airliner'; world.add(g);
+  const white = material('#f2f4f6', 0.4, 0.15), grey = material('#c3c8cc', 0.45, 0.3), fin = material(tail, 0.45, 0.1);
+  const body = cylinder('Airliner fuselage', 2.0, 2.0, 30, [0, 4.2, 0], white, 20, g); body.rotation.x = Math.PI / 2;
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(2.0, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), white); nose.rotation.x = -Math.PI / 2; nose.position.set(0, 4.2, -15); nose.scale.set(1, 1.6, 1); g.add(nose);
+  const tailCone = cylinder('Airliner tail cone', 2.0, 0.4, 6, [0, 4.6, 18], white, 20, g); tailCone.rotation.x = Math.PI / 2;
+  box('Airliner wing', [32, 0.4, 5], [0, 3.4, 1], grey, { parent: g });
+  box('Airliner tailplane', [11, 0.3, 2.6], [0, 5.2, 19], grey, { parent: g });
+  const f = box('Airliner fin', [0.4, 6.5, 4.2], [0, 8.6, 19.2], fin, { parent: g }); f.rotation.x = -0.35;
+  for (const s of [-1, 1]) { const e = cylinder('Airliner engine', 1.1, 1.0, 3.6, [s * 6.5, 2.4, -0.8], grey, 16, g); e.rotation.x = Math.PI / 2; }
+  box('Airliner cheatline', [4.06, 0.3, 26], [0, 4.3, 0], fin, { parent: g, cast: false });
+  for (const [gx, gz] of [[0, -11], [-2.6, 2], [2.6, 2]]) cylinder('Airliner gear', 0.15, 0.15, 2.4, [gx, 1.2, gz], M.darkSteel, 8, g);
+  return g;
+}
+
+// Fills the view out to the horizon: more terminal and gates along the same frontage, ground on every side,
+// a far runway, and a ring of mountains (unfogged so they read as a distant range through the haze).
+function makeAirportSurroundings() {
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), M.apron); ground.rotation.x = -Math.PI / 2; ground.position.set(0, APRON_Y - 0.03, 0); ground.receiveShadow = true; world.add(ground);
+  const landside = new THREE.Mesh(new THREE.PlaneGeometry(160, 420), M.grass); landside.rotation.x = -Math.PI / 2; landside.position.set(110, APRON_Y - 0.02, 0); world.add(landside);
+  // Runway and grass strip beyond the taxiway
+  box('Runway', [45, 0.02, 380], [-150, APRON_Y + 0.01, 0], material('#5c6268', 0.95, 0), { cast: false });
+  for (let z = -180; z < 180; z += 14) box('Runway centreline', [0.6, 0.01, 7], [-150, APRON_Y + 0.03, z], M.white, { cast: false });
+  // The concourse continues either side of Gate 03, with glass, roof and more gates
+  const facade = material('#e7e9ec', 0.6, 0.05), glass = material('#8fb6cf', 0.15, 0.4, '#5d87a3', 0.15), roof = material('#b9bfc6', 0.7, 0.2);
+  // (the stretch beside Gate 03's own jet bridge is set back so the bridge runs alongside it)
+  for (const [z0, z1, fx] of [[-150, -23, -2], [-23, -10, 1.7], [10, 150, -2]]) {
+    const len = z1 - z0, zc = (z0 + z1) / 2, cxB = fx + 9;
+    box('Concourse', [18, 8.4, len], [cxB, APRON_Y + 4.2, zc], facade);
+    box('Concourse glazing', [0.1, 3.4, len - 1], [fx - 0.06, 1.9, zc], glass, { cast: false });
+    box('Concourse roof', [20, 0.4, len + 0.5], [cxB, APRON_Y + 8.6, zc], roof);
+    for (let z = z0 + 8; z < z1 - 4; z += 16) box('Rooftop plant', [4, 1.2, 3], [cxB + 2, APRON_Y + 9.4, z], material('#a7adb3', 0.7, 0.3));
+    for (let z = z0 + 3; z < z1; z += 6) box('Concourse mullion', [0.14, 3.4, 0.12], [fx - 0.1, 1.9, z], M.mullion, { cast: false });
+  }
+  // Other gates: a jet bridge to a parked airliner at each
+  const tails = ['#c8432e', '#2f9a55', '#e8b21c', '#8a4fd1', '#13294f', '#ef7a1f'];
+  [-100, -140, -175, 48, 90, 132].forEach((z, i) => {
+    box('Other jet bridge', [18, 2.8, 2.6], [-11, 1.4, z], material('#d9dcdf', 0.55, 0.1));
+    for (const dz of [-0.9, 0.9]) cylinder('Other jet bridge leg', 0.15, 0.15, -APRON_Y, [-17, APRON_Y / 2, z + dz], M.darkSteel, 8);
+    box('Gate number board', [0.1, 1.4, 2.2], [-2.2, 3.6, z], M.navyDeep);
+    distantJet(-26, z - 1, 0, tails[i]);
+  });
+  // A few aircraft taxiing or parked out on the far apron
+  distantJet(-80, -40, Math.PI / 2, '#c8432e', 0.9);
+  distantJet(-95, 55, -Math.PI / 2, '#13294f', 0.9);
+  // Mountain range on the horizon, all the way round
+  const mtn = new THREE.MeshBasicMaterial({ color: '#9db3c4', fog: false }), mtnFar = new THREE.MeshBasicMaterial({ color: '#b5c7d5', fog: false }), snow = new THREE.MeshBasicMaterial({ color: '#eef3f7', fog: false });
+  let rnd = 7; const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 46; i++) {
+    const a = (i / 46) * Math.PI * 2 + rand() * 0.08, far = i % 2 === 0, r = far ? 188 : 176;
+    const h = (far ? 34 : 22) + rand() * 26, w = 26 + rand() * 22;
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(w, h, 5 + Math.floor(rand() * 3)), far ? mtnFar : mtn);
+    peak.position.set(Math.cos(a) * r, APRON_Y + h / 2 - 2, Math.sin(a) * r); peak.rotation.y = rand() * Math.PI; peak.name = 'Mountain'; peak.raycast = () => {}; world.add(peak);
+    if (far && h > 46) { const cap = new THREE.Mesh(new THREE.ConeGeometry(w * 0.26, h * 0.26, peak.geometry.parameters.radialSegments), snow); cap.position.set(peak.position.x, APRON_Y + h - 2 - h * 0.13 + 0.2, peak.position.z); cap.rotation.y = peak.rotation.y; cap.raycast = () => {}; world.add(cap); }
+  }
 }
 
 function makeGate() {
@@ -690,26 +749,69 @@ const BRIDGE = { z0: -10, zTurn: AC.doorZ, half: 1.3, xEnd: AC.x + 3.75 };
 function makeJetBridge() {
   const { z0, zTurn, half, xEnd } = BRIDGE;
   const wallH = 2.6, zFar = zTurn - half, zNear = zTurn + half;
-  const bridgeWall = material('#d9dcdf', 0.55, 0.1), bridgeFloor = material('#3b4450', 0.9, 0);
-  // Straight section behind the doors
-  box('Jet bridge floor A', [2 * half, 0.2, z0 - zNear], [0, -0.1, (z0 + zNear) / 2], bridgeFloor);
-  box('Jet bridge wall A left', [0.12, wallH, z0 - zNear], [-half, wallH / 2, (z0 + zNear) / 2], bridgeWall);
-  box('Jet bridge wall A right', [0.12, wallH, z0 - zFar], [half, wallH / 2, (z0 + zFar) / 2], bridgeWall);
-  box('Jet bridge roof A', [2 * half + 0.2, 0.15, z0 - zFar], [0, wallH + 0.07, (z0 + zFar) / 2], bridgeWall, { cast: false });
-  // Section running out to the aircraft. The floor reaches the door; the walls and roof stop just outside the
-  // fuselage skin, so nothing pokes through the hull into the cabin, and the bellows close the gap below.
+  const panel = material('#f4f5f6', 0.5, 0.02), seam = material('#9aa1a8', 0.6, 0.2), bridgeFloor = material('#4a525c', 0.92, 0);
+  const steel = material('#b9bec3', 0.22, 0.85), slat = material('#f7f8f9', 0.5, 0), stripLight = material('#ffffff', 0.3, 0, '#ffffff', 1.4);
+  const mat = material('#1d1f22', 0.95, 0), yellow = material('#f2c230', 0.5, 0), outerSkin = material('#d9dcdf', 0.55, 0.1);
+  const hazard = canvasTexture((g, w, h) => { g.fillStyle = '#f2c230'; g.fillRect(0, 0, w, h); g.fillStyle = '#16181b'; for (let x = -h; x < w; x += 48) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 24, h); g.lineTo(x + 24 + h, 0); g.lineTo(x + h, 0); g.fill(); } }, 512, 32);
+  hazard.wrapS = THREE.RepeatWrapping;
+
+  // --- Section A: enclosed tunnel straight out behind the gate doors (white panels, slatted ceiling, steel frames)
+  const lenA = z0 - zNear, zcA = (z0 + zNear) / 2;
+  box('Jet bridge floor A', [2 * half, 0.2, lenA], [0, -0.1, zcA], bridgeFloor);
+  box('Jet bridge wall A left', [0.12, wallH, lenA], [-half, wallH / 2, zcA], panel);
+  box('Jet bridge wall A right', [0.12, wallH, z0 - zFar], [half, wallH / 2, (z0 + zFar) / 2], panel);
+  box('Jet bridge roof A', [2 * half + 0.3, 0.2, z0 - zFar], [0, wallH + 0.1, (z0 + zFar) / 2], outerSkin, { cast: false });
+  for (let z = z0 - 0.6; z > zNear; z -= 0.6) for (const s of [-1, 1]) box('Wall panel seam', [0.01, wallH - 0.1, 0.012], [s * (half - 0.065), wallH / 2, z], seam, { cast: false });
+  for (let z = z0 - 0.3; z > zFar; z -= 0.42) box('Ceiling slat', [2 * half, 0.03, 0.36], [0, wallH - 0.03, z], slat, { cast: false });
+  for (let z = z0 - 1.6; z > zNear + 0.5; z -= 2.6) box('Strip light', [1.3, 0.02, 0.22], [0, wallH - 0.05, z], stripLight, { cast: false });
+  // Telescoping joints: a stainless portal where each tunnel section slides into the next, with a ribbed mat and yellow nosing
+  for (const z of [z0 - 2.9, z0 - 6.0]) {
+    for (const s of [-1, 1]) {
+      box('Telescope frame post', [0.16, wallH, 0.3], [s * (half - 0.14), wallH / 2, z], steel);
+      box('Telescope frame plate', [0.03, wallH - 0.2, 0.8], [s * (half - 0.075), wallH / 2, z + 0.45], steel, { cast: false });
+    }
+    box('Telescope frame header', [2 * half, 0.24, 0.3], [0, wallH - 0.12, z], steel);
+    box('Ribbed threshold mat', [2 * half - 0.4, 0.025, 0.7], [0, 0.012, z + 0.15], mat, { cast: false });
+    for (let k = 0; k < 7; k++) box('Mat rib', [2 * half - 0.42, 0.01, 0.03], [0, 0.03, z - 0.15 + k * 0.1], material('#2c2f33', 0.9, 0), { cast: false });
+    box('Yellow nosing', [2 * half - 0.4, 0.03, 0.08], [0, 0.015, z + 0.54], yellow, { cast: false });
+  }
+  // Green EXIT sign hanging from the first frame, facing back toward the gate
+  box('Exit sign box', [0.62, 0.22, 0.08], [0, wallH - 0.36, z0 - 2.9 + 0.12], M.black);
+  plane('Exit sign', [0, wallH - 0.36, z0 - 2.9 + 0.165], [0.58, 0.18], canvasTexture((g, w, h) => {
+    g.fillStyle = '#0f8a46'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.font = '700 150px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w * 0.58, h / 2 + 6);
+    g.beginPath(); g.arc(w * 0.18, h * 0.3, 18, 0, Math.PI * 2); g.fill(); g.lineWidth = 16; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(w * 0.17, h * 0.42); g.lineTo(w * 0.15, h * 0.68); g.lineTo(w * 0.1, h * 0.88); g.moveTo(w * 0.15, h * 0.68); g.lineTo(w * 0.22, h * 0.88); g.moveTo(w * 0.1, h * 0.5); g.lineTo(w * 0.24, h * 0.52); g.stroke();
+  }, 640, 200));
+
+  // --- Section B: glass-walled run out to the aircraft, with diagonal white truss bracing outside the glass.
+  // The floor reaches the door; walls and roof stop just outside the fuselage skin, and stepped bellows seal the gap.
   const xSkin = AC.x + AC.r + 0.05;
   const skinOut = y => AC.r * Math.sqrt(Math.max(0, 1 - ((AC.cy - y) / (AC.r * AC.sy)) ** 2));
-  const len = half - xEnd, cx = (half + xEnd) / 2, wlen = half - xSkin, wcx = (half + xSkin) / 2;
+  const len = half - xEnd, cx = (half + xEnd) / 2, glassL = -half - xSkin;
   box('Jet bridge floor B', [len, 0.2, 2 * half], [cx, -0.1, zTurn], bridgeFloor);
-  box('Jet bridge wall B far', [wlen, wallH, 0.12], [wcx, wallH / 2, zFar], bridgeWall);
-  box('Jet bridge wall B near', [-half - xSkin, wallH, 0.12], [(xSkin - half) / 2, wallH / 2, zNear], bridgeWall);
   box('Jet bridge threshold', [0.5, 0.2, 2 * AC.doorHalf], [xEnd - 0.15, -0.088, zTurn], M.darkSteel);
-  box('Jet bridge roof B', [-half - 0.1 - xSkin, 0.15, 2 * half + 0.2], [(xSkin - half - 0.1) / 2, wallH + 0.07, zTurn], bridgeWall, { cast: false });
-  for (let x = -2.5; x > xEnd + 1; x -= 0.18) box('Jet bridge rib', [0.05, 0.05, 2 * half], [x, wallH - 0.05, zTurn], M.darkSteel, { cast: false });
-  // Windows along the near wall, looking out over the apron
-  for (let x = -3.5; x > xEnd + 1.5; x -= 2.2) box('Jet bridge window', [1.4, 0.7, 0.02], [x, 1.55, zNear - 0.07], material('#bfe3f7', 0.2, 0, '#bfe3f7', 0.6), { cast: false });
-  for (let x = -2; x > xEnd + 1; x -= 3) cylinder('Jet bridge light', 0.25, 0.25, 0.04, [x, wallH - 0.02, zTurn], M.led, 16);
+  const truss = material('#f1f2f3', 0.45, 0.25);
+  for (const [zw, s] of [[zFar, -1], [zNear, 1]]) {
+    const x0 = zw === zFar ? half : -half, x1 = xSkin; // the far wall starts at the corner, the near wall at the tunnel side
+    const L = x0 - x1, xc = (x0 + x1) / 2;
+    box('Jet bridge glass', [L, wallH - 0.25, 0.03], [xc, wallH / 2 + 0.05, zw], M.glass, { cast: false });
+    box('Truss bottom chord', [L, 0.22, 0.14], [xc, 0.11, zw + s * 0.05], truss);
+    box('Truss top chord', [L, 0.2, 0.14], [xc, wallH - 0.05, zw + s * 0.05], truss);
+    // Diagonal bracing in a zig-zag, the way the reference bridge is built
+    const bays = Math.max(2, Math.round(L / 2.2)), bw = L / bays, dl = Math.hypot(bw, wallH - 0.2), ang = Math.atan2(wallH - 0.2, bw);
+    for (let b = 0; b < bays; b++) {
+      const bx = x1 + (b + 0.5) * bw;
+      const d = box('Truss diagonal', [dl, 0.1, 0.1], [bx, wallH / 2, zw + s * 0.09], truss); d.rotation.z = b % 2 ? ang : -ang;
+      box('Truss post', [0.1, wallH - 0.2, 0.1], [x1 + b * bw, wallH / 2, zw + s * 0.09], truss);
+    }
+    // Yellow and black hazard striping along the floor edge
+    const h = plane('Hazard stripe', [xc, 0.012, zw - s * 0.14], [L, 0.14], hazard, [-Math.PI / 2, 0, 0]); h.material.map = hazard.clone(); h.material.map.repeat.set(L * 3, 1); h.material.map.needsUpdate = true;
+  }
+  box('Jet bridge roof B', [glassL + 0.15, 0.2, 2 * half + 0.3], [(xSkin - half - 0.15) / 2, wallH + 0.1, zTurn], outerSkin, { cast: false });
+  for (let x = half - 0.3; x > xSkin + 0.2; x -= 0.42) box('Ceiling slat', [0.36, 0.03, 2 * half], [x, wallH - 0.03, zTurn], slat, { cast: false });
+  for (const x of [-4.5, -10.5, -16]) {
+    box('Ceiling light panel', [1.3, 0.03, 1.0], [x, wallH - 0.06, zTurn], material('#fff6e0', 0.3, 0, '#fff1cc', 1.1), { cast: false });
+    box('Light panel frame', [1.4, 0.04, 1.1], [x, wallH - 0.045, zTurn], truss, { cast: false });
+  }
   // Support legs down to the apron
   for (const x of [-9, -13, -17]) for (const dz of [-0.9, 0.9]) cylinder('Jet bridge leg', 0.12, 0.12, -APRON_Y, [x, APRON_Y / 2 - 0.1, zTurn + dz], M.darkSteel, 10);
   // Flexible bellows where the bridge meets the aircraft, stepped in to follow the curve of the skin
@@ -721,16 +823,24 @@ function makeJetBridge() {
     }
   }
   box('Jet bridge bellows top', [0.6, 0.2, 2 * half + 0.15], [xSkin + 0.3, wallH + 0.1, zTurn], M.black);
-  // Accordion canopy: stacked rubber folds around the bellows frame
   for (let i = 0; i < 6; i++) {
     const x = xSkin + 0.05 + i * 0.1, grow = 0.06 + (i % 2) * 0.05;
     for (const dz of [-half - grow, half + grow]) box('Canopy fold', [0.07, wallH + 0.3 + 2 * grow, 0.08], [x, wallH / 2 + 0.05, zTurn + dz], M.rubber, { cast: false });
     box('Canopy fold', [0.07, 0.08, 2 * (half + grow) + 0.08], [x, wallH + 0.2 + grow, zTurn], M.rubber, { cast: false });
   }
-  // Wayfinding: sign on the far wall where the bridge turns towards the aircraft
-  plane('Jet bridge sign', [0, 2.0, zFar + 0.07], [1.6, 0.45], screenTexture('←  EV-312 · HALIFAX', [], { titleSize: 96, border: false, rule: '#0b1730' }));
+  // Wayfinding: a crisp backlit lightbox on the end wall where the tunnel turns toward the aircraft
+  box('Halifax lightbox', [2.1, 0.62, 0.12], [0, 1.95, zFar + 0.08], M.black);
+  plane('Jet bridge sign', [0, 1.95, zFar + 0.145], [2.0, 0.54], canvasTexture((g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#12254a'); grd.addColorStop(1, '#0a1630'); g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f3b234'; g.fillRect(0, h - 22, w, 22);
+    // arrow pointing left (toward the aircraft)
+    g.beginPath(); g.moveTo(70, h / 2 - 8); g.lineTo(170, h / 2 - 98); g.lineTo(170, h / 2 - 44); g.lineTo(290, h / 2 - 44); g.lineTo(290, h / 2 + 28); g.lineTo(170, h / 2 + 28); g.lineTo(170, h / 2 + 82); g.closePath(); g.fill();
+    g.fillStyle = '#ffffff'; g.textBaseline = 'alphabetic'; g.font = '700 150px "Segoe UI", Arial, sans-serif'; g.fillText('HALIFAX', 350, 180);
+    g.fillStyle = '#9fc4e8'; g.font = '600 66px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312  ·  Forward door  ·  Gate 03', 354, 268);
+    g.fillStyle = '#f3b234'; g.font = '700 70px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('EV AIR', w - 50, 92);
+  }, 2048, 552));
   plane('Jet bridge carpet arrow', [-4, 0.01, zTurn], [1.2, 0.5], canvasTexture((g, w, h) => {
-    g.fillStyle = '#3b4450'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234';
+    g.fillStyle = '#4a525c'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234';
     g.beginPath(); g.moveTo(40, h / 2 - 30); g.lineTo(w - 140, h / 2 - 30); g.lineTo(w - 140, 20); g.lineTo(w - 20, h / 2); g.lineTo(w - 140, h - 20); g.lineTo(w - 140, h / 2 + 30); g.lineTo(40, h / 2 + 30); g.fill();
   }, 512, 200), [-Math.PI / 2, 0, Math.PI]);
 }
@@ -815,15 +925,91 @@ function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
   }
   return g;
 }
+// A low-poly but properly proportioned person, facing +z, feet at y = 0 (standing) or hips on a seat at y = 0.55 (seated).
+// opts: { seated, skin, hair, hairStyle: 'short' | 'long' | 'bun' | 'bald', top, bottom, shoes, scarf, female, tall }
+const humanMats = new Map();
+const hmat = (c, r = 0.7) => { const k = c + r; if (!humanMats.has(k)) humanMats.set(k, material(c, r, 0)); return humanMats.get(k); };
+const limbGeo = new Map();
+function limb(name, a, b, r, mat, parent) {
+  const len = a.distanceTo(b), key = `${r.toFixed(3)}_${len.toFixed(3)}`;
+  if (!limbGeo.has(key)) limbGeo.set(key, new THREE.CapsuleGeometry(r, Math.max(0.001, len), 4, 10));
+  const m = new THREE.Mesh(limbGeo.get(key), mat); m.name = name; m.castShadow = true;
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  parent.add(m); return m;
+}
+function humanFigure(opts = {}) {
+  const g = new THREE.Group(), V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const skin = hmat(opts.skin || '#c99a76'), hair = hmat(opts.hair || '#2a1d14', 0.85), top = hmat(opts.top || '#3b6e8c'), bottom = hmat(opts.bottom || '#2b2f38'), shoe = hmat(opts.shoes || '#1b1b1d', 0.5);
+  const f = opts.female, sc = opts.tall ? 1.05 : 1, seated = !!opts.seated;
+  const hipY = seated ? 0.56 : 0.92 * sc, shW = f ? 0.17 : 0.2, hipW = f ? 0.11 : 0.1, lean = seated ? 0.06 : 0;
+  const chestY = hipY + 0.5 * sc, neckY = chestY + 0.05, headY = neckY + 0.17;
+  // Torso: a tapered body from hips to shoulders, plus a pelvis
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(shW * 0.95, hipW + 0.05, chestY - hipY, 12), top); torso.scale.z = 0.62;
+  torso.position.set(0, (hipY + chestY) / 2, -lean); torso.rotation.x = seated ? -0.1 : 0; torso.castShadow = true; g.add(torso);
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), top); shoulders.scale.set(shW + 0.03, 0.07, 0.12); shoulders.position.set(0, chestY - 0.02, -lean * 1.6); g.add(shoulders);
+  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), bottom); pelvis.scale.set(hipW + 0.07, 0.09, 0.12); pelvis.position.set(0, hipY, 0); g.add(pelvis);
+  if (opts.scarf) { const s = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.025, 6, 14), hmat(opts.scarf, 0.5)); s.rotation.x = Math.PI / 2; s.position.set(0, neckY - 0.01, -lean * 1.6 + 0.01); g.add(s); }
+  if (opts.shirt) { const s = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.22), hmat(opts.shirt)); s.position.set(0, chestY - 0.13, -lean * 1.6 + 0.085); g.add(s); }
+  // Neck and head
+  limb('Neck', V(0, chestY - 0.02, -lean * 1.6), V(0, neckY + 0.04, -lean * 1.8), 0.045, skin, g);
+  const head = new THREE.Group(); head.position.set(0, headY, -lean * 2); g.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), skin); skull.scale.set(0.92, 1.18, 1.0); skull.castShadow = true; head.add(skull);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), skin); jaw.position.set(0, -0.055, 0.02); jaw.scale.set(1, 0.9, 1); head.add(jaw);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), skin); ear.scale.set(0.5, 1, 0.8); ear.position.set(s * 0.093, 0, -0.005); head.add(ear);
+    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), hmat('#f6f4ef', 0.3)); eyeW.scale.set(1.3, 0.8, 0.6); eyeW.position.set(s * 0.036, 0.018, 0.088); head.add(eyeW);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 8, 6), hmat('#2a2320', 0.3)); eye.position.set(s * 0.036, 0.018, 0.097); head.add(eye);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.007, 0.01), hair); brow.position.set(s * 0.037, 0.044, 0.094); brow.rotation.z = s * -0.12; head.add(brow);
+  }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.042, 6), skin); nose.rotation.x = Math.PI * 0.42; nose.position.set(0, -0.008, 0.103); head.add(nose);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.006, 0.006), hmat(f ? '#a4483e' : '#7a4a3a', 0.5)); mouth.position.set(0, -0.05, 0.094); head.add(mouth);
+  // Hair
+  const style = opts.hairStyle || 'short';
+  if (style !== 'bald') {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.106, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hair); cap.scale.set(0.95, 1.18, 1.04); cap.position.set(0, 0.006, -0.008); cap.rotation.x = -0.25; head.add(cap);
+    if (style === 'long') { const back = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.24, 0.07), hair); back.position.set(0, -0.08, -0.07); head.add(back); }
+    if (style === 'bun') { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), hair); bun.position.set(0, 0.07, -0.1); head.add(bun); }
+  } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.104, 14, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.2), hair); fringe.scale.set(0.95, 1.18, 1.04); head.add(fringe); }
+  // Arms: shoulder, elbow, wrist
+  for (const s of [-1, 1]) {
+    const sh = V(s * (shW + 0.02), chestY - 0.04, -lean * 1.6);
+    const el = seated ? V(s * (shW + 0.06), hipY + 0.2, 0.06) : V(s * (shW + 0.05), chestY - 0.3, -0.01);
+    const wr = seated ? V(s * (hipW + 0.1), hipY + 0.12, 0.3) : V(s * (shW + 0.04), chestY - 0.55, 0.03);
+    limb('Upper arm', sh, el, 0.042, top, g);
+    limb('Forearm', el, wr, 0.035, opts.shortSleeves ? skin : top, g);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), skin); hand.scale.set(0.7, 1.1, 0.9); hand.position.copy(wr).add(V(0, seated ? 0 : -0.05, seated ? 0.05 : 0)); g.add(hand);
+  }
+  // Legs: hip, knee, ankle, then a shoe
+  for (const s of [-1, 1]) {
+    const hp = V(s * hipW, hipY, 0);
+    const kn = seated ? V(s * (hipW + 0.01), hipY + 0.02, 0.44) : V(s * hipW, 0.5 * sc, 0.01);
+    const an = seated ? V(s * (hipW + 0.01), 0.1, 0.5) : V(s * hipW, 0.1, 0);
+    limb('Thigh', hp, kn, 0.065, bottom, g);
+    limb('Shin', kn, an, 0.05, bottom, g);
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.24), shoe); sh.position.set(an.x, 0.04, an.z + 0.06); g.add(sh);
+  }
+  return g;
+}
+const PEOPLE = {
+  skins: ['#f1c9a5', '#e0ac88', '#c68e64', '#9c6a45', '#6f4a31', '#4a3122'],
+  hairs: ['#1b1410', '#3b2716', '#6b4423', '#a8864f', '#d9c08a', '#8a8a8a', '#b04a2a'],
+  tops: ['#8c3b3b', '#3b6e8c', '#5f7d3a', '#c8a24a', '#5a3b8c', '#2f2f33', '#d6d1c4', '#3b8c7a', '#b5546e', '#e8e3da'],
+  bottoms: ['#2b2f38', '#3a4a66', '#4b3a2e', '#1f1f22', '#6b6f75'],
+  styles: ['short', 'long', 'short', 'bun', 'bald', 'long', 'short'],
+};
 function seatedPassenger(x, z, business, seed) {
-  const colors = ['#8c3b3b', '#3b6e8c', '#6b8c3b', '#8c6b3b', '#5a3b8c', '#2f2f2f', '#b5a48a', '#3b8c7a'];
-  const skins = ['#c99a76', '#8d5a3b', '#e1b899', '#a8724f', '#f0c8a8'];
-  const hairs = ['#2a1d14', '#5a3a22', '#bfa060', '#111111', '#8a8a8a'];
-  const g = new THREE.Group(); g.position.set(x, 0, z + (business ? 0.1 : 0.02)); world.add(g);
-  mesh(new THREE.CapsuleGeometry(0.17, 0.32, 4, 12), material(colors[seed % colors.length], 0.7, 0), [0, 0.82, 0.08], 'Passenger torso', g);
-  mesh(new THREE.SphereGeometry(0.12, 18, 12), material(skins[seed % skins.length], 0.7, 0), [0, 1.2, 0.06], 'Passenger head', g);
-  mesh(new THREE.SphereGeometry(0.125, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), material(hairs[(seed * 3) % hairs.length], 0.8, 0), [0, 1.22, 0.08], 'Passenger hair', g);
-  for (const s of [-1, 1]) box('Passenger thigh', [0.12, 0.12, 0.42], [s * 0.08, 0.52, -0.16], material('#2b2f38', 0.8, 0), { parent: g });
+  const r = (n, k) => (seed * k + 3) % n;
+  const style = PEOPLE.styles[r(PEOPLE.styles.length, 5)];
+  const p = humanFigure({
+    seated: true, skin: PEOPLE.skins[r(PEOPLE.skins.length, 7)], hair: PEOPLE.hairs[r(PEOPLE.hairs.length, 3)], hairStyle: style,
+    top: PEOPLE.tops[r(PEOPLE.tops.length, 11)], bottom: PEOPLE.bottoms[r(PEOPLE.bottoms.length, 13)], female: style === 'long' || style === 'bun',
+    shortSleeves: seed % 3 === 0,
+  });
+  // Facing forward (-z), hips on the cushion
+  p.rotation.y = Math.PI; p.position.set(x, business ? -0.02 : -0.08, z + (business ? 0.12 : 0.04)); p.name = 'Passenger';
+  world.add(p);
+  return p;
 }
 
 // Things that start locked and open later in the game. Each lock is a collider that can be switched off.
@@ -1300,11 +1486,8 @@ function makeCabin() {
     { text: 'Service each in turn before doors close.', size: 34 },
   ], { bg: '#f7f5ee', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' }), 'Read the crew card');
   block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
-  const fa = new THREE.Group(); fa.position.set(cx + 1.6, 0, door + 1.5); fa.rotation.y = Math.PI * 0.75; world.add(fa);
-  mesh(new THREE.CapsuleGeometry(0.22, 0.7, 6, 16), M.uniform, [0, 1.0, 0], 'Attendant body', fa);
-  box('Attendant scarf', [0.12, 0.08, 0.05], [0, 1.45, 0.21], M.amber, { parent: fa });
-  mesh(new THREE.SphereGeometry(0.14, 20, 14), material('#e1b899', 0.7, 0), [0, 1.7, 0], 'Attendant head', fa);
-  mesh(new THREE.SphereGeometry(0.145, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), material('#2a1d14', 0.8, 0), [0, 1.72, -0.01], 'Attendant hair', fa);
+  const fa = humanFigure({ skin: '#e1b899', hair: '#2a1d14', hairStyle: 'short', top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4', tall: true });
+  fa.position.set(cx + 1.6, 0, door + 1.5); fa.rotation.y = Math.PI * 0.75; world.add(fa);
   const faCard = paperTexture('Welcome aboard EV-312', [
     { text: 'Good evening, M. Vale.', size: 44 },
     { text: 'Business is rows 1 to 7, just aft of here.', size: 38 },
@@ -1349,13 +1532,8 @@ function makePodium() {
   addKey('ENTER', [3.47, 1.37, -7.0], 'enter');
 
   // Agent figure
-  const agent = new THREE.Group(); agent.position.set(2.6, 0, -8.0); world.add(agent);
-  mesh(new THREE.CapsuleGeometry(0.24, 0.75, 6, 16), M.uniform, [0, 1.05, 0], 'Agent body', agent);
-  mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.6, 16), M.navyDeep, [0, 0.3, 0], 'Agent legs', agent);
-  box('Agent shirt', [0.16, 0.3, 0.05], [0, 1.4, 0.22], M.shirt, { parent: agent });
-  box('Agent scarf', [0.12, 0.1, 0.05], [0, 1.52, 0.24], M.amber, { parent: agent });
-  mesh(new THREE.SphereGeometry(0.15, 24, 16), M.skin, [0, 1.78, 0], 'Agent head', agent);
-  mesh(new THREE.SphereGeometry(0.155, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), material('#3a2a1e', 0.8, 0), [0, 1.8, -0.01], 'Agent hair', agent);
+  const agent = humanFigure({ skin: '#c99a76', hair: '#3a2a1e', hairStyle: 'bun', top: '#13294f', bottom: '#0f1f3d', scarf: '#f3b234', shirt: '#eef1f4', female: true });
+  agent.position.set(2.6, 0, -8.0); world.add(agent);
   agent.userData.kind = 'agent'; agent.userData.label = 'Talk to the gate agent';
 }
 
@@ -1681,9 +1859,11 @@ function submitSeat() {
     sign.material.map = screenTexture('EV-312 · HALIFAX', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
     // Short reveal: after the agent's line, turn the view to the gate doors as they slide open.
-    const start = performance.now() + 1500;
+    // Take the mouse back right away (this runs inside the Enter key or click, so the browser allows it)
+    controls.lock(); renderer.domElement.style.cursor = 'none';
+    const start = performance.now() + 600;
     const vantage = new THREE.Vector3(0.9, EYE, -4.4);
-    doorReveal = { start, end: start + 3800, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
+    doorReveal = { start, end: start + 1900, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
     return;
   }
   retryAt = performance.now() + 3500; retrySecondsShown = 4;
@@ -1923,6 +2103,7 @@ function tick() {
   else if (controls.isLocked && !terminalActive) { if (!seated) move(dt); target = inspecting || seated ? null : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
+  reticle.hidden = terminalActive || !!doorReveal || introT >= 0;
   updatePrompt();
   animateShades(dt);
   if (doorsOpening) {
