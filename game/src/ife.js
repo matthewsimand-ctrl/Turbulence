@@ -3,8 +3,8 @@
 // screen slide says to follow the flight on CH 02, and shows a map reading 50° N / 30° W beside a crew handset on
 // CH 80 (latitude + longitude = the crew channel). CH 02, the live flight map, arrives scrambled: a small sliding-tile
 // minigame restores it, and the map shows 48° N, 42° W, so the crew training channel is CH 90, which plays the Module 4
-// reel: the reading lights and call buttons are wired to the
-// forward galley, and it ends "Report to the forward galley". Its button turns on your reading light (puzzle 4).
+// reel (only once the map is restored; static before): how blue call buttons light seats on the forward galley
+// monitor and how crew clear delivered calls in order (puzzle 4). Its button turns on your reading light (puzzle 5).
 // Story (not needed for the puzzle): CH 08 plays a recording saved on your headphones; the map shows the aircraft a
 // little north of its planned track; the reel cuts, for a moment, to a camera in the aft hold, and names "Vale".
 import { RECORDING, RECORDING_LENGTH } from './story/content.js';
@@ -60,7 +60,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
 
   function tune(ch) {
     state.channel = ch; state.chT0 = performance.now(); state.typed = ''; state.recLine = -1;
-    if (String(ch) === TRAINING_CHANNEL && !state.trainingSeen) { state.trainingSeen = true; onTrainingStart?.(); }
+    if (String(ch) === TRAINING_CHANNEL && state.mapFixed && !state.trainingSeen) { state.trainingSeen = true; onTrainingStart?.(); }
     if (ch === 9) { state.demo = true; state.demoT0 = performance.now(); }
   }
 
@@ -79,7 +79,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     else if (ch === 2) state.mapFixed ? liveMap(t) : puzzle();
     else if (ch === 3) { header('Movies', 'Not available on this flight. We\'re sorry.'); }
     else if (ch === RECORDING_CHANNEL) recording(t);
-    else if (String(ch) === TRAINING_CHANNEL) training(t, now);
+    else if (String(ch) === TRAINING_CHANNEL && state.mapFixed) training(t);
     else staticNoise();
     // channel badge
     g.fillStyle = 'rgba(5,12,24,.75)'; g.fillRect(W - 110, 10, 100, 30);
@@ -224,24 +224,19 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     for (const w of text.split(' ')) { const tryTxt = lineTxt ? lineTxt + ' ' + w : w; if (g.measureText(tryTxt).width > maxW && lineTxt) { g.fillText(lineTxt, x, y); y += lh; lineTxt = w; } else lineTxt = tryTxt; }
     g.fillText(lineTxt, x, y);
   }
-  function training(t, now) {
-    // A short looping slideshow, about 35 seconds, with a cut to a hold camera between slides 4 and 5.
-    // It only explains how call buttons, the galley monitor and the service report work. The reading-light button
-    // under it is its own feature (puzzle 5).
+  function training(t) {
+    // A short looping slideshow, about 23 seconds, that only explains how call buttons, the galley monitor and the
+    // service report work. It plays only once the map feed (CH 02) is restored. The reading-light button under it is
+    // its own feature (puzzle 5).
     const slides = [ // [tag, line, sub-line, picture]
       ['MODULE 4', 'Passenger call buttons', 'EV Air cabin crew training · confidential', 0],
       ['CALLS', 'A passenger presses the blue call button above their seat.', 'The button stays lit overhead until the call is cleared.', 1],
       ['GALLEY', 'The seat lights amber on the forward galley monitor.', 'The monitor and the service report are kept in the galley.', 5],
       ['SERVICE', 'Log each request on the service report as you respond.', 'Once delivered, press the seat\'s blue button to clear it.', 6],
       ['CLEARING', 'Clear delivered calls in the order you responded.', 'A delivered call nobody clears stays lit. Pending calls stay on.', 2],
-      ['REPORT', 'Report to the forward galley.', 'End of module 4.', 4],
     ];
-    const L = 5.8, cut = 0.9, loop = slides.length * L + cut;
-    let tt = t % loop;
-    const inCut = tt >= 4 * L && tt < 4 * L + cut;
-    if (tt >= 4 * L + cut) tt -= cut;
-    if (inCut) { holdCamera(now, tt - 4 * L); drawButtons(); return; }
-    const i = Math.floor(tt / L) % slides.length, k = (tt % L) / L;
+    const L = 5.8, tt = t % (slides.length * L);
+    const i = Math.floor(tt / L), k = (tt % L) / L;
     const [tag, a, b, art] = slides[i];
     g.fillStyle = '#0a0f17'; g.fillRect(0, 0, W, H);
     g.globalAlpha = Math.min(1, k * 6, (1 - k) * 6);
@@ -253,20 +248,6 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     g.globalAlpha = 1;
     g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * (tt / (slides.length * L)), 4);
     drawButtons();
-  }
-  // Under a second of grainy hold camera: cases strapped down in a dark hold, and someone standing beside them
-  function holdCamera(now, k) {
-    g.fillStyle = '#0b0d0c'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#1a1e1c'; g.beginPath(); g.moveTo(0, H); g.lineTo(150, 120); g.lineTo(490, 120); g.lineTo(W, H); g.fill(); // floor
-    g.fillStyle = '#232826'; for (const [x, y, w, h] of [[220, 196, 90, 56], [318, 200, 84, 52], [262, 160, 80, 44]]) g.fillRect(x, y, w, h); // cases
-    g.fillStyle = '#9a9f9c'; g.fillRect(352, 214, 40, 26); // the aluminium one
-    g.fillStyle = '#050605'; g.beginPath(); g.ellipse(452, 132, 13, 15, 0, 0, Math.PI * 2); g.fill(); g.fillRect(436, 146, 32, 96); // a figure
-    const img = g.getImageData(0, 0, W, H), d = img.data; // grain
-    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 60; d[i] += n; d[i + 1] += n * 1.05; d[i + 2] += n; }
-    g.putImageData(img, 0, 0);
-    g.fillStyle = 'rgba(180,230,190,.08)'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#d9f2dc'; g.font = '700 16px "DM Mono", monospace'; g.fillText('HOLD 4 · CAM 02', 20, 32); g.fillText(`18 DEC  20:3${Math.floor(now / 1000) % 10}`, W - 210, H - 20);
-    if (Math.random() < 0.5) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, Math.random() * H, W, 10); }
   }
   function drawButtons() {
     // your reading light: its own feature, separate from the call buttons the reel is about
@@ -286,14 +267,14 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     if (k === 'UP') return tune(state.channel >= 9 ? 1 : state.channel + 1);
     if (k === 'DOWN') return tune(state.channel <= 1 ? 9 : state.channel - 1);
     if (k === 'BACK') { state.typed = state.typed.slice(0, -1); }
-    if (k === 'LIGHT' && String(state.channel) === TRAINING_CHANNEL && !state.lightOn) { state.lightOn = true; onLight?.(); }
+    if (k === 'LIGHT' && String(state.channel) === TRAINING_CHANNEL && state.mapFixed && !state.lightOn) { state.lightOn = true; onLight?.(); }
   }
   function clickAt(u, v) { // u, v in 0..1 over the picture
     if (state.demo) return false;
     if (state.on && state.channel === 2 && !state.mapFixed) { const i = Math.min(2, Math.floor(v * 3)) * 3 + Math.min(2, Math.floor(u * 3)); return slide(i); }
     const x = u * W, y = v * H;
     if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < GUIDE.length && (y - 114) % 40 < 34) { tune(GUIDE[i][0]); return true; } }
-    if (state.on && String(state.channel) === TRAINING_CHANNEL && x > LIGHT_BTN.x && x < LIGHT_BTN.x + LIGHT_BTN.w && y > LIGHT_BTN.y && y < LIGHT_BTN.y + LIGHT_BTN.h) { press('LIGHT'); return true; }
+    if (state.on && state.mapFixed && String(state.channel) === TRAINING_CHANNEL && x > LIGHT_BTN.x && x < LIGHT_BTN.x + LIGHT_BTN.w && y > LIGHT_BTN.y && y < LIGHT_BTN.y + LIGHT_BTN.h) { press('LIGHT'); return true; }
     return false;
   }
   function arrow(dir) { // slide the tile next to the blank into it
@@ -392,10 +373,5 @@ function drawSlideArt(g, i, k) {
     });
   }
   if (i === 2) monitor('1C', k > 0.5 ? '1C · DELIVERED · STILL ACTIVE' : '1C · REQUEST ACTIVE');
-  if (i === 4) {
-    g.strokeStyle = '#f3b234'; g.lineWidth = 6; g.beginPath(); g.moveTo(-120, 30); g.lineTo(100, 30); g.stroke();
-    g.beginPath(); g.moveTo(80, 10); g.lineTo(110, 30); g.lineTo(80, 50); g.stroke();
-    g.fillStyle = '#ffffff'; g.font = '700 20px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText('FORWARD GALLEY', 0, -20);
-  }
   g.restore();
 }

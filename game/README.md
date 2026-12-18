@@ -48,7 +48,7 @@ Where the clues are:
 | Seat pocket 4D | Safety card with rows 2, 6, 11 and 13 circled, "lights on ✓" | Feeds puzzle 4 (galley manifest) |
 | Screen, CH 08 | A saved recording on your headphones from 17 DEC | A voice planning the hold |
 | Screen, CH 02 | The live map shows the aircraft a little north of its planned track | Something is already off |
-| Screen, CH 90 | The Module 4 reel: lights wired to the forward galley, a one-second cut to HOLD 4 CAM 02 with a figure by the cases, "Seat 5D (VALE) has already been briefed", "Report to the forward galley" | The crew know Vale; someone is in the hold |
+| Screen, CH 90 | Static until the CH 02 map is restored; then the Module 4 reel plays | Rewards the map puzzle |
 | Reading light (L on the reel) | The reading light at 2A blinks back three times | Someone answers through the light network (puzzle 5) |
 | Forward galley | Purser's crew notice ("Seat 5D: special handling") and a tech log: lights in rows 2, 6, 11 and 13 coming on by themselves on EV-311, a ceiling panel behind bin 5D found unlatched | Vale has been aboard before, and tampered |
 | Business forward bulkhead | A grey case with a RELOCATED BY CREW sticker, moved from bin 6A | Someone needed bin 6 |
