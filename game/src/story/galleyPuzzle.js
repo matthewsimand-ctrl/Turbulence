@@ -2,16 +2,16 @@
 // The crew service report (in the galley drawer) lists passenger requests in the order the crew answered them. Four
 // were delivered but never cleared, so their seats still glow amber on the monitor and their blue call buttons stay
 // lit, beside two genuinely pending calls (4B, and Vale's own 5D). The player walks to each delivered seat and presses
-// its call button to clear it, in the report's order: 2B, 6D, 11C, 13F. A wrong button interrupts the sequence and
-// relights the four. Rows 2, 6, 11 and 13 match the tech log and the pen marks on the safety card.
+// its call button to clear it, in the report's order: 2B, 6D, 3A, 7C (Business only: Economy is closed). A wrong button interrupts the sequence and
+// relights the four. Rows 2, 3, 6 and 7 match the tech log and the pen marks on the safety card.
 // One state object below is the only source of truth for the monitor, the report and the buttons.
 
-// Response order, seat, request, status. Seats are occupied seats from seatPuzzle.js (2A is empty, so 2B).
+// Response order, seat, request, status. Occupied Business seats from seatPuzzle.js (2A is empty, so 2B).
 export const SERVICE_LOG = [
   ['21:42', '2B', 'Water', 'Delivered'],
   ['21:45', '6D', 'Blanket', 'Delivered'],
-  ['21:48', '11C', 'Tea', 'Delivered'],
-  ['21:51', '13F', 'Water', 'Delivered'],
+  ['21:48', '3A', 'Tea', 'Delivered'],
+  ['21:51', '7C', 'Water', 'Delivered'],
   ['21:54', '4B', 'Assistance', 'Pending'],
   ['21:56', '5D', 'Flight attendant', 'Pending'],
 ];

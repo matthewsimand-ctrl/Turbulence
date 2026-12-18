@@ -1349,7 +1349,7 @@ function exitTex2() {
 }
 const LAVS = [];
 function vacancyTexture(state) {
-  const cols = { LOCKED: ['#7a1414', '#ffd9d4'], VACANT: ['#0f5a2c', '#c8ffd8'], OPEN: ['#0f5a2c', '#c8ffd8'] };
+  const cols = { LOCKED: ['#7a1414', '#ffd9d4'], OCCUPIED: ['#7a1414', '#ffd9d4'], VACANT: ['#0f5a2c', '#c8ffd8'], OPEN: ['#0f5a2c', '#c8ffd8'] };
   const [bg, fg] = cols[state];
   return canvasTexture((g, w, h) => {
     g.fillStyle = '#15181d'; g.fillRect(0, 0, w, h); g.fillStyle = bg; g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, 14); g.fill();
@@ -1377,7 +1377,7 @@ function bathroom(side, z0, z1, y0, opts = {}) {
   const swing = () => { hinge.rotation.y = -side * Math.PI / 2; };
   if (opts.lock) {
     lockable(opts.lock, inner - 0.04, inner + 0.04, mid - 0.4, mid + 0.4, level, swing);
-    remark(door, 'Try the lavatory door', [null, 'Locked. The lavatories stay shut until the seat belt sign goes off.'], 'rattle');
+    remark(door, 'Try the lavatory door', () => (seatbeltOn || !climbDone) ? [null, 'Locked. The lavatories stay shut until the seat belt sign goes off.'] : [null, 'Occupied. A knock comes back from inside.'], 'rattle');
     // Vacancy sign over the door and a small indicator by the handle: LOCKED during take-off, VACANT after (but the door is jammed)
     const rot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     const vac = wallSign('Vacancy sign', [inner - side * 0.07, y0 + 2.12, mid], [0.34, 0.1], vacancyTexture('LOCKED'), rot);
@@ -2008,20 +2008,35 @@ function makeCabin() {
     const ex = plane('EXIT sign', [cx, MAIN_CEIL - 0.19, curtainZ + f * 0.085], [0.42, 0.18], exitTex, [0, f < 0 ? Math.PI : 0, 0]);
     ex.material.toneMapped = false;
   }
-  // Gold curtains drawn shut across both Economy aisles, pleated, with a small sign pinned on
+  // Navy fabric curtains drawn shut across both Economy aisles: one continuous pleated drape per aisle (soft folds,
+  // gathered under the rail on gliders, a weighted hem and a gold band), with a small sign pinned on
   const curtains = new THREE.Group(); world.add(curtains);
   const curtainLine = [null, 'The curtain is pinned shut. Economy stays closed while Business boards.'];
   const pinTex = signTexture('ECONOMY CLOSED', { size: 70, color: '#f3b234' });
+  const fabricTex = canvasTexture((g, w, h) => {
+    g.fillStyle = '#1e2c4f'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(255,255,255,${0.025 + 0.02 * ((y / 2) % 2)})`; g.fillRect(0, y, w, 1); } // weave
+    for (let x = 0; x < w; x += 3) { g.fillStyle = 'rgba(0,0,0,.05)'; g.fillRect(x, 0, 1, h); }
+    g.fillStyle = '#b8902f'; g.fillRect(0, h - 34, w, 8); g.fillStyle = '#16213d'; g.fillRect(0, h - 22, w, 22); // gold band, hem
+  }, 256, 512);
+  fabricTex.wrapS = THREE.RepeatWrapping; fabricTex.repeat.set(3, 1);
+  const fabric = new THREE.MeshStandardMaterial({ map: fabricTex, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
     const ac = cx + s * 1.5, e0 = ac - 0.95, e1 = ac + 0.95; // the Economy aisle, between the seat blocks
-    cylinder('Curtain rail', 0.015, 0.015, e1 - e0, [ac, MAIN_CEIL - 0.38, curtainZ], M.chrome, 8).rotation.z = Math.PI / 2;
-    const n = 14, w = (e1 - e0) / n, hgt = MAIN_CEIL - 0.42;
-    for (let i = 0; i < n; i++) {
-      const p = box('Gold curtain', [w + 0.03, hgt, 0.035], [e0 + w * (i + 0.5), hgt / 2 + 0.02, curtainZ + (i % 2 ? 0.03 : -0.03)], goldMat, { parent: curtains });
-      p.rotation.y = (i % 2 ? 1 : -1) * 0.25;
-      remark(p, 'Look at the curtain', curtainLine, 'cloth');
+    const railY = MAIN_CEIL - 0.38, hgt = railY - 0.06, wid = e1 - e0;
+    cylinder('Curtain rail', 0.015, 0.015, wid + 0.06, [ac, railY, curtainZ], M.chrome, 8).rotation.z = Math.PI / 2;
+    const geo = new THREE.PlaneGeometry(wid, hgt, 96, 24), pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), v = (y + hgt / 2) / hgt; // v: 0 at the hem, 1 at the rail
+      const fold = Math.sin((x + wid / 2) / wid * Math.PI * 2 * 11 + Math.sin(v * 3 + x * 2) * 0.6);
+      const depth = 0.028 + 0.018 * (1 - v) + 0.01 * Math.sin(x * 7.3);           // folds open up towards the hem
+      pos.setZ(i, fold * depth + (1 - v) * (1 - v) * 0.03 * Math.sin(x * 3.1));   // and the hem swings a little
     }
-    plane('Curtain sign', [ac, 1.55, curtainZ - 0.07], [0.5, 0.13], pinTex, [0, Math.PI, 0], curtains);
+    geo.computeVertexNormals();
+    const drape = new THREE.Mesh(geo, fabric); drape.name = 'Economy curtain'; drape.position.set(ac, 0.04 + hgt / 2, curtainZ); drape.receiveShadow = false; curtains.add(drape);
+    remark(drape, 'Look at the curtain', curtainLine, 'cloth');
+    for (let i = 0; i <= 22; i++) box('Curtain glider', [0.02, 0.03, 0.02], [e0 + wid * i / 22, railY - 0.03, curtainZ], M.darkSteel, { parent: curtains, cast: false });
+    plane('Curtain sign', [ac, 1.55, curtainZ - 0.075], [0.5, 0.13], pinTex, [0, Math.PI, 0], curtains);
   }
   curtains.userData.noBatch = true;
   lockable('economy', cx - 4.2, cx + 4.2, curtainZ - 0.06, curtainZ + 0.06, MAIN, () => { curtains.visible = false; });
@@ -2115,40 +2130,96 @@ function makeCabin() {
   plane('Door number', [jx - 0.18, 2.6, door - 0.55], [0.18, 0.13], signTexture('2R', { size: 90, bg: '#ece6d6', color: '#1d2a44' }), [0, -Math.PI / 2, 0]);
   rbox('Crew closet', [1.3, MAIN_CEIL - 0.05, 0.9], [cx + 2.6, (MAIN_CEIL - 0.05) / 2, CABIN.cockpitWall + 0.5], cabinMat.wall, 0.04);
   block(cx + 1.9, cx + 4.1, CABIN.cockpitWall, CABIN.cockpitWall + 0.95, ...MAIN);
-  rbox('Galley counter', [0.7, 1.0, 3.6], [cx + 3.0, 0.5, -24.3], cabinMat.wall, 0.03);
-  box('Galley worktop', [0.74, 0.04, 3.64], [cx + 3.0, 1.02, -24.3], M.steel);
-  rbox('Galley cabinets', [0.45, 0.6, 3.6], [cx + 3.35, 1.95, -24.3], cabinMat.bin, 0.03);
-  // Galley fit-out: compartment doors with seams and latches on the upper cabinets, two ovens, a coffee
-  // maker and a water boiler on the worktop, a waste flap, and a cool service strip light under the cabinets
+  // Forward galley, after a modern widebody galley: light grey metal, full-height trolleys with red brakes and latches
+  // under a dark worktop, rows of grey standard units with red turn-latches and white labels, a lit water niche,
+  // oven and chiller units with round vents, placards, flat LED panels and a grey floor. The same look on the end
+  // stack facing aft (the crew closet face).
   {
-    const gx = cx + 3.125, z0 = -26.1, z1 = -22.5;
-    for (let i = 0; i <= 6; i++) box('Galley cabinet seam', [0.006, 0.56, 0.01], [gx - 0.002, 1.95, z0 + i * (z1 - z0) / 6], material('#8d939a', 0.6, 0.1), { cast: false });
-    for (let i = 0; i < 6; i++) {
-      const z = z0 + (i + 0.5) * (z1 - z0) / 6;
-      rbox('Galley latch', [0.02, 0.05, 0.1], [gx - 0.01, 1.72, z], i % 3 === 0 ? material('#c8312a', 0.5, 0.1) : M.chrome, 0.008);
+    const grey = material('#b4bac0', 0.45, 0.35), greyLight = material('#bfc4c9', 0.55, 0.2), greyDark = material('#8e959c', 0.45, 0.4);
+    const red = material('#c8262a', 0.45, 0.05), black = material('#1d2024', 0.5, 0.2), work = material('#3b3f45', 0.35, 0.3);
+    const labelTex = canvasTexture((g, w, h) => { g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, w, h); g.fillStyle = '#2b2f36'; g.fillRect(8, 8, w - 16, 10); for (let i = 0; i < 3; i++) g.fillRect(8, 28 + i * 14, (w - 16) * (0.9 - i * 0.2), 6); }, 96, 72);
+    const stickerTex = canvasTexture((g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#c8262a'; g.fillRect(0, 0, w, h * 0.45); g.fillStyle = '#ffffff'; g.font = '700 18px Arial'; g.textAlign = 'center'; g.fillText('MAX', w / 2, 18); g.fillStyle = '#c8262a'; g.fillText('35 kg', w / 2, h - 8); }, 72, 48);
+    const placardTex = canvasTexture((g, w, h) => { g.fillStyle = '#f2f2ee'; g.fillRect(0, 0, w, h); g.fillStyle = '#23262b'; g.font = '700 14px Arial'; g.fillText('CAUTION', 8, 20); for (let i = 0; i < 6; i++) g.fillRect(8, 32 + i * 12, (w - 16) * (i % 2 ? 0.7 : 0.95), 4); g.fillStyle = '#1d4fa8'; g.fillRect(w - 36, h - 34, 26, 26); }, 128, 120);
+    const decal = (name, tex, size, pos, parent) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 })); p.position.set(...pos); p.name = name; parent.add(p); return p; };
+    // A face group: local x across, y up, +z out towards the crew. rotY turns it to face the aisle.
+    const face = (x, z, rotY) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; world.add(g); return g; };
+    // a full-height trolley, 0.3 wide: front plate, label card, red top latch, sticker, handle recess, red brake
+    const trolley = (g, u) => {
+      box('Trolley', [0.29, 0.9, 0.04], [u, 0.47, -0.02], grey, { parent: g });
+      box('Trolley rim', [0.29, 0.03, 0.05], [u, 0.905, -0.015], greyDark, { parent: g, cast: false });
+      decal('Trolley label', labelTex, [0.11, 0.08], [u, 0.82, 0.002], g);
+      box('Trolley latch', [0.022, 0.11, 0.025], [u, 0.86, 0.012], red, { parent: g, cast: false });
+      decal('Trolley sticker', stickerTex, [0.07, 0.045], [u, 0.68, 0.002], g);
+      box('Trolley handle recess', [0.1, 0.05, 0.01], [u, 0.5, 0.002], black, { parent: g, cast: false });
+      box('Trolley brake', [0.09, 0.028, 0.05], [u - 0.05, 0.035, 0.02], red, { parent: g, cast: false });
+      box('Trolley skirt', [0.29, 0.03, 0.03], [u, 0.015, -0.005], black, { parent: g, cast: false });
+    };
+    // a standard unit: grey drawer face with a handle, a white label and a red turn-latch on each side
+    const unit = (g, u, y, w, h) => {
+      box('Standard unit', [w - 0.012, h - 0.012, 0.03], [u, y, -0.015], grey, { parent: g });
+      decal('Unit label', labelTex, [Math.min(0.12, w * 0.35), 0.07], [u, y + h * 0.18, 0.002], g);
+      box('Unit handle', [w * 0.45, 0.018, 0.022], [u, y - h * 0.22, 0.012], greyDark, { parent: g, cast: false });
+      for (const s of [-1, 1]) {
+        box('Unit latch', [0.018, 0.05, 0.02], [u + s * (w / 2 - 0.035), y - h / 2 + 0.04, 0.012], red, { parent: g, cast: false });
+        box('Unit latch bar', [0.04, 0.012, 0.02], [u + s * (w / 2 - 0.035), y - h / 2 + 0.065, 0.012], red, { parent: g, cast: false });
+      }
+    };
+    const z0 = -26.1, z1 = -22.5, fx = cx + 2.65, gx = cx + 3.125;
+    // body behind the faces, worktop, splash-back, upper cabinet carcass
+    rbox('Galley counter', [0.7, 0.92, 3.6], [cx + 3.0, 0.46, -24.3], greyLight, 0.02);
+    box('Galley worktop', [0.76, 0.045, 3.64], [cx + 2.99, 1.0, -24.3], work);
+    box('Galley worktop edge', [0.02, 0.05, 3.64], [cx + 2.61, 0.995, -24.3], greyDark, { cast: false });
+    box('Galley splash-back', [0.03, 0.62, 3.6], [cx + 3.35, 1.34, -24.3], greyLight, { cast: false });
+    rbox('Galley cabinets', [0.45, 0.6, 3.6], [cx + 3.35, 1.95, -24.3], greyLight, 0.02);
+    box('Galley cabinet sill', [0.47, 0.02, 3.6], [cx + 3.35, 1.64, -24.3], greyDark, { cast: false });
+    box('Galley task light', [0.04, 0.012, 3.5], [gx + 0.05, 1.628, -24.3], serviceLightMat, { cast: false });
+    // lower: trolleys either side of a drawer column (the crew document drawer sits on top of it, see puzzle 4)
+    const low = face(fx, 0, -Math.PI / 2); // local x runs along +z on the counter front
+    for (let i = 0; i < 4; i++) trolley(low, z0 + 0.15 + i * 0.3);
+    for (let i = 0; i < 6; i++) trolley(low, -24.35 + 0.15 + i * 0.3);
+    for (const [y, h] of [[0.12, 0.22], [0.36, 0.24], [0.62, 0.26]]) unit(low, -24.62, y, 0.5, h);
+    box('Drawer column', [0.5, 0.92, 0.6], [cx + 2.98, 0.46, -24.62], greyLight);
+    // upper: two rows of standard units, around the call monitor
+    const up = face(gx, 0, -Math.PI / 2);
+    for (let i = 0; i < 9; i++) {
+      const zc = z0 + 0.2 + i * 0.4; if (zc > -25.15 && zc < -24.1) continue; // the call monitor
+      unit(up, zc, 2.1, 0.4, 0.28); unit(up, zc, 1.8, 0.4, 0.3);
     }
-    box('Galley task light', [0.04, 0.012, 3.5], [gx + 0.05, 1.644, (z0 + z1) / 2], serviceLightMat, { cast: false });
+    // worktop level: two oven/chiller units with round vents, the lit water niche, coffee maker and boiler
     const glass = material('#0d1013', 0.08, 0.6);
-    for (const z of [-25.55, -24.85]) {
-      rbox('Galley oven', [0.36, 0.42, 0.62], [cx + 3.15, 1.26, z], M.steel, 0.02);
-      box('Oven window', [0.005, 0.22, 0.44], [cx + 2.968, 1.24, z], glass, { cast: false });
-      rbox('Oven handle', [0.025, 0.025, 0.4], [cx + 2.955, 1.42, z], M.darkSteel, 0.01);
-      box('Oven display', [0.004, 0.03, 0.08], [cx + 2.966, 1.11, z + 0.2], material('#0a0a0a', 0.3, 0, '#3cff8a', 1.5), { cast: false });
+    for (const z of [-25.75, -25.2]) {
+      rbox('Galley oven', [0.4, 0.56, 0.5], [cx + 3.14, 1.31, z], grey, 0.015);
+      cylinder('Oven vent', 0.075, 0.075, 0.02, [cx + 2.935, 1.33, z], black, 24).rotation.z = Math.PI / 2;
+      cylinder('Oven vent ring', 0.09, 0.09, 0.012, [cx + 2.94, 1.33, z], greyDark, 24).rotation.z = Math.PI / 2;
+      box('Oven display', [0.004, 0.035, 0.12], [cx + 2.938, 1.52, z], material('#0a0a0a', 0.3, 0, '#3cff8a', 1.2), { cast: false });
+      box('Oven latch', [0.03, 0.07, 0.02], [cx + 2.93, 1.12, z + 0.18], red, { cast: false });
     }
-    rbox('Coffee maker', [0.34, 0.46, 0.34], [cx + 3.16, 1.27, -23.95], M.darkSteel, 0.03);
-    cylinder('Coffee pot', 0.07, 0.08, 0.16, [cx + 3.0, 1.12, -23.95], glass, 16);
+    // lit water niche under the monitor
+    box('Water niche glow', [0.01, 0.5, 0.62], [cx + 3.33, 1.31, -24.62], material('#dfefff', 0.4, 0, '#cfe6ff', 1.6), { cast: false });
+    box('Water niche top', [0.62, 0.02, 0.62], [cx + 3.05, 1.57, -24.62], material('#eef6ff', 0.3, 0, '#dbeeff', 1.2), { cast: false });
+    for (let i = 0; i < 4; i++) {
+      const bz = -24.82 + i * 0.12;
+      cylinder('Water bottle', 0.03, 0.03, 0.2, [cx + 3.15, 1.12, bz], material('#7fb6e6', 0.1, 0.1), 12);
+      cylinder('Bottle cap', 0.015, 0.015, 0.03, [cx + 3.15, 1.24, bz], material('#1f63d6', 0.4, 0), 8);
+    }
+    rbox('Coffee maker', [0.34, 0.46, 0.34], [cx + 3.16, 1.27, -23.95], greyDark, 0.03);
+    cylinder('Coffee pot', 0.07, 0.08, 0.16, [cx + 3.0, 1.11, -23.95], glass, 16);
     box('Coffee light', [0.004, 0.02, 0.02], [cx + 2.988, 1.44, -23.85], material('#200', 0.3, 0, '#ff3b2a', 2), { cast: false });
-    rbox('Water boiler', [0.3, 0.4, 0.3], [cx + 3.17, 1.24, -23.35], M.steel, 0.03);
+    rbox('Water boiler', [0.3, 0.4, 0.3], [cx + 3.17, 1.24, -23.35], grey, 0.03);
     cylinder('Boiler tap', 0.012, 0.012, 0.08, [cx + 3.0, 1.12, -23.35], M.chrome, 8).rotation.z = Math.PI / 2;
-    rbox('Waste flap', [0.006, 0.18, 0.3], [cx + 2.648, 0.85, -22.7], M.steel, 0.004);
-  }
-  // Stainless trolley carts stowed under the worktop, with red latches, and an interphone by the door
-  for (let i = 0; i < 4; i++) {
-    const z = -25.65 + i * 0.9;
-    box('Galley cart', [0.04, 0.88, 0.8], [cx + 2.64, 0.46, z], M.steel);
-    box('Cart handle', [0.03, 0.04, 0.5], [cx + 2.61, 0.82, z], M.darkSteel, { cast: false });
-    box('Cart latch', [0.03, 0.08, 0.05], [cx + 2.61, 0.62, z + 0.32], material('#c8312a', 0.5, 0.1), { cast: false });
-    box('Cart vent', [0.02, 0.18, 0.5], [cx + 2.615, 0.4, z], M.darkSteel, { cast: false });
+    // placards and stickers
+    for (const [z, y] of [[-26.0, 1.3], [-22.95, 1.3]]) plane('Galley placard', [cx + 3.33, y, z], [0.12, 0.11], placardTex, [0, -Math.PI / 2, 0]);
+    // the end stack on the crew closet's aft face: trolleys, a worktop, a lit niche and standard units
+    const ez = CABIN.cockpitWall + 0.95 + 0.002, end = face(cx + 2.6, ez, 0);
+    for (let i = 0; i < 4; i++) trolley(end, -0.45 + i * 0.3);
+    box('End worktop', [1.3, 0.04, 0.08], [0, 0.94, 0.02], work, { parent: end });
+    box('End niche', [0.6, 0.4, 0.01], [0, 1.25, 0.002], material('#dfefff', 0.4, 0, '#cfe6ff', 1.4), { parent: end, cast: false });
+    for (const u of [-0.47, 0.47]) { unit(end, u, 1.13, 0.34, 0.36); unit(end, u, 1.47, 0.34, 0.3); }
+    for (let i = 0; i < 4; i++) { unit(end, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(end, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
+    decal('Galley placard', placardTex, [0.12, 0.11], [0.56, 0.7, 0.03], end);
+    // grey galley floor and flat LED panels overhead
+    box('Galley floor', [1.1, 0.008, 5.2], [cx + 2.1, 0.004, -24.0], material('#8c9299', 0.7, 0.1), { cast: false });
+    for (const z of [-25.4, -23.4]) box('Galley LED panel', [0.55, 0.02, 1.0], [cx + 2.35, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
   }
   rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.55, -22.35], liningMat, 0.02);
   rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.56, -22.35], material('#d9d4c4', 0.5, 0), 0.02);
@@ -2156,7 +2227,7 @@ function makeCabin() {
   crew2.position.set(cx + 1.15, 0, door - 0.95); crew2.rotation.y = Math.PI * 0.4; world.add(crew2); scene.userData.crew2 = crew2;
   remark(crew2, 'Talk to the flight attendant', () => LINES.crewTalk, 'voice');
   block(cx + 0.9, cx + 1.4, door - 1.2, door - 0.7, ...MAIN); (scene.userData.crewBlocks ||= []).push(colliders[colliders.length - 1]);
-  // ROOM 02 clue: the crew's ramp service card, clipped to the galley cabinets. It lists shade-tab colours in order.
+  // ROOM 02 clue: the crew's ramp service card, on the partition wall beside the galley. It lists shade-tab colours in order.
   const rampTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#f7f5ee'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#1d2a44'; g.fillRect(0, 0, w, 70);
@@ -2169,7 +2240,7 @@ function makeCabin() {
       g.fillStyle = '#4a5560'; g.font = '30px "Segoe UI", Arial, sans-serif'; g.fillText('see window tab', 230, y + 41);
     });
   }, 512, 400);
-  const rampCard = wallSign('Ramp service card', [cx + 3.12, 1.92, -23.0], [0.36, 0.28], rampTex, -Math.PI / 2);
+  const rampCard = wallSign('Ramp service card', [cx + 2.05, 1.55, -21.346], [0.36, 0.28], rampTex, Math.PI); // on the partition wall beside the galley
   clue(rampCard, paperTexture('Ramp service order', [
     { text: 'Crew card, clipped in the galley:', size: 40, bold: true },
     ...RAMP_ORDER.map((c, i) => ({ text: `${i + 1}.  ${c[0].toUpperCase() + c.slice(1)} tab`, size: 40 })),
@@ -3082,12 +3153,15 @@ function maybeSeatbeltOff() {
   seatbeltOffQueued = true;
   setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); afterSeatbelt(); }, 4000);
 }
-// After the seat belt sign goes off: the lavatories open and the crew start the trolley service
+// After the seat belt sign goes off: the lavatories show OCCUPIED (still shut) and the crew start the trolley service
 function afterSeatbelt() {
-  // The lavatories unlock once the seat belt sign is off
+  // The lavatories now show OCCUPIED and stay shut until a later puzzle calls openLavatories()
+  setLavSigns('OCCUPIED');
+  startCabinService();
+}
+function openLavatories() {
   setLavSigns('VACANT');
   for (const l of LAVS) { l.open = true; LOCKS[l.lock].open(); l.door.userData.kind = null; l.ind.visible = false; }
-  startCabinService();
 }
 // Two attendants push trolleys up and down the Business aisles, stopping at each row and keeping out of your way
 const SERVICE = [];
@@ -3172,7 +3246,7 @@ const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('EV AIR · Safety on board', 40, 74);
   g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 14', 40, 112);
   // a simple seat plan: rows 1-7 Business, 10-14 Economy
-  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14], marked = [2, 6, 11, 13];
+  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14], marked = [2, 3, 6, 7];
   rows.forEach((r, i) => {
     const x = 60 + i * 74, y = 190;
     g.fillStyle = r < 10 ? '#1f63d6' : '#7a8aa3'; for (let s = 0; s < (r < 10 ? 4 : 6); s++) g.fillRect(x + 6, y + s * 34, 40, 26);
@@ -3414,8 +3488,8 @@ const cargo = createCargoScene({
   // Gate bar: a till receipt dropped under the stools
   docSheet('receipt', [-5.75, 0.004, 6.95], [0.075, 0.096], [-Math.PI / 2, 0, 2.4], 'Pick up the receipt');
   // Forward galley: the purser's crew notice beside the ramp card, and the tech log on the worktop
-  docSheet('crewNotice', [cx + 3.116, 1.95, -22.62], [0.2, 0.26], [0, -Math.PI / 2, 0], 'Read the crew notice');
-  docSheet('techLog', [cx + 2.86, 1.043, -22.78], [0.21, 0.238], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
+  docSheet('crewNotice', [cx + 2.55, 1.55, -21.345], [0.2, 0.26], [0, Math.PI, 0], 'Read the crew notice');
+  docSheet('techLog', [cx + 2.86, 1.026, -22.78], [0.21, 0.238], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
   // Business cabin: a passenger's bag moved out of bin 6 and left against the forward bulkhead, with a crew sticker
   const bag = suitcase('Relocated bag', [cx - 2.25, 0, -17.48], 0, material('#4d5a66', 0.4, 0.1), 0.36, 0.5, 0.22);
   bag.userData.noBatch = true;
@@ -3430,7 +3504,7 @@ const cargo = createCargoScene({
 // lists the deliveries. One state object (story/galleyPuzzle.js) drives the monitor, the report and the buttons.
 // When the four delivered calls are cleared, PUZZLE4_NEXT runs: set what it unlocks once puzzle 5 is decided.
 const PUZZLE4_NEXT = {
-  unlock: null, // e.g. 'Lavatories' or another key of LOCKS, once the next area is chosen
+  unlock: null, // a key of LOCKS to open, once the next area is chosen (or call openLavatories() from event)
   event: () => setTimeout(() => showCaption(null, 'Somewhere aft, a reading light flickers once.', 5000), 2600),
 };
 const galleyPuzzle = createGalleyPuzzle({
@@ -3503,14 +3577,15 @@ const callButtons = (() => {
     if (SERVICE_LOG.some(r => r[1] === seat)) {
       const lit = new THREE.Mesh(litGeo, litMat); lit.rotation.x = Math.PI / 2; lit.position.copy(p).y -= 0.0065; lit.name = `Call button ${seat} (lit)`;
       lit.userData.noBatch = true; lit.userData.seat = seat; lens.parent.add(lit); CALL_LIT[seat] = lit;
-      const glow = new THREE.PointLight('#5aa8ff', 0.25, 0.6, 2); glow.position.set(0, 0, -0.05); lit.add(glow);
+      // a blue call lamp beside the button, lit until the call is cleared (no real light: changing the light count recompiles every shader)
+      const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.016, 16), new THREE.MeshBasicMaterial({ color: '#7cc0ff', toneMapped: false })); lamp.rotation.x = Math.PI / 2; lamp.position.copy(p).add(new THREE.Vector3(0.075, -0.002, 0)); lamp.name = `Call lamp ${seat}`; lamp.userData.noBatch = true; lens.parent.add(lamp); lit.userData.lamp = lamp;
     }
   });
   mesh.instanceMatrix.needsUpdate = true; READING_LIGHTS[CALL_SEATS[0]].parent.add(mesh);
   AIRCRAFT_PARTS.push(mesh, ...Object.values(CALL_LIT));
   return mesh;
 })();
-function updateCallButtons() { for (const [seat, m] of Object.entries(CALL_LIT)) m.visible = galleyPuzzle.isActive(seat); }
+function updateCallButtons() { for (const [seat, m] of Object.entries(CALL_LIT)) m.visible = m.userData.lamp.visible = galleyPuzzle.isActive(seat); }
 updateCallButtons();
 const _ray0 = new THREE.Vector2(0, 0);
 function callButtonAimed() {

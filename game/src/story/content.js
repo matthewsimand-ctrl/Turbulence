@@ -73,8 +73,8 @@ export const DOCS = {
       style: 'memo', title: 'TECH LOG · CABIN DEFECTS', ref: 'C-GEVA · p. 0317',
       fields: [['Flight', 'EV-311  YHZ–LIS'], ['Date', '17 DEC 2026'], ['Reported by', 'Cabin crew (purser)'], ['ATA', '33-20 / 23-30']],
       boxes: [
-        ['Defect', 'Passenger call and reading lights, rows 2, 6, 11 and 13, illuminating without input during cruise. Lights in those rows answer one another.'],
-        ['Action taken', 'PSU harness reseated rows 2-13. Galley call panel reset. Ops check satisfactory. No fault found.'],
+        ['Defect', 'Passenger call and reading lights, rows 2, 3, 6 and 7, illuminating without input during cruise. Lights in those rows answer one another.'],
+        ['Action taken', 'PSU harness reseated rows 2-7. Galley call panel reset. Ops check satisfactory. No fault found.'],
         ['Note', 'Ceiling access panel behind overhead bin 5D found unlatched on arrival. Latched and inspected. Nothing missing.'],
       ],
       stamp: 'CLEARED',
