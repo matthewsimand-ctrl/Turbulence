@@ -34,7 +34,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function scramble() {
     // 3 x 3 tiles, the last one blank; shuffled by legal moves so it is always solvable
     const tiles = [0, 1, 2, 3, 4, 5, 6, 7, 8]; let blank = 8, prev = -1;
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 9; i++) { // a light shuffle: about nine moves to undo
       const opts = neighbours(blank).filter(n => n !== prev);
       const n = opts[Math.floor(Math.random() * opts.length)];
       [tiles[blank], tiles[n]] = [tiles[n], tiles[blank]]; prev = blank; blank = n;
@@ -44,8 +44,14 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   }
   function neighbours(i) { const r = Math.floor(i / 3), c = i % 3, out = []; if (r > 0) out.push(i - 3); if (r < 2) out.push(i + 3); if (c > 0) out.push(i - 1); if (c < 2) out.push(i + 1); return out; }
   function slide(i) {
-    if (state.mapFixed || !neighbours(state.blank).includes(i)) return false;
-    [state.tiles[state.blank], state.tiles[i]] = [state.tiles[i], state.tiles[state.blank]]; state.blank = i;
+    if (state.mapFixed || i === state.blank) return false;
+    const br = Math.floor(state.blank / 3), bc = state.blank % 3, r = Math.floor(i / 3), c = i % 3;
+    if (r !== br && c !== bc) return false;
+    // a tile in the same row or column as the gap slides, pushing any tiles between it and the gap along with it
+    while (state.blank !== i) {
+      const n = r === br ? state.blank + Math.sign(c - (state.blank % 3)) : state.blank + 3 * Math.sign(r - Math.floor(state.blank / 3));
+      [state.tiles[state.blank], state.tiles[n]] = [state.tiles[n], state.tiles[state.blank]]; state.blank = n;
+    }
     if (state.tiles.every((t, k) => t === k)) { state.mapFixed = true; state.flash = 'FEED RESTORED'; state.chT0 = performance.now(); }
     return true;
   }
@@ -108,9 +114,10 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
       const x = (i % 3) * tw, y = Math.floor(i / 3) * th;
       if (i === state.blank) { g.fillStyle = '#0b1424'; g.fillRect(x + 2, y + 2, tw - 4, th - 4); return; }
       g.drawImage(map, (tile % 3) * tw, Math.floor(tile / 3) * th, tw, th, x + 2, y + 2, tw - 4, th - 4);
+      g.fillStyle = 'rgba(5,12,24,.7)'; g.fillRect(x + 8, y + th - 34, 26, 24); g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText(String(tile + 1), x + 15, y + th - 16); // tile order, 1 to 8
     });
-    g.fillStyle = 'rgba(5,12,24,.8)'; g.fillRect(10, 10, 330, 30);
-    g.fillStyle = '#f3b234'; g.font = '700 15px "DM Mono", monospace'; g.fillText('MAP FEED SCRAMBLED · SLIDE TO FIX', 20, 31);
+    g.fillStyle = 'rgba(5,12,24,.8)'; g.fillRect(10, 10, 440, 30);
+    g.fillStyle = '#f3b234'; g.font = '700 15px "DM Mono", monospace'; g.fillText('MAP FEED SCRAMBLED · SLIDE TILES 1-8 INTO ORDER', 20, 31);
   }
   function liveMap(t) {
     g.drawImage(map, 0, 0); drawPanel(g);
@@ -125,8 +132,8 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 200; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
     const tmp = staticNoise.c || (staticNoise.c = Object.assign(document.createElement('canvas'), { width: W / 4, height: H / 4 }));
     tmp.getContext('2d').putImageData(img, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, W, H); g.imageSmoothingEnabled = true;
-    // CH 07: only a formula, flickering through the static: a burst of short flashes every five seconds or so
-    const cyc = (now / 1000) % 5.2, flashes = [[1.6, 1.72], [1.8, 1.86], [1.95, 2.35], [2.42, 2.5], [2.6, 3.1], [3.16, 3.22]];
+    // CH 07: only a formula, flickering through the static: about four seconds readable in every seven, with dropouts
+    const cyc = (now / 1000) % 7, flashes = [[1.5, 1.62], [1.72, 3.3], [3.36, 4.9], [4.97, 5.7]];
     const vis = crewNote && flashes.some(([a, b]) => cyc >= a && cyc < b);
     if (vis) {
       const jx = (Math.random() - 0.5) * 8, jy = (Math.random() - 0.5) * 4;
@@ -137,7 +144,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
       g.fillStyle = '#ffffff'; g.font = '700 30px "DM Mono", monospace'; g.fillText('CH = LAT + LONG', W / 2 + jx * 1.6, 196 + jy);
       g.fillStyle = '#9fb1c8'; g.font = '600 14px "DM Mono", monospace'; g.fillText('WHOLE DEGREES', W / 2 + jx, 220 + jy);
       g.textAlign = 'left'; g.globalAlpha = 1;
-      g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(0, Math.random() * H, W, 4 + Math.random() * 12); // a rolling glitch line
+      if (Math.random() < 0.3) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, Math.random() * H, W, 4 + Math.random() * 10); } // a rolling glitch line
     } else {
       g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W / 2 - 80, H / 2 - 22, 160, 40);
       g.fillStyle = '#ffffff'; g.font = '700 20px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText('NO SIGNAL', W / 2, H / 2 + 6); g.textAlign = 'left';

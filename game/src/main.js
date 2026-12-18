@@ -3037,26 +3037,41 @@ const safetyCardTex = canvasTexture((g, w, h) => {
 }, 1024, 540);
 // The marked safety card waits in the seat pocket in front of 5D (on the back of pod 4D): take it out to read it, and it stays in your journal (J)
 world.traverse(o => { if (o.name === 'Seat 4D pocket card') { clue(o, safetyCardTex, 'Take the safety card from the seat pocket', 'safetyCard'); o.userData.noBatch = true; o.scale.set(1.4, 2.2, 1); } });
-// The headphone jack in the 5D armrest: the screen only works once your headphones are plugged in here
+// The headphone jack in the 5D armrest: the screen only works once your headphones are plugged in here.
+// A small raised housing on the armrest (no coplanar layers, so nothing flickers); once plugged in, a cord runs
+// from the plug up to your head while you sit.
 let headphonesPlugged = false;
 const jack = (() => {
   let arm = null; world.traverse(o => { if (!arm && o.name === 'Seat 5D armrest') arm = o; });
-  const g = new THREE.Group(); g.name = 'Seat 5D headphone jack'; g.position.copy(arm.position).add(new THREE.Vector3(0, 0.036, 0.16)); g.rotation.y = Math.PI; arm.parent.add(g);
-  const plate = rbox('Headphone jack plate', [0.05, 0.004, 0.07], [0, 0.002, 0], M.darkSteel, 0.008, g);
-  const hole = cylinder('Headphone jack socket', 0.007, 0.007, 0.006, [0, 0.004, 0.012], material('#050505', 0.4), 12, g);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.011, 16), M.chrome); ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.0045, 0.012); g.add(ring);
-  const icon = new THREE.Mesh(new THREE.CircleGeometry(0.006, 12), material('#9aa2ab', 0.5)); icon.rotation.x = -Math.PI / 2; icon.position.set(0, 0.0045, -0.016); g.add(icon);
-  // the plug and a short loop of cord, shown once plugged in
-  const plug = new THREE.Group(); plug.visible = false; g.add(plug);
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.03, 10), material('#1b1b1b', 0.5)); body.position.set(0, 0.019, 0.012); plug.add(body);
-  const cord = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.034, 0.012), new THREE.Vector3(0.01, 0.07, 0.05), new THREE.Vector3(0.05, 0.06, 0.12), new THREE.Vector3(0.08, 0.02, 0.16)]), 16, 0.0022, 6), material('#111111', 0.6)); plug.add(cord);
+  const g = new THREE.Group(); g.name = 'Seat 5D headphone jack'; g.position.copy(arm.position).add(new THREE.Vector3(0, 0.035, 0.15)); g.rotation.y = Math.PI; arm.parent.add(g);
+  const housing = rbox('Headphone jack housing', [0.06, 0.018, 0.08], [0, 0.009, 0], M.darkSteel, 0.006, g);
+  const socket = cylinder('Headphone jack socket', 0.0075, 0.0075, 0.012, [0, 0.0145, 0.01], material('#030303', 0.5), 14, g);
+  const ring = cylinder('Headphone jack ring', 0.011, 0.011, 0.004, [0, 0.019, 0.01], M.chrome, 18, g);
+  socket.position.y = 0.0185; // socket face sits 1.5 mm proud of the ring, never in the same plane
+  socket.scale.set(1, 0.5, 1);
+  // the plug, shown once plugged in
+  const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.032, 12), material('#1b1b1b', 0.45)); plug.position.set(0, 0.036, 0.01); plug.visible = false; g.add(plug);
   g.traverse(o => { o.userData.noBatch = true; o.userData.kind = 'jack'; o.userData.label = 'Headphone jack'; });
-  return { plate, plug };
+  // the cord: rebuilt when your head moves, from the top of the plug to just below your ear
+  const cordMat = material('#141414', 0.6);
+  const cord = new THREE.Mesh(new THREE.BufferGeometry(), cordMat); cord.visible = false; cord.frustumCulled = false; g.add(cord);
+  const top = new THREE.Vector3(0, 0.052, 0.01), ear = new THREE.Vector3(), last = new THREE.Vector3(1e9, 0, 0);
+  function update() {
+    cord.visible = headphonesPlugged && seated;
+    if (!cord.visible) return;
+    camera.updateMatrixWorld(); ear.set(0.11, -0.2, 0.02); camera.localToWorld(ear); g.worldToLocal(ear);
+    if (ear.distanceToSquared(last) < 1e-6) return;
+    last.copy(ear);
+    const sag = top.clone().lerp(ear, 0.5); sag.y = Math.min(top.y, ear.y) - 0.06;
+    const curve = new THREE.CatmullRomCurve3([top, top.clone().add(new THREE.Vector3(0, 0.03, 0)), sag, ear.clone().add(new THREE.Vector3(0, -0.05, 0)), ear]);
+    cord.geometry.dispose(); cord.geometry = new THREE.TubeGeometry(curve, 28, 0.0022, 6);
+  }
+  return { housing, plug, update };
 })();
 function useJack() {
   if (headphonesPlugged) { showCaption(null, 'Your headphones are plugged in.', 2500); return; }
   if (!hasHeadphones) { showCaption(null, 'A headphone jack. You have nothing to plug into it yet.', 3500); return; }
-  headphonesPlugged = true; jack.plug.visible = true; skyscreen.turnOn(); playTone([440, 660], 0.08, 0.05);
+  headphonesPlugged = true; jack.plug.visible = true; skyscreen.turnOn(); jack.update(); playTone([440, 660], 0.08, 0.05);
   showCaption(null, 'Click. The screen in front of you wakes up.', 3500);
 }
 function openIFE() {
@@ -3128,6 +3143,7 @@ function tick() {
   reticle.classList.toggle('active', !!target);
   reticle.hidden = terminalActive || ifeActive || !!doorReveal || introT >= 0;
   cargo.update(performance.now());
+  jack.update();
   animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now()); updateService(performance.now()); updateIFE(performance.now());
   updatePrompt();
   animateShades(dt);
