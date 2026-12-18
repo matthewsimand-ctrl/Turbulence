@@ -17,10 +17,10 @@ export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '90'
 export const RECORDING_CHANNEL = 8;
 
 const W = 640, H = 360;
-const LIGHT_BTN = { x: 22, y: 298, w: 250, h: 32 }, CALL_BTN = { x: 290, y: 298, w: 330, h: 32 };
+const LIGHT_BTN = { x: 22, y: 298, w: 250, h: 32 };
 const GUIDE = [[1, 'Channel guide', ''], [2, 'Live flight map', ''], [3, 'Movies', 'not available on this flight'], [8, 'Headphone memory', '1 saved recording'], [9, 'Safety demonstration', 'replay']];
 
-export function createIFE({ onTrainingStart, onLight, onCall, onRecording } = {}) {
+export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const state = {
@@ -225,28 +225,30 @@ export function createIFE({ onTrainingStart, onLight, onCall, onRecording } = {}
     g.fillText(lineTxt, x, y);
   }
   function training(t, now) {
-    // A short looping slideshow, about 30 seconds, with a cut to a hold camera between slides 3 and 4.
-    // Two buttons under it: the passenger call (lights 5D on the galley monitor) and, separately, your reading light.
+    // A short looping slideshow, about 35 seconds, with a cut to a hold camera between slides 4 and 5.
+    // It only explains how call buttons, the galley monitor and the service report work. The reading-light button
+    // under it is its own feature (puzzle 5).
     const slides = [ // [tag, line, sub-line, picture]
-      ['MODULE 4', 'Passenger calls and the galley monitor', 'EV Air cabin crew training · confidential', 0],
-      ['CALLS', 'A call button lights its seat on the galley monitor.', 'Try it from seat 5D: press CALL FLIGHT ATTENDANT.', 5],
-      ['CLEARING', 'Crew clear each request once it is delivered,', 'in the order they responded. Pending calls stay lit.', 2],
-      ['NOTE', 'A delivered call that nobody clears stays lit.', 'Seat 5D (VALE) has already been briefed.', 3],
+      ['MODULE 4', 'Passenger call buttons', 'EV Air cabin crew training · confidential', 0],
+      ['CALLS', 'A passenger presses the blue call button above their seat.', 'The button stays lit overhead until the call is cleared.', 1],
+      ['GALLEY', 'The seat lights amber on the forward galley monitor.', 'The monitor and the service report are kept in the galley.', 5],
+      ['SERVICE', 'Log each request on the service report as you respond.', 'Once delivered, press the seat\'s blue button to clear it.', 6],
+      ['CLEARING', 'Clear delivered calls in the order you responded.', 'A delivered call nobody clears stays lit. Pending calls stay on.', 2],
       ['REPORT', 'Report to the forward galley.', 'End of module 4.', 4],
     ];
     const L = 5.8, cut = 0.9, loop = slides.length * L + cut;
     let tt = t % loop;
-    const inCut = tt >= 3 * L && tt < 3 * L + cut;
-    if (tt >= 3 * L + cut) tt -= cut;
-    if (inCut) { holdCamera(now, tt - 3 * L); drawButtons(); return; }
+    const inCut = tt >= 4 * L && tt < 4 * L + cut;
+    if (tt >= 4 * L + cut) tt -= cut;
+    if (inCut) { holdCamera(now, tt - 4 * L); drawButtons(); return; }
     const i = Math.floor(tt / L) % slides.length, k = (tt % L) / L;
     const [tag, a, b, art] = slides[i];
     g.fillStyle = '#0a0f17'; g.fillRect(0, 0, W, H);
     g.globalAlpha = Math.min(1, k * 6, (1 - k) * 6);
     g.fillStyle = '#132c5a'; g.fillRect(0, 0, W, 54);
     g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText(`▶ CREW TRAINING · ${tag}`, 22, 34);
-    drawSlideArt(g, art, k, state.callOn);
-    g.fillStyle = '#ffffff'; g.font = '700 21px "Segoe UI", Arial, sans-serif'; g.fillText(a, 22, 256);
+    drawSlideArt(g, art, k);
+    g.fillStyle = '#ffffff'; g.font = '700 20px "Segoe UI", Arial, sans-serif'; g.fillText(a, 22, 256);
     g.fillStyle = '#c9d4e3'; g.font = '17px "Segoe UI", Arial, sans-serif'; g.fillText(b, 22, 282);
     g.globalAlpha = 1;
     g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * (tt / (slides.length * L)), 4);
@@ -267,14 +269,11 @@ export function createIFE({ onTrainingStart, onLight, onCall, onRecording } = {}
     if (Math.random() < 0.5) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, Math.random() * H, W, 10); }
   }
   function drawButtons() {
-    // your reading light (its own feature), and the passenger call button for seat 5D
-    const btn = (b, on, onCol, label, onLabel) => {
-      g.fillStyle = on ? onCol : 'rgba(19,44,90,.95)'; g.fillRect(b.x, b.y, b.w, b.h);
-      g.strokeStyle = onCol; g.lineWidth = 2; g.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
-      g.fillStyle = on ? '#13294f' : onCol; g.font = '700 14px "DM Mono", monospace'; g.fillText(on ? onLabel : label, b.x + 12, b.y + 21);
-    };
-    btn(LIGHT_BTN, state.lightOn, '#ffcf4d', 'READING LIGHT (L)', 'LIGHT ON · 5D');
-    btn(CALL_BTN, state.callOn, '#ffb020', 'CALL FLIGHT ATTENDANT (C)', 'CALL ACTIVE · 5D');
+    // your reading light: its own feature, separate from the call buttons the reel is about
+    const b = LIGHT_BTN, on = state.lightOn;
+    g.fillStyle = on ? '#ffcf4d' : 'rgba(19,44,90,.95)'; g.fillRect(b.x, b.y, b.w, b.h);
+    g.strokeStyle = '#ffcf4d'; g.lineWidth = 2; g.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+    g.fillStyle = on ? '#13294f' : '#ffcf4d'; g.font = '700 14px "DM Mono", monospace'; g.fillText(on ? 'READING LIGHT ON' : 'READING LIGHT (L)', b.x + 12, b.y + 21);
   }
 
   // --- controls (from the HTML panel or keys) ---
@@ -288,7 +287,6 @@ export function createIFE({ onTrainingStart, onLight, onCall, onRecording } = {}
     if (k === 'DOWN') return tune(state.channel <= 1 ? 9 : state.channel - 1);
     if (k === 'BACK') { state.typed = state.typed.slice(0, -1); }
     if (k === 'LIGHT' && String(state.channel) === TRAINING_CHANNEL && !state.lightOn) { state.lightOn = true; onLight?.(); }
-    if (k === 'CALL' && String(state.channel) === TRAINING_CHANNEL && !state.callOn) { state.callOn = true; onCall?.(); }
   }
   function clickAt(u, v) { // u, v in 0..1 over the picture
     if (state.demo) return false;
@@ -296,7 +294,6 @@ export function createIFE({ onTrainingStart, onLight, onCall, onRecording } = {}
     const x = u * W, y = v * H;
     if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < GUIDE.length && (y - 114) % 40 < 34) { tune(GUIDE[i][0]); return true; } }
     if (state.on && String(state.channel) === TRAINING_CHANNEL && x > LIGHT_BTN.x && x < LIGHT_BTN.x + LIGHT_BTN.w && y > LIGHT_BTN.y && y < LIGHT_BTN.y + LIGHT_BTN.h) { press('LIGHT'); return true; }
-    if (state.on && String(state.channel) === TRAINING_CHANNEL && x > CALL_BTN.x && x < CALL_BTN.x + CALL_BTN.w && y > CALL_BTN.y && y < CALL_BTN.y + CALL_BTN.h) { press('CALL'); return true; }
     return false;
   }
   function arrow(dir) { // slide the tile next to the blank into it
@@ -353,39 +350,48 @@ function drawPanel(g) {
   [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', '37,000 ft'], ['GROUND SPEED', '491 kt'], ['OUTSIDE AIR', '−56 °C'], ['TO HALIFAX', FLIGHT.toGo]]
     .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 30, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 158, y); });
 }
-function drawSlideArt(g, i, k, callOn = false) {
+function drawSlideArt(g, i, k) {
   g.save(); g.translate(320, 142);
-  if (i === 5) { // a small galley monitor: rows 1-7, seat 5D lights amber when you press Call
+  // a seat seen from the aisle, with its overhead panel: reading light and the round blue call button
+  const callButton = (x, y, lit) => {
+    if (lit) { g.fillStyle = 'rgba(90,160,255,.35)'; g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = lit ? '#4d9dff' : '#1d4fa8'; g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y - 4, 2.6, 0, Math.PI * 2); g.fill(); g.fillRect(x - 4, y - 0.5, 8, 6);
+  };
+  const seat = (x, y, called) => {
+    g.fillStyle = '#d9dde2'; g.fillRect(x - 40, y - 108, 80, 26); // overhead panel
+    g.fillStyle = '#3a4250'; g.beginPath(); g.arc(x - 16, y - 95, 7, 0, Math.PI * 2); g.fill(); // reading light
+    callButton(x + 14, y - 95, called);
+    g.fillStyle = '#2b4a7a'; g.fillRect(x - 22, y - 10, 44, 46); g.fillStyle = '#1f63d6'; g.fillRect(x - 22, y - 40, 44, 32);
+  };
+  // a small galley monitor (rows 1-7, D at the top): one seat lights amber partway through
+  const monitor = (litSeat, label) => {
     g.fillStyle = '#0a0f16'; g.fillRect(-200, -80, 400, 170); g.strokeStyle = '#3a4352'; g.lineWidth = 3; g.strokeRect(-200, -80, 400, 170);
     g.fillStyle = '#9fb1c8'; g.font = '700 12px "DM Mono", monospace'; g.fillText('FWD GALLEY · CABIN CALL MONITOR', -188, -60);
     for (let r = 1; r <= 7; r++) for (const [j, L] of ['D', 'C', 'B', 'A'].entries()) {
-      const x = -180 + (r - 1) * 50, y = [-48, -16, 8, 40][j], lit = callOn && r === 5 && L === 'D';
+      const x = -180 + (r - 1) * 50, y = [-48, -16, 8, 40][j], lit = `${r}${L}` === litSeat;
       g.fillStyle = lit ? '#ffb020' : '#3a4352'; g.fillRect(x, y, 40, 22); g.fillStyle = lit ? '#10161f' : '#8a96a8'; g.font = '700 10px "DM Mono", monospace'; g.fillText(`${r}${L}`, x + 10, y + 15);
     }
-    g.fillStyle = callOn ? '#ffb020' : '#5f6f84'; g.font = '700 13px "DM Mono", monospace'; g.fillText(callOn ? '5D · REQUEST ACTIVE' : 'NO ACTIVE REQUESTS', 10, 87);
-  }
-  const seat = (x, y, lit) => {
-    g.fillStyle = '#2b4a7a'; g.fillRect(x - 22, y - 10, 44, 46); g.fillStyle = '#1f63d6'; g.fillRect(x - 22, y - 40, 44, 32);
-    g.fillStyle = lit ? '#ffe9a8' : '#3a4250'; g.beginPath(); g.arc(x, y - 70, 9, 0, Math.PI * 2); g.fill();
-    if (lit) { g.fillStyle = 'rgba(255,233,168,.18)'; g.beginPath(); g.moveTo(x - 6, y - 64); g.lineTo(x - 30, y + 30); g.lineTo(x + 30, y + 30); g.lineTo(x + 6, y - 64); g.fill(); }
+    g.fillStyle = litSeat ? '#ffb020' : '#5f6f84'; g.font = '700 13px "DM Mono", monospace'; g.fillText(label, -188, 84);
   };
   if (i === 0) { g.fillStyle = '#f3b234'; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('M4', 0, 10); g.font = '18px "DM Mono", monospace'; g.fillStyle = '#9fb1c8'; g.fillText('EV AIR · CABIN CREW', 0, 50); }
-  if (i === 1) { for (let s = 0; s < 4; s++) seat(-150 + s * 100, 40, s === 1 && k > 0.3); }
-  if (i === 2) {
-    g.fillStyle = '#1b222d'; g.fillRect(-170, -90, 340, 170); g.fillStyle = '#9fb1c8'; g.font = '700 13px "DM Mono", monospace'; g.fillText('FWD GALLEY · CALL PANEL', -158, -68);
-    for (let r = 0; r < 14; r++) {
-      const x = -150 + (r % 7) * 46, y = -40 + Math.floor(r / 7) * 60, lit = r === 3 && k > 0.4;
-      g.fillStyle = lit ? '#ffcf4d' : '#323b48'; g.fillRect(x, y, 34, 34); g.fillStyle = lit ? '#1b222d' : '#7c8796'; g.fillText(String(r + 1).padStart(2, '0'), x + 7, y + 22);
-    }
+  if (i === 1) { // a hand reaches up and presses the second seat's call button
+    for (let s = 0; s < 4; s++) seat(-150 + s * 100, 60, s === 1 && k > 0.4);
+    const reach = Math.min(1, k / 0.4), hx = -36, hy = 60 - 60 * reach;
+    g.fillStyle = '#e0b48f'; g.beginPath(); g.ellipse(hx, hy, 8, 12, 0, 0, Math.PI * 2); g.fill(); g.fillRect(hx - 2, hy - 22 + (1 - reach) * 10, 4, 14);
   }
-  if (i === 3) { // a passenger list page with one line highlighted
-    g.fillStyle = '#e9ecef'; g.fillRect(-150, -96, 300, 190);
-    g.fillStyle = '#5b6570'; g.font = '700 12px "DM Mono", monospace'; g.fillText('PIL · EV-312 · BUSINESS', -136, -74);
-    ['1A  —', '2A  ESCORT', '3D  —', '4D  —', '5D  VALE M', '6A  —'].forEach((s, r) => {
-      const y = -50 + r * 24; if (r === 4) { g.fillStyle = '#ffe08a'; g.fillRect(-140, y - 16, 280, 22); }
-      g.fillStyle = '#23292f'; g.font = '14px "DM Mono", monospace'; g.fillText(s, -132, y);
+  if (i === 5) { const on = k > 0.35; monitor(on ? '3B' : null, on ? '3B · REQUEST ACTIVE' : 'NO ACTIVE REQUESTS'); }
+  if (i === 6) { // a service report: two delivered calls get cleared in turn, the pending one stays
+    g.fillStyle = '#e9ecef'; g.fillRect(-200, -96, 400, 190);
+    g.fillStyle = '#5b6570'; g.font = '700 12px "DM Mono", monospace'; g.fillText('CABIN SERVICE REPORT · SAMPLE', -186, -74);
+    [['1', '3B', 'Water', 'DELIVERED'], ['2', '7C', 'Tea', 'DELIVERED'], ['3', '1A', 'Blanket', 'PENDING']].forEach(([n, s, rq, st], r) => {
+      const y = -42 + r * 40, cleared = st === 'DELIVERED' && k > 0.35 + r * 0.25;
+      g.fillStyle = '#23292f'; g.font = '15px "DM Mono", monospace'; g.fillText(`${n}   ${s.padEnd(4)} ${rq.padEnd(8)} ${st}`, -186, y);
+      callButton(170, y - 5, !cleared);
+      if (cleared) { g.strokeStyle = '#2a8a50'; g.lineWidth = 3; g.beginPath(); g.moveTo(140, y - 6); g.lineTo(146, y); g.lineTo(156, y - 12); g.stroke(); }
     });
   }
+  if (i === 2) monitor('1C', k > 0.5 ? '1C · DELIVERED · STILL ACTIVE' : '1C · REQUEST ACTIVE');
   if (i === 4) {
     g.strokeStyle = '#f3b234'; g.lineWidth = 6; g.beginPath(); g.moveTo(-120, 30); g.lineTo(100, 30); g.stroke();
     g.beginPath(); g.moveTo(80, 10); g.lineTo(110, 30); g.lineTo(80, 50); g.stroke();

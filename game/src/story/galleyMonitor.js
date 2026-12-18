@@ -1,6 +1,6 @@
 // The forward galley cabin call monitor: a top-down seat map (nose to the left) drawn from seatPuzzle.js's cabins.
 // Seats show the galley puzzle's state: grey clear, amber active request, green for a moment once cleared, and a
-// white outline on the seat you are aiming at.
+// (outline unused now that calls are cleared at the seats). Blank standby screen until puzzle 3 is solved.
 import { CABINS } from '../seatPuzzle.js';
 
 const W = 1024, H = 576;
@@ -19,7 +19,11 @@ export function createGalleyMonitor(puzzle) {
     x += 70; // mid lavatories
   }
   function seatAt(u, v) { const px = u * W, py = v * H; return cells.find(c => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h)?.seat || null; }
-  function draw(now, hover) {
+  function draw(now, hover, locked) {
+    if (locked) { // before puzzle 3: crew standby screen
+      g.fillStyle = '#05080c'; g.fillRect(0, 0, W, H); g.fillStyle = '#2b3a50'; g.font = '700 28px "DM Mono", monospace'; g.textAlign = 'center';
+      g.fillText('EV AIR · CABIN SYSTEMS', W / 2, H / 2 - 10); g.font = '600 18px "DM Mono", monospace'; g.fillText('STANDBY', W / 2, H / 2 + 26); g.textAlign = 'left'; return;
+    }
     g.fillStyle = '#0a0f16'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#132c5a'; g.fillRect(0, 0, W, 62);
     g.fillStyle = '#f3b234'; g.font = '700 22px "DM Mono", monospace'; g.fillText('FWD GALLEY · CABIN CALL MONITOR', 24, 40);
@@ -48,7 +52,7 @@ export function createGalleyMonitor(puzzle) {
     const msgAge = now - st.messageAt;
     g.font = '700 20px "DM Mono", monospace';
     if (st.message && (st.done || msgAge < 3500)) { g.fillStyle = st.done ? '#36d07a' : '#ff8a5c'; g.fillText(st.message.toUpperCase(), 24, H - 18); }
-    else { g.fillStyle = '#5f6f84'; g.fillText(hover ? `${hover} · ${puzzle.look(hover, now) === 'active' ? 'REQUEST ACTIVE · E TO CLEAR' : 'NO REQUEST'}` : 'AIM AT A SEAT · E TO CLEAR A REQUEST', 24, H - 18); }
+    else { g.fillStyle = '#5f6f84'; g.fillText(hover ? `${hover}` : 'CABIN CALLS · LIVE', 24, H - 18); }
   }
   return { canvas, draw, seatAt, W, H };
 }

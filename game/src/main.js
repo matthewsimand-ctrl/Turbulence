@@ -2752,7 +2752,8 @@ function interact(obj) {
   if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) { playVoice(); showCaption('Flight attendant', 'Bag in the bin first, please, M. Vale. The one right above you.', 4000); } }
   if (kind === 'ife') openIFE();
   if (kind === 'jack') useJack();
-  if (kind === 'galleyMonitor') useGalleyMonitor();
+  if (kind === 'galleyDrawer') galleyDrawer.use();
+  if (kind === 'callButton') pressCallButton();
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -3139,14 +3140,13 @@ function updateService(now) {
 // ---------------------------------------------------------------------------
 let ifeActive = false;
 const skyscreen = createIFE({
-  onTrainingStart: () => { showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500); screenPuzzleSolved = true; maybeSeatbeltOff(); },
+  onTrainingStart: () => { showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500); screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); },
   onLight: () => {
     setReadingLight('5D', true); playTone([660], 0.12, 0.1);
     // A few rows ahead, another reading light answers: 2A, three short blinks, then dark again
     [0, 500, 900, 1400, 1800, 2300].forEach((ms, i) => setTimeout(() => { const l = READING_LIGHTS['2A']; if (l) l.material.emissiveIntensity = i % 2 === 0 ? 4 : 0; if (i % 2 === 0) playTone([1320], 0.05, 0.03); }, 1600 + ms));
     showCaption(null, 'Click. Your reading light comes on. A moment later, a few rows ahead, another light blinks back at you three times, then goes dark.', 6500);
   },
-  onCall: () => { galleyPuzzle.callFromSeat('5D'); playTone([988, 784], 0.18, 0.06); showCaption(null, 'Bing-bong. The call light above 5D glows amber. Somewhere forward, the galley monitor will be showing it too.', 5500); },
   onRecording: line => { if (line === 0) keep('recording'); if (line > 0 && line < 6) { playVoice(); setTimeout(playVoice, 1100); } },
 });
 const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = THREE.SRGBColorSpace;
@@ -3229,7 +3229,6 @@ function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
 function ifeKey(e) {
   if (e.key === 'Escape') { closeIFE(); return; }
   if (e.key.toLowerCase() === 'l') skyscreen.press('LIGHT');
-  else if (e.key.toLowerCase() === 'c') skyscreen.press('CALL');
   else if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
   else if (e.key === 'Enter') skyscreen.press('GO');
   else if (e.key === 'Backspace' || e.key === 'Delete') skyscreen.press('BACK');
@@ -3326,7 +3325,7 @@ window.__gate = {
   get seatbelt() { return { seatbeltOn, climbDone, screenPuzzleSolved }; },
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
-  galley: () => ({ puzzle: galleyPuzzle, lights: Object.keys(CALL_LIGHTS), select: s => galleyPuzzle.select(s), use: useGalleyMonitor, aimedSeat: galleySeatAimed }),
+  galley: () => ({ puzzle: galleyPuzzle, lit: Object.keys(CALL_LIT), select: s => galleyPuzzle.select(s), unlock: unlockGalley, drawer: galleyDrawer, aimedSeat: callButtonAimed, press: pressCallButton }),
 };
 // ---------------------------------------------------------------------------
 // Look: real material detail on the main surfaces, then ambient occlusion and soft shadows in a post pass
@@ -3425,15 +3424,17 @@ const cargo = createCargoScene({
   block(cx - 2.45, cx - 2.05, -17.62, -17.34, ...MAIN);
   AIRCRAFT_PARTS.push(bag);
 }
-// Puzzle 4: the forward galley cabin call monitor, the crew service report beside it, and an amber call light at each
-// requesting seat. The puzzle state (story/galleyPuzzle.js) drives all three. When the four delivered requests are
-// cleared in the report's order, PUZZLE4_NEXT runs: set what it unlocks once puzzle 5 is decided.
+// Puzzle 4: the forward galley call monitor, the crew service report in a drawer beneath it, and a blue call button
+// over every seat. Both the monitor and the drawer come alive once puzzle 3 is solved (the CH 90 reel found).
+// The player walks to each serviced seat and presses its lit blue call button to clear it, in the order the report
+// lists the deliveries. One state object (story/galleyPuzzle.js) drives the monitor, the report and the buttons.
+// When the four delivered calls are cleared, PUZZLE4_NEXT runs: set what it unlocks once puzzle 5 is decided.
 const PUZZLE4_NEXT = {
   unlock: null, // e.g. 'Lavatories' or another key of LOCKS, once the next area is chosen
-  event: () => setTimeout(() => showCaption(null, 'The monitor settles: two amber seats left, 4B and yours. Somewhere aft, a reading light flickers once.', 6500), 2200),
+  event: () => setTimeout(() => showCaption(null, 'Somewhere aft, a reading light flickers once.', 5000), 2600),
 };
 const galleyPuzzle = createGalleyPuzzle({
-  onChange: () => updateCallLights(),
+  onChange: () => updateCallButtons(),
   onStep: () => playTone([880], 0.07, 0.04),
   onInterrupt: () => playTone([330, 247], 0.12, 0.05),
   onComplete: () => {
@@ -3443,50 +3444,104 @@ const galleyPuzzle = createGalleyPuzzle({
   },
 });
 const galleyScreen = createGalleyMonitor(galleyPuzzle);
-const galleyTex = new THREE.CanvasTexture(galleyScreen.canvas); galleyTex.colorSpace = THREE.SRGBColorSpace;
-let galleyHover = null, galleyDrawnAt = 0;
+const galleyTex = new THREE.CanvasTexture(galleyScreen.canvas); galleyTex.colorSpace = THREE.SRGBColorSpace; galleyTex.userData.aspect = galleyScreen.W / galleyScreen.H;
+let galleyUnlocked = false, galleyDrawnAt = 0;
 const galleyMonitor = (() => {
   const cx = AC.x, x = cx + 3.1, y = 1.95, z = -24.62, w = 0.88, h = w * galleyScreen.H / galleyScreen.W;
   const bezel = rbox('Galley call monitor', [0.04, h + 0.06, w + 0.06], [x + 0.005, y, z], M.darkSteel, 0.012);
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: galleyTex, toneMapped: false }));
   scr.position.set(x - 0.018, y, z); scr.rotation.y = -Math.PI / 2; scr.name = 'Galley call monitor screen'; world.add(scr);
-  for (const m of [bezel, scr]) { m.userData.noBatch = true; m.userData.kind = 'galleyMonitor'; m.userData.label = 'Clear a request on the call monitor'; }
+  for (const m of [bezel, scr]) m.userData.noBatch = true;
   AIRCRAFT_PARTS.push(bezel, scr);
-  // the crew service report, clipped beside it
-  docSheet('serviceReport', [cx + 3.116, 1.95, -23.72], [0.2, 0.227], [0, -Math.PI / 2, 0], 'Read the crew service report');
   return scr;
 })();
-const _uvRay = new THREE.Vector2(0, 0);
-function galleySeatAimed() {
-  raycaster.setFromCamera(_uvRay, camera);
-  const hit = raycaster.intersectObject(galleyMonitor, false)[0];
-  return hit && hit.distance < 3.2 ? galleyScreen.seatAt(hit.uv.x, 1 - hit.uv.y) : null;
+// A slim crew document drawer in the counter front, under the monitor, with a lock light (red, then green)
+const galleyDrawer = (() => {
+  const cx = AC.x, fx = cx + 2.645, z = -24.62, y = 0.955;
+  const g = new THREE.Group(); g.name = 'Crew document drawer'; g.userData.noBatch = true; g.position.set(fx, y, z); world.add(g);
+  const front = rbox('Drawer front', [0.02, 0.07, 0.5], [0, 0, 0], M.steel, 0.006, g);
+  rbox('Drawer handle', [0.02, 0.016, 0.22], [-0.016, 0.004, 0], M.darkSteel, 0.006, g);
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.006, 0.46), M.darkSteel); tray.position.set(0.19, -0.028, 0); g.add(tray);
+  const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.006, 10), material('#300', 0.3, 0, '#ff3b2a', 2)); lamp.position.set(-0.011, 0.02, 0.2); lamp.rotation.y = -Math.PI / 2; g.add(lamp);
+  const report = docSheet('serviceReport', [0, 0, 0], [0.2, 0.227], [-Math.PI / 2, 0, -Math.PI / 2], 'Read the crew service report');
+  g.add(report); report.position.set(0.15, -0.022, 0); report.visible = false; report.userData.kind = null;
+  for (const m of [front, g]) { m.userData.kind = 'galleyDrawer'; m.userData.label = 'Open the drawer'; }
+  AIRCRAFT_PARTS.push(g);
+  let open = false;
+  return {
+    unlock() { lamp.material = material('#030', 0.3, 0, '#3cff8a', 2); },
+    use() {
+      if (!galleyUnlocked) { playTone([220], 0.08, 0.04); showCaption(null, 'Locked. A small red light by the handle.', 2800); return; }
+      if (open) return;
+      open = true; playTone([520, 390], 0.08, 0.03);
+      report.visible = true; report.userData.kind = 'clue';
+      for (const m of [front, g]) { m.userData.kind = null; }
+      const t0 = performance.now(), step = () => { const k = Math.min(1, (performance.now() - t0) / 450); g.position.x = fx - 0.3 * (1 - (1 - k) ** 3); if (k < 1) requestAnimationFrame(step); };
+      step();
+    },
+  };
+})();
+// The blue call buttons: one on the overhead panel beside every reading light (one instanced mesh), and a lit cap
+// that shows while a seat's call is active
+const callIconTex = (lit) => canvasTexture((g, w, h) => {
+  g.fillStyle = lit ? '#5aa8ff' : '#1d4fa8'; g.beginPath(); g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 6; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 5, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(w / 2, h * 0.33, w * 0.1, 0, Math.PI * 2); g.fill(); // head
+  g.beginPath(); g.roundRect(w * 0.33, h * 0.46, w * 0.34, h * 0.3, [w * 0.1, w * 0.1, 4, 4]); g.fill(); // body
+}, 128, 128);
+const CALL_SEATS = [], CALL_LIT = {};
+const callButtons = (() => {
+  for (const seat of Object.keys(READING_LIGHTS)) CALL_SEATS.push(seat);
+  const geo = new THREE.CylinderGeometry(0.032, 0.034, 0.012, 28);
+  const side = material('#d8dce0', 0.4, 0.2), off = new THREE.MeshStandardMaterial({ map: callIconTex(false), roughness: 0.35 });
+  const mesh = new THREE.InstancedMesh(geo, [side, side, off], CALL_SEATS.length); mesh.name = 'Call buttons'; mesh.userData.noBatch = true;
+  const litGeo = new THREE.CircleGeometry(0.034, 28), litMat = new THREE.MeshBasicMaterial({ map: callIconTex(true), toneMapped: false });
+  const m4 = new THREE.Matrix4(), off3 = new THREE.Vector3(0.1, -0.004, 0);
+  CALL_SEATS.forEach((seat, i) => {
+    const lens = READING_LIGHTS[seat], p = lens.position.clone().add(off3);
+    m4.makeTranslation(p.x, p.y, p.z); mesh.setMatrixAt(i, m4);
+    if (SERVICE_LOG.some(r => r[1] === seat)) {
+      const lit = new THREE.Mesh(litGeo, litMat); lit.rotation.x = Math.PI / 2; lit.position.copy(p).y -= 0.0065; lit.name = `Call button ${seat} (lit)`;
+      lit.userData.noBatch = true; lit.userData.seat = seat; lens.parent.add(lit); CALL_LIT[seat] = lit;
+      const glow = new THREE.PointLight('#5aa8ff', 0.25, 0.6, 2); glow.position.set(0, 0, -0.05); lit.add(glow);
+    }
+  });
+  mesh.instanceMatrix.needsUpdate = true; READING_LIGHTS[CALL_SEATS[0]].parent.add(mesh);
+  AIRCRAFT_PARTS.push(mesh, ...Object.values(CALL_LIT));
+  return mesh;
+})();
+function updateCallButtons() { for (const [seat, m] of Object.entries(CALL_LIT)) m.visible = galleyPuzzle.isActive(seat); }
+updateCallButtons();
+const _ray0 = new THREE.Vector2(0, 0);
+function callButtonAimed() {
+  raycaster.setFromCamera(_ray0, camera);
+  const hit = raycaster.intersectObjects([callButtons, ...Object.values(CALL_LIT)], false)[0];
+  if (!hit || hit.distance > 3.2) return null;
+  return hit.object.userData.seat || CALL_SEATS[hit.instanceId] || null;
 }
-function useGalleyMonitor() {
-  const seat = galleySeatAimed();
-  if (!seat) { showCaption(null, 'The cabin call monitor. Amber seats are waiting for the crew.', 3500); return; }
+function pressCallButton() {
+  const seat = callButtonAimed(); if (!seat) return;
+  const was = galleyPuzzle.isActive(seat);
+  playTone([1180], 0.04, 0.03);
   const r = galleyPuzzle.select(seat);
-  if (r === 'reset') showCaption(null, 'Clear sequence interrupted. Review service report.', 3500);
-  if (r === 'complete') showCaption(null, 'Completed requests cleared.', 3500);
-  if (r === 'done') showCaption(null, 'Nothing left to clear but the passengers still waiting.', 3000);
+  if (r === 'reset') showCaption(null, 'Bing. Every cleared light comes back on. Clear sequence interrupted.', 3500);
+  else if (r === 'complete') showCaption(null, 'The last light goes out. Completed requests cleared.', 3500);
+  else if (r === 'none' && !was) showCaption(null, 'Nobody here asked for anything.', 2200);
 }
-// Amber call lights beside the reading lights of the seats that appear in the service report
-const CALL_LIGHTS = {};
-for (const [, seat] of SERVICE_LOG) {
-  const lens = READING_LIGHTS[seat]; if (!lens) continue;
-  const m = new THREE.Mesh(new THREE.CircleGeometry(0.018, 14), material('#5a3c0c', 0.4, 0, '#ffb020', 0));
-  m.rotation.copy(lens.rotation); m.position.copy(lens.position).add(new THREE.Vector3(0.09, -0.001, 0)); m.name = `Call light ${seat}`; m.userData.noBatch = true;
-  lens.parent.add(m); CALL_LIGHTS[seat] = m;
-}
-function updateCallLights() { for (const [seat, m] of Object.entries(CALL_LIGHTS)) m.material.emissiveIntensity = galleyPuzzle.isActive(seat) ? 3 : 0; }
-updateCallLights();
-function updateGalleyMonitor(now) {
-  if (camera.getWorldPosition(_camPos2).distanceTo(galleyMonitor.getWorldPosition(_monPos)) > 9) return;
-  galleyHover = target && target.userData.kind === 'galleyMonitor' ? galleySeatAimed() : null;
-  if (now - galleyDrawnAt < 66) return;
-  galleyDrawnAt = now; galleyScreen.draw(now, galleyHover); galleyTex.needsUpdate = true;
+// Puzzle 3 solved: the monitor wakes up, the drawer's light turns green and the call buttons can be pressed
+function unlockGalley() {
+  if (galleyUnlocked) return; galleyUnlocked = true;
+  clue(galleyMonitor, galleyTex, 'Look at the call monitor');
+  galleyDrawer.unlock();
+  callButtons.userData.kind = 'callButton'; callButtons.userData.label = 'Press the call button';
+  for (const m of Object.values(CALL_LIT)) { m.userData.kind = 'callButton'; m.userData.label = 'Press the call button'; }
 }
 const _camPos2 = new THREE.Vector3(), _monPos = new THREE.Vector3();
+function updateGalleyMonitor(now) {
+  if (target && target.userData.kind === 'callButton') { const s = callButtonAimed(); target.userData.label = s ? `Press the call button · ${s}` : 'Press the call button'; }
+  if (camera.getWorldPosition(_camPos2).distanceTo(galleyMonitor.getWorldPosition(_monPos)) > 9 || now - galleyDrawnAt < 100) return;
+  galleyDrawnAt = now; galleyScreen.draw(now, null, !galleyUnlocked); galleyTex.needsUpdate = true;
+}
 // Ground layers (apron, grass, taxiway and runway paint, lines and markings) sit only a centimetre or two apart,
 // which flickers at a distance. Each thin horizontal piece near ground level gets a depth offset by its height
 // above the apron: higher layers always win, at any range. Anything sunk below the apron is pushed back.
