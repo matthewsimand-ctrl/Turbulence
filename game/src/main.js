@@ -2686,11 +2686,29 @@ const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)';
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
 function seatTarget() { const t = rayTarget(false); return t?.userData.kind === 'window' ? t : null; }
+// Everything outside the aircraft that its swept path (fuselage, wings and tail, from here to the end of the runway) would pass through
+function inTakeoffPath() {
+  const pb = new THREE.Box3(); for (const o of AIRCRAFT_PARTS) pb.expandByObject(o);
+  const sweep = new THREE.Box3(new THREE.Vector3(pb.min.x - 1, pb.min.y - 0.5, -1e5), new THREE.Vector3(pb.max.x + 1, pb.max.y + 1, pb.max.z + 1));
+  const out = [], b = new THREE.Box3();
+  for (const o of world.children) {
+    if (o === planeGroup || AIRCRAFT_PARTS.includes(o) || o.isLight) continue;
+    b.setFromObject(o); if (b.isEmpty() || !b.intersectsBox(sweep)) continue;
+    const s = b.getSize(new THREE.Vector3());
+    if (s.y < 0.06 && b.max.y < APRON_Y + 0.1) continue; // ground paint and the apron itself
+    out.push(o);
+  }
+  return { out, pb };
+}
 function startTakeoff() {
   if (flight) return;
   world.add(planeGroup);
   for (const o of AIRCRAFT_PARTS) planeGroup.add(o);
   planeGroup.add(camera);
+  // The jet bridge pulls away and the ramp clears: nothing may be left in the aircraft's path (the terminal itself is clear of the wingtip).
+  // The old backdrop ring of mountains is replaced by the country built below.
+  for (const o of inTakeoffPath().out) if (o.name !== 'Terminal facade below gate level') o.visible = false;
+  for (const o of world.children) if (o.name === 'Mountain') o.visible = false;
   // The airfield and country ahead: runway with markings and lights, a parallel taxiway, hangars, fields, woods, a town and hills
   const G = APRON_Y, sc = new THREE.Object3D();
   const inst = (geo, mat, list) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, sx = 1, sy = 1, sz = 1, ry = 0], i) => { sc.position.set(x, y, z); sc.scale.set(sx, sy, sz); sc.rotation.set(0, ry, 0); sc.updateMatrix(); m.setMatrixAt(i, sc.matrix); }); world.add(m); return m; };
