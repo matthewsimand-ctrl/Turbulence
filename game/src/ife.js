@@ -17,10 +17,10 @@ export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '90'
 export const RECORDING_CHANNEL = 8;
 
 const W = 640, H = 360;
-const LIGHT_BTN = { x: 298, y: 10, w: 222, h: 34 };
+const LIGHT_BTN = { x: 22, y: 298, w: 250, h: 32 }, CALL_BTN = { x: 290, y: 298, w: 330, h: 32 };
 const GUIDE = [[1, 'Channel guide', ''], [2, 'Live flight map', ''], [3, 'Movies', 'not available on this flight'], [8, 'Headphone memory', '1 saved recording'], [9, 'Safety demonstration', 'replay']];
 
-export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
+export function createIFE({ onTrainingStart, onLight, onCall, onRecording } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const state = {
@@ -35,7 +35,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function scramble() {
     // 3 x 3 tiles, the last one blank; shuffled by legal moves so it is always solvable
     const tiles = [0, 1, 2, 3, 4, 5, 6, 7, 8]; let blank = 8, prev = -1;
-    for (let i = 0; i < 5; i++) { // a light shuffle: about five moves to undo
+    for (let i = 0; i < 8; i++) { // a moderate shuffle: about eight moves to undo
       const opts = neighbours(blank).filter(n => n !== prev);
       const n = opts[Math.floor(Math.random() * opts.length)];
       [tiles[blank], tiles[n]] = [tiles[n], tiles[blank]]; prev = blank; blank = n;
@@ -225,31 +225,32 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     g.fillText(lineTxt, x, y);
   }
   function training(t, now) {
-    // A short looping slideshow, about 29 seconds, with a cut to a hold camera between slides 3 and 4
-    const slides = [
-      ['MODULE 4', 'Passenger call lights', 'EV Air cabin crew training · confidential'],
-      ['CALLS', 'Every reading light and call button', 'is wired to the FORWARD GALLEY panel.'],
-      ['THE PANEL', 'The galley panel logs every light by row.', 'Report any light that answers on its own.'],
-      ['NOTE', 'Seat 5D (VALE) has already been briefed.', 'No further assistance is required.'],
-      ['REPORT', 'Report to the forward galley.', 'End of module 4.'],
+    // A short looping slideshow, about 30 seconds, with a cut to a hold camera between slides 3 and 4.
+    // Two buttons under it: the passenger call (lights 5D on the galley monitor) and, separately, your reading light.
+    const slides = [ // [tag, line, sub-line, picture]
+      ['MODULE 4', 'Passenger calls and the galley monitor', 'EV Air cabin crew training · confidential', 0],
+      ['CALLS', 'A call button lights its seat on the galley monitor.', 'Try it from seat 5D: press CALL FLIGHT ATTENDANT.', 5],
+      ['CLEARING', 'Crew clear each request once it is delivered,', 'in the order they responded. Pending calls stay lit.', 2],
+      ['NOTE', 'A delivered call that nobody clears stays lit.', 'Seat 5D (VALE) has already been briefed.', 3],
+      ['REPORT', 'Report to the forward galley.', 'End of module 4.', 4],
     ];
-    const L = 5.2, cut = 0.9, loop = slides.length * L + cut;
+    const L = 5.8, cut = 0.9, loop = slides.length * L + cut;
     let tt = t % loop;
     const inCut = tt >= 3 * L && tt < 3 * L + cut;
     if (tt >= 3 * L + cut) tt -= cut;
-    if (inCut) { holdCamera(now, tt - 3 * L); drawLightButton(); return; }
+    if (inCut) { holdCamera(now, tt - 3 * L); drawButtons(); return; }
     const i = Math.floor(tt / L) % slides.length, k = (tt % L) / L;
-    const [tag, a, b] = slides[i];
+    const [tag, a, b, art] = slides[i];
     g.fillStyle = '#0a0f17'; g.fillRect(0, 0, W, H);
     g.globalAlpha = Math.min(1, k * 6, (1 - k) * 6);
     g.fillStyle = '#132c5a'; g.fillRect(0, 0, W, 54);
     g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText(`▶ CREW TRAINING · ${tag}`, 22, 34);
-    drawSlideArt(g, i, k);
-    g.fillStyle = '#ffffff'; g.font = '700 24px "Segoe UI", Arial, sans-serif'; g.fillText(a, 22, 300);
-    g.fillStyle = '#c9d4e3'; g.font = '19px "Segoe UI", Arial, sans-serif'; g.fillText(b, 22, 330);
+    drawSlideArt(g, art, k, state.callOn);
+    g.fillStyle = '#ffffff'; g.font = '700 21px "Segoe UI", Arial, sans-serif'; g.fillText(a, 22, 256);
+    g.fillStyle = '#c9d4e3'; g.font = '17px "Segoe UI", Arial, sans-serif'; g.fillText(b, 22, 282);
     g.globalAlpha = 1;
     g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * (tt / (slides.length * L)), 4);
-    drawLightButton();
+    drawButtons();
   }
   // Under a second of grainy hold camera: cases strapped down in a dark hold, and someone standing beside them
   function holdCamera(now, k) {
@@ -265,13 +266,15 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     g.fillStyle = '#d9f2dc'; g.font = '700 16px "DM Mono", monospace'; g.fillText('HOLD 4 · CAM 02', 20, 32); g.fillText(`18 DEC  20:3${Math.floor(now / 1000) % 10}`, W - 210, H - 20);
     if (Math.random() < 0.5) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, Math.random() * H, W, 10); }
   }
-  function drawLightButton() {
-    // the reel's call-light demo: try it on your own reading light
-    const on = state.lightOn;
-    g.fillStyle = on ? 'rgba(255,207,77,.95)' : 'rgba(19,44,90,.95)'; g.fillRect(LIGHT_BTN.x, LIGHT_BTN.y, LIGHT_BTN.w, LIGHT_BTN.h);
-    g.strokeStyle = '#ffcf4d'; g.lineWidth = 2; g.strokeRect(LIGHT_BTN.x + 1, LIGHT_BTN.y + 1, LIGHT_BTN.w - 2, LIGHT_BTN.h - 2);
-    g.fillStyle = on ? '#13294f' : '#ffcf4d'; g.font = '700 14px "DM Mono", monospace';
-    g.fillText(on ? 'LIGHT ON · ROW 05' : 'TURN ON YOUR LIGHT (L)', LIGHT_BTN.x + 12, LIGHT_BTN.y + 23);
+  function drawButtons() {
+    // your reading light (its own feature), and the passenger call button for seat 5D
+    const btn = (b, on, onCol, label, onLabel) => {
+      g.fillStyle = on ? onCol : 'rgba(19,44,90,.95)'; g.fillRect(b.x, b.y, b.w, b.h);
+      g.strokeStyle = onCol; g.lineWidth = 2; g.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+      g.fillStyle = on ? '#13294f' : onCol; g.font = '700 14px "DM Mono", monospace'; g.fillText(on ? onLabel : label, b.x + 12, b.y + 21);
+    };
+    btn(LIGHT_BTN, state.lightOn, '#ffcf4d', 'READING LIGHT (L)', 'LIGHT ON · 5D');
+    btn(CALL_BTN, state.callOn, '#ffb020', 'CALL FLIGHT ATTENDANT (C)', 'CALL ACTIVE · 5D');
   }
 
   // --- controls (from the HTML panel or keys) ---
@@ -285,6 +288,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     if (k === 'DOWN') return tune(state.channel <= 1 ? 9 : state.channel - 1);
     if (k === 'BACK') { state.typed = state.typed.slice(0, -1); }
     if (k === 'LIGHT' && String(state.channel) === TRAINING_CHANNEL && !state.lightOn) { state.lightOn = true; onLight?.(); }
+    if (k === 'CALL' && String(state.channel) === TRAINING_CHANNEL && !state.callOn) { state.callOn = true; onCall?.(); }
   }
   function clickAt(u, v) { // u, v in 0..1 over the picture
     if (state.demo) return false;
@@ -292,6 +296,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const x = u * W, y = v * H;
     if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < GUIDE.length && (y - 114) % 40 < 34) { tune(GUIDE[i][0]); return true; } }
     if (state.on && String(state.channel) === TRAINING_CHANNEL && x > LIGHT_BTN.x && x < LIGHT_BTN.x + LIGHT_BTN.w && y > LIGHT_BTN.y && y < LIGHT_BTN.y + LIGHT_BTN.h) { press('LIGHT'); return true; }
+    if (state.on && String(state.channel) === TRAINING_CHANNEL && x > CALL_BTN.x && x < CALL_BTN.x + CALL_BTN.w && y > CALL_BTN.y && y < CALL_BTN.y + CALL_BTN.h) { press('CALL'); return true; }
     return false;
   }
   function arrow(dir) { // slide the tile next to the blank into it
@@ -348,8 +353,17 @@ function drawPanel(g) {
   [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', '37,000 ft'], ['GROUND SPEED', '491 kt'], ['OUTSIDE AIR', '−56 °C'], ['TO HALIFAX', FLIGHT.toGo]]
     .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 30, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 158, y); });
 }
-function drawSlideArt(g, i, k) {
-  g.save(); g.translate(320, 160);
+function drawSlideArt(g, i, k, callOn = false) {
+  g.save(); g.translate(320, 142);
+  if (i === 5) { // a small galley monitor: rows 1-7, seat 5D lights amber when you press Call
+    g.fillStyle = '#0a0f16'; g.fillRect(-200, -80, 400, 170); g.strokeStyle = '#3a4352'; g.lineWidth = 3; g.strokeRect(-200, -80, 400, 170);
+    g.fillStyle = '#9fb1c8'; g.font = '700 12px "DM Mono", monospace'; g.fillText('FWD GALLEY · CABIN CALL MONITOR', -188, -60);
+    for (let r = 1; r <= 7; r++) for (const [j, L] of ['D', 'C', 'B', 'A'].entries()) {
+      const x = -180 + (r - 1) * 50, y = [-48, -16, 8, 40][j], lit = callOn && r === 5 && L === 'D';
+      g.fillStyle = lit ? '#ffb020' : '#3a4352'; g.fillRect(x, y, 40, 22); g.fillStyle = lit ? '#10161f' : '#8a96a8'; g.font = '700 10px "DM Mono", monospace'; g.fillText(`${r}${L}`, x + 10, y + 15);
+    }
+    g.fillStyle = callOn ? '#ffb020' : '#5f6f84'; g.font = '700 13px "DM Mono", monospace'; g.fillText(callOn ? '5D · REQUEST ACTIVE' : 'NO ACTIVE REQUESTS', 10, 87);
+  }
   const seat = (x, y, lit) => {
     g.fillStyle = '#2b4a7a'; g.fillRect(x - 22, y - 10, 44, 46); g.fillStyle = '#1f63d6'; g.fillRect(x - 22, y - 40, 44, 32);
     g.fillStyle = lit ? '#ffe9a8' : '#3a4250'; g.beginPath(); g.arc(x, y - 70, 9, 0, Math.PI * 2); g.fill();

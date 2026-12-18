@@ -16,6 +16,8 @@ import { renderDocument } from './story/documents.js';
 import { DOCS, CATEGORIES, LINES } from './story/content.js';
 import { createJournal } from './story/journal.js';
 import { createCargoScene } from './story/cargoScene.js';
+import { createGalleyPuzzle, SERVICE_LOG } from './story/galleyPuzzle.js';
+import { createGalleyMonitor } from './story/galleyMonitor.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -2750,6 +2752,7 @@ function interact(obj) {
   if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) { playVoice(); showCaption('Flight attendant', 'Bag in the bin first, please, M. Vale. The one right above you.', 4000); } }
   if (kind === 'ife') openIFE();
   if (kind === 'jack') useJack();
+  if (kind === 'galleyMonitor') useGalleyMonitor();
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -3143,6 +3146,7 @@ const skyscreen = createIFE({
     [0, 500, 900, 1400, 1800, 2300].forEach((ms, i) => setTimeout(() => { const l = READING_LIGHTS['2A']; if (l) l.material.emissiveIntensity = i % 2 === 0 ? 4 : 0; if (i % 2 === 0) playTone([1320], 0.05, 0.03); }, 1600 + ms));
     showCaption(null, 'Click. Your reading light comes on. A moment later, a few rows ahead, another light blinks back at you three times, then goes dark.', 6500);
   },
+  onCall: () => { galleyPuzzle.callFromSeat('5D'); playTone([988, 784], 0.18, 0.06); showCaption(null, 'Bing-bong. The call light above 5D glows amber. Somewhere forward, the galley monitor will be showing it too.', 5500); },
   onRecording: line => { if (line === 0) keep('recording'); if (line > 0 && line < 6) { playVoice(); setTimeout(playVoice, 1100); } },
 });
 const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = THREE.SRGBColorSpace;
@@ -3225,6 +3229,7 @@ function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
 function ifeKey(e) {
   if (e.key === 'Escape') { closeIFE(); return; }
   if (e.key.toLowerCase() === 'l') skyscreen.press('LIGHT');
+  else if (e.key.toLowerCase() === 'c') skyscreen.press('CALL');
   else if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
   else if (e.key === 'Enter') skyscreen.press('GO');
   else if (e.key === 'Backspace' || e.key === 'Delete') skyscreen.press('BACK');
@@ -3287,6 +3292,7 @@ function tick() {
   reticle.hidden = terminalActive || ifeActive || !!doorReveal || introT >= 0;
   cargo.update(performance.now());
   jack.update();
+  updateGalleyMonitor(performance.now());
   animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now()); updateService(performance.now()); updateIFE(performance.now());
   updatePrompt();
   animateShades(dt);
@@ -3320,6 +3326,7 @@ window.__gate = {
   get seatbelt() { return { seatbeltOn, climbDone, screenPuzzleSolved }; },
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
+  galley: () => ({ puzzle: galleyPuzzle, lights: Object.keys(CALL_LIGHTS), select: s => galleyPuzzle.select(s), use: useGalleyMonitor, aimedSeat: galleySeatAimed }),
 };
 // ---------------------------------------------------------------------------
 // Look: real material detail on the main surfaces, then ambient occlusion and soft shadows in a post pass
@@ -3418,6 +3425,68 @@ const cargo = createCargoScene({
   block(cx - 2.45, cx - 2.05, -17.62, -17.34, ...MAIN);
   AIRCRAFT_PARTS.push(bag);
 }
+// Puzzle 4: the forward galley cabin call monitor, the crew service report beside it, and an amber call light at each
+// requesting seat. The puzzle state (story/galleyPuzzle.js) drives all three. When the four delivered requests are
+// cleared in the report's order, PUZZLE4_NEXT runs: set what it unlocks once puzzle 5 is decided.
+const PUZZLE4_NEXT = {
+  unlock: null, // e.g. 'Lavatories' or another key of LOCKS, once the next area is chosen
+  event: () => setTimeout(() => showCaption(null, 'The monitor settles: two amber seats left, 4B and yours. Somewhere aft, a reading light flickers once.', 6500), 2200),
+};
+const galleyPuzzle = createGalleyPuzzle({
+  onChange: () => updateCallLights(),
+  onStep: () => playTone([880], 0.07, 0.04),
+  onInterrupt: () => playTone([330, 247], 0.12, 0.05),
+  onComplete: () => {
+    playTone([660, 880, 1320], 0.14, 0.05);
+    if (PUZZLE4_NEXT.unlock && LOCKS[PUZZLE4_NEXT.unlock]) LOCKS[PUZZLE4_NEXT.unlock].open?.();
+    PUZZLE4_NEXT.event?.();
+  },
+});
+const galleyScreen = createGalleyMonitor(galleyPuzzle);
+const galleyTex = new THREE.CanvasTexture(galleyScreen.canvas); galleyTex.colorSpace = THREE.SRGBColorSpace;
+let galleyHover = null, galleyDrawnAt = 0;
+const galleyMonitor = (() => {
+  const cx = AC.x, x = cx + 3.1, y = 1.95, z = -24.62, w = 0.88, h = w * galleyScreen.H / galleyScreen.W;
+  const bezel = rbox('Galley call monitor', [0.04, h + 0.06, w + 0.06], [x + 0.005, y, z], M.darkSteel, 0.012);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: galleyTex, toneMapped: false }));
+  scr.position.set(x - 0.018, y, z); scr.rotation.y = -Math.PI / 2; scr.name = 'Galley call monitor screen'; world.add(scr);
+  for (const m of [bezel, scr]) { m.userData.noBatch = true; m.userData.kind = 'galleyMonitor'; m.userData.label = 'Clear a request on the call monitor'; }
+  AIRCRAFT_PARTS.push(bezel, scr);
+  // the crew service report, clipped beside it
+  docSheet('serviceReport', [cx + 3.116, 1.95, -23.72], [0.2, 0.227], [0, -Math.PI / 2, 0], 'Read the crew service report');
+  return scr;
+})();
+const _uvRay = new THREE.Vector2(0, 0);
+function galleySeatAimed() {
+  raycaster.setFromCamera(_uvRay, camera);
+  const hit = raycaster.intersectObject(galleyMonitor, false)[0];
+  return hit && hit.distance < 3.2 ? galleyScreen.seatAt(hit.uv.x, 1 - hit.uv.y) : null;
+}
+function useGalleyMonitor() {
+  const seat = galleySeatAimed();
+  if (!seat) { showCaption(null, 'The cabin call monitor. Amber seats are waiting for the crew.', 3500); return; }
+  const r = galleyPuzzle.select(seat);
+  if (r === 'reset') showCaption(null, 'Clear sequence interrupted. Review service report.', 3500);
+  if (r === 'complete') showCaption(null, 'Completed requests cleared.', 3500);
+  if (r === 'done') showCaption(null, 'Nothing left to clear but the passengers still waiting.', 3000);
+}
+// Amber call lights beside the reading lights of the seats that appear in the service report
+const CALL_LIGHTS = {};
+for (const [, seat] of SERVICE_LOG) {
+  const lens = READING_LIGHTS[seat]; if (!lens) continue;
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.018, 14), material('#5a3c0c', 0.4, 0, '#ffb020', 0));
+  m.rotation.copy(lens.rotation); m.position.copy(lens.position).add(new THREE.Vector3(0.09, -0.001, 0)); m.name = `Call light ${seat}`; m.userData.noBatch = true;
+  lens.parent.add(m); CALL_LIGHTS[seat] = m;
+}
+function updateCallLights() { for (const [seat, m] of Object.entries(CALL_LIGHTS)) m.material.emissiveIntensity = galleyPuzzle.isActive(seat) ? 3 : 0; }
+updateCallLights();
+function updateGalleyMonitor(now) {
+  if (camera.getWorldPosition(_camPos2).distanceTo(galleyMonitor.getWorldPosition(_monPos)) > 9) return;
+  galleyHover = target && target.userData.kind === 'galleyMonitor' ? galleySeatAimed() : null;
+  if (now - galleyDrawnAt < 66) return;
+  galleyDrawnAt = now; galleyScreen.draw(now, galleyHover); galleyTex.needsUpdate = true;
+}
+const _camPos2 = new THREE.Vector3(), _monPos = new THREE.Vector3();
 // Ground layers (apron, grass, taxiway and runway paint, lines and markings) sit only a centimetre or two apart,
 // which flickers at a distance. Each thin horizontal piece near ground level gets a depth offset by its height
 // above the apron: higher layers always win, at any range. Anything sunk below the apron is pushed back.

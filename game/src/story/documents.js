@@ -130,6 +130,17 @@ const STYLES = {
       g.fillStyle = INK.text; g.font = `600 26px ${FONT.mono}`; g.fillText(v, x + 14, y + 30);
     });
     y += 74;
+    if (d.table) { // a ruled table: header row, then one row per entry
+      const cols = d.table.widths, x0 = 30, rh = 54; let x;
+      g.fillStyle = "#dfe4e2"; g.fillRect(x0, y - 2, w - 60, rh);
+      x = x0; d.table.head.forEach((t, i) => { g.fillStyle = INK.grey; g.font = `700 18px ${FONT.airline}`; g.fillText(t.toUpperCase(), x + 14, y + 33); x += cols[i] * (w - 60); });
+      y += rh;
+      for (const row of d.table.rows) {
+        x = x0; row.forEach((t, i) => { g.fillStyle = INK.text; g.font = `${i === row.length - 1 ? 700 : 500} 25px ${FONT.mono}`; g.fillText(t, x + 14, y + 35); x += cols[i] * (w - 60); });
+        g.strokeStyle = "#b5bec2"; g.lineWidth = 1; g.beginPath(); g.moveTo(x0, y + rh); g.lineTo(w - 30, y + rh); g.stroke(); y += rh;
+      }
+      g.strokeStyle = "#9aa6ac"; g.lineWidth = 1.5; g.strokeRect(x0, y - rh * (d.table.rows.length + 1) - 2, w - 60, rh * (d.table.rows.length + 1) + 2); y += 26;
+    }
     for (const [k, v] of d.boxes || []) {
       g.strokeStyle = '#9aa6ac'; g.lineWidth = 1.5;
       g.fillStyle = INK.grey; g.font = `600 17px ${FONT.airline}`; g.fillText(k.toUpperCase(), 44, y + 22);

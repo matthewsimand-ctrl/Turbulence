@@ -11,6 +11,8 @@
 // Journal categories (shown in this order)
 export const CATEGORIES = ['Personal', 'Aircraft documents', 'Passengers', 'Crew', 'Unexplained'];
 
+import { SERVICE_REPORT } from './galleyPuzzle.js';
+
 export const DOCS = {
   // --- you, at the start ---
   booking: {
@@ -64,6 +66,7 @@ export const DOCS = {
       hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 1180, size: 34, color: '#23292f', rot: 0 }],
     },
   },
+  serviceReport: SERVICE_REPORT,
   techLog: {
     cat: 'Aircraft documents', title: 'Tech log extract, C-GEVA', where: 'Forward galley worktop',
     spec: {
