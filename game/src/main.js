@@ -24,7 +24,7 @@ const host = document.querySelector('#game');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#cfe2f0');
 scene.fog = new THREE.Fog('#cfe2f0', 40, 140);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 260);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 260); // near 0.1 (not 0.05): twice the depth precision, so distant layered surfaces don't flicker
 camera.position.set(0, 1.66, 8.4);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
@@ -1200,7 +1200,7 @@ function bathroom(side, z0, z1, y0, opts = {}) {
     // Vacancy sign over the door and a small indicator by the handle: LOCKED during take-off, VACANT after (but the door is jammed)
     const rot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     const vac = wallSign('Vacancy sign', [inner - side * 0.07, y0 + 2.12, mid], [0.34, 0.1], vacancyTexture('LOCKED'), rot);
-    const ind = wallSign('Lock indicator', [inner - side * 0.03, y0 + 1.2, mid - 0.25], [0.16, 0.06], vacancyTexture('LOCKED'), rot);
+    const ind = wallSign('Lock indicator', [inner - side * 0.045, y0 + 1.2, mid - 0.25], [0.16, 0.06], vacancyTexture('LOCKED'), rot);
     door.userData.lav = { lock: opts.lock, vac, ind, door, open: false };
     LAVS.push(door.userData.lav);
   } else swing();
@@ -1617,7 +1617,7 @@ function updateStow(now) {
   bag.position.set(stowAnim.start.x + (stowAnim.inBin.x - stowAnim.start.x) * slide, stowAnim.start.y + (stowAnim.inBin.y - stowAnim.start.y) * lift + Math.sin(lift * Math.PI) * 0.12, stowAnim.inBin.z);
   bag.rotation.z = (1 - lift) * 0.25;
   if (k > 2.6 && !stowAnim.thud) { stowAnim.thud = true; playTone([140], 0.15, 0.25); }
-  if (k > 3.7) { stowAnim = null; hasHeadphones = hasSafetyCard = true; ding(); showCaption(null, 'Tucked behind the bin door: noise-cancelling headphones, and a safety card someone has marked in pen. You keep both. (C to read the card)', 7000); }
+  if (k > 3.7) { stowAnim = null; hasHeadphones = true; ding(); showHeldHeadphones(); showCaption(null, 'As the bin shuts, you pull your headphones from the bag\'s front pocket. Plug them into the armrest jack at 5D to use the screen in front of you.', 7000); }
 }
 
 // Cabin signs: NO SMOKING (always lit) and FASTEN SEAT BELT (lit during take-off). On the bulkhead and above every row.
@@ -1908,6 +1908,15 @@ function makeCabin() {
     rbox('Crew stowage', [0.5, 0.5, 0.3], [x, 0.27, fz + 0.2], panelMat, 0.03);
   }
   block(cx + 2.05, cx + 3.25, fz, fz + 0.38, ...MAIN);
+  // For take-off the two attendants sit here: the pans fold down and a seated crew member fills each seat
+  {
+    const js = scene.userData.jumpseats = { folded: [], open: [], crew: [] };
+    world.traverse(o => { if (o.name === 'Jumpseat pan (folded)') { o.userData.noBatch = true; js.folded.push(o); } });
+    [[cx + 2.35, 'men_Suit', '#e3b896', '#2e1f14'], [cx + 2.95, 'women_Suit', '#8a5a3a', '#17110d']].forEach(([x, model, skin, hair]) => {
+      const pan = rbox('Jumpseat pan', [0.5, 0.1, 0.44], [x, 0.5, fz + 0.38], leatherMat, 0.04); pan.visible = false; pan.userData.noBatch = true; js.open.push(pan);
+      const c = person({ model, role: 'crew', skin, hair, seated: true }); c.position.set(x, 0, fz + 0.42); c.visible = false; world.add(c); js.crew.push(c);
+    });
+  }
   rbox('Crew monitor housing', [0.5, 0.36, 0.12], [cx + 2.65, 2.2, fz + 0.08], panelMat, 0.03);
   plane('Crew monitor', [cx + 2.65, 2.21, fz + 0.145], [0.36, 0.24], screenTexture('DOORS', [{ text: '2R  OPEN', color: '#f3b234', size: 50 }], { titleSize: 60 }));
   plane('Crew only label', [cx + 2.65, 0.6, fz + 0.355], [0.3, 0.07], signTexture('Crew only', { size: 80, bg: '#ffffff', color: '#1d2a44' }));
@@ -2466,6 +2475,24 @@ function interactiveAncestor(obj) {
 }
 // First thing under the reticle (or mouse in keypad mode). Solid objects block the view.
 // Things carried in front of the camera (your boarding pass, hands) ride inside the aircraft after take-off: never aim at them
+// Headphones held up in your hand for a moment after the bag is stowed (drawn in the overlay pass, see renderOverlay)
+const heldHeadphones = (() => {
+  const g = new THREE.Group(); g.visible = false; camera.add(g); g.position.set(0.32, -0.26, -0.62);
+  const shell = material('#1d2026', 0.35, 0.3), pad = material('#2b2f36', 0.85, 0), metal = material('#b9bec4', 0.3, 0.9);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.011, 10, 32, Math.PI), shell); band.rotation.z = 0; g.add(band);
+  for (const s of [-1, 1]) {
+    const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.035, 0.012), metal); yoke.position.set(s * 0.085, -0.012, 0); g.add(yoke);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.026, 24), shell); cup.rotation.z = Math.PI / 2; cup.position.set(s * 0.09, -0.045, 0); g.add(cup);
+    const cushion = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 8, 20), pad); cushion.rotation.y = Math.PI / 2; cushion.position.set(s * 0.078, -0.045, 0); g.add(cushion);
+  }
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-0.1, -0.06, 0), new THREE.Vector3(-0.12, -0.14, 0.02), new THREE.Vector3(-0.05, -0.2, 0.03), new THREE.Vector3(-0.02, -0.26, 0)]), 20, 0.0025, 6), shell); g.add(cable);
+  const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.03, 8), metal); plug.position.set(-0.02, -0.275, 0); g.add(plug);
+  g.rotation.set(0.25, -0.5, 0.1);
+  g.traverse(c => c.layers.set(1)); // overlay layer (see renderOverlay)
+  return g;
+})();
+let headphonesUntil = 0;
+function showHeldHeadphones() { heldHeadphones.visible = true; headphonesUntil = performance.now() + 4500; }
 // Held and inspected things (the boarding pass, close-up cards and notes) live on layer 1 and are drawn in their
 // own pass after the scene, on a cleared depth buffer, so nothing in the world (stickers, glass, decals) can ever
 // show through them, and ambient occlusion never shades them.
@@ -2476,7 +2503,9 @@ function toOverlay(o) { o.traverse(c => c.layers.set(OVERLAY)); }
   key.position.set(0.5, 1, 0.6); amb.layers.set(OVERLAY); key.layers.set(OVERLAY); camera.add(amb, key, key.target);
 }
 function renderOverlay() {
-  if (!ticketGroup.visible && !inspectFace.visible) return;
+  if (heldHeadphones.visible && performance.now() > headphonesUntil) heldHeadphones.visible = false;
+  if (heldHeadphones.visible) { toOverlay(heldHeadphones); heldHeadphones.rotation.y = -0.5 + 0.15 * Math.sin(performance.now() / 600); }
+  if (!ticketGroup.visible && !inspectFace.visible && !heldHeadphones.visible) return;
   toOverlay(ticketGroup); toOverlay(inspectFace); // cheap, and catches anything added to them since
   const bg = scene.background, fog = scene.fog, env = scene.environment;
   scene.background = null; scene.fog = null;
@@ -2499,7 +2528,7 @@ function rayTarget(usePointer) {
 function interact(obj) {
   if (!obj) return;
   const kind = obj.userData.kind;
-  if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
+  if (kind === 'clue') { if (obj.userData.closeup === safetyCardTex && !hasSafetyCard) { hasSafetyCard = true; showCaption(null, 'Someone has circled four rows on this card in pen. You keep it. (C reads it again)', 5000); } inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
   if (kind === 'remark') { const l = typeof obj.userData.line === 'function' ? obj.userData.line() : obj.userData.line; ({ rattle: playRattle, voice: playVoice, cloth: playCloth })[obj.userData.sound]?.(); showCaption(l[0], l[1], 4500); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
@@ -2570,6 +2599,7 @@ function finishIntro() {
   introT = -1; feetY = 0;
   camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
   introCard.classList.remove('show');
+  if (!checkedIn) setTimeout(() => { if (!checkedIn && !ticketGroup.visible) showCaption(null, 'Your boarding pass is in your pocket (T). The seat line is still blank: you\'ll need to sort that out at the desk.', 6000); }, 1200);
 }
 function updateIntro(dt) {
   if (introT < 0) return false;
@@ -2588,7 +2618,7 @@ controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = '
 
 addEventListener('keydown', e => {
   if (!gameStarted) return;
-  if (introT >= 0) { if (e.code === 'Space') finishIntro(); return; }
+  if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
   if (ifeActive) { ifeKey(e); return; }
   if (terminalActive) {
     if (e.key === 'Escape') { closeTerminal(); return; }
@@ -2690,7 +2720,7 @@ let flight = null, seatbeltOn = false;
 const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)';
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
-function seatTarget() { const t = rayTarget(false); return t?.userData.kind === 'window' || t?.userData.kind === 'ife' ? t : null; }
+function seatTarget() { const t = rayTarget(false); return ['window', 'ife', 'clue'].includes(t?.userData.kind) ? t : null; }
 // Everything outside the aircraft that its swept path (fuselage, wings and tail, from here to the end of the runway) would pass through
 function inTakeoffPath() {
   const pb = new THREE.Box3(); for (const o of AIRCRAFT_PARTS) pb.expandByObject(o);
@@ -2705,9 +2735,17 @@ function inTakeoffPath() {
   }
   return { out, pb };
 }
+// Crew to their jumpseats for take-off (and back on their feet when the service starts)
+function crewSeated(on) {
+  const js = scene.userData.jumpseats; if (!js) return;
+  for (const p of [scene.userData.attendant, scene.userData.crew2]) if (p) p.visible = !on;
+  for (const o of js.folded) o.visible = !on;
+  for (const o of [...js.open, ...js.crew]) o.visible = on;
+}
 function startTakeoff() {
   if (flight) return;
   BOARDING_DOOR.close(); // the crew close and arm the boarding door as the jet bridge pulls away
+  crewSeated(true);
   world.add(planeGroup);
   for (const o of AIRCRAFT_PARTS) planeGroup.add(o);
   planeGroup.add(camera);
@@ -2773,6 +2811,7 @@ function startTakeoff() {
   }
   camera.far = 8000; camera.updateProjectionMatrix();
   scene.fog.near = 400; scene.fog.far = 6000;
+  settleGround(); // the runway, taxiway and their markings get the same layered depth offsets
   flight = { t0: performance.now() + 2500, v: 0, last: performance.now(), done: false, clouds, land };
   seatbeltOn = true; setSeatbeltSign(true); ding();
   for (const s of shades) if (!s.open) { s.open = true; updateShade(s); } // window shades up for take-off, as the crew always ask
@@ -2809,8 +2848,17 @@ function updateTakeoff(now) {
   if (t > 30 && !flight.done) {
     flight.done = true;
     scene.fog.near = 250; scene.fog.far = 3200;
-    setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); afterSeatbelt(); }, 3000);
+    climbDone = true; if (!screenPuzzleSolved) setTimeout(() => { playVoice(); showCaption('Captain', 'We have reached our cruising altitude. Please keep your seat belts fastened for now: we are expecting a little more turbulence.', 6500); }, 2500);
+    maybeSeatbeltOff();
   }
+}
+// The seat belt sign stays on after the climb until the seat-back screen puzzle (Room 03) is solved: reaching the
+// crew training reel on CH 113. Then, a few seconds later, it dings off.
+let climbDone = false, screenPuzzleSolved = false, seatbeltOffQueued = false;
+function maybeSeatbeltOff() {
+  if (!climbDone || !screenPuzzleSolved || seatbeltOffQueued) return;
+  seatbeltOffQueued = true;
+  setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); afterSeatbelt(); }, 4000);
 }
 // After the seat belt sign goes off: the lavatories open and the crew start the trolley service
 function afterSeatbelt() {
@@ -2832,6 +2880,7 @@ function trolley(parent) {
   parent.add(t); return t;
 }
 function startCabinService() {
+  crewSeated(false);
   const fa = scene.userData.attendant, crew2 = scene.userData.crew2, parent = fa.parent;
   for (const c of scene.userData.crewBlocks) c.on = false;
   [[fa, -1, -15.6, 1], [crew2, 1, -6.6, -1]].forEach(([p, side, z, dir]) => {
@@ -2869,7 +2918,7 @@ function updateService(now) {
 // ---------------------------------------------------------------------------
 let ifeActive = false;
 const skyscreen = createIFE({
-  onTrainingStart: () => showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500),
+  onTrainingStart: () => { showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500); screenPuzzleSolved = true; maybeSeatbeltOff(); },
   onLight: () => { setReadingLight('5D', true); playTone([660], 0.12, 0.1); showCaption('Seat 5D', 'Click. Your reading light comes on, and somewhere forward a soft chime answers.', 5000); },
 });
 const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = THREE.SRGBColorSpace;
@@ -2905,6 +2954,8 @@ const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#4a5568'; g.font = '22px "Segoe UI", Arial, sans-serif'; g.fillText('Exits · brace position · oxygen masks · life vest under your seat', 40, 440);
   g.fillStyle = '#1f3fb0'; g.font = 'italic 30px "Segoe Print", "Comic Sans MS", cursive'; g.fillText('lights on ✓', 620, 500);
 }, 1024, 540);
+// The marked safety card waits in the seat pocket in front of 5D (on the back of pod 4D): take it out to read it, then C reads it again
+world.traverse(o => { if (o.name === 'Seat 4D pocket card') { clue(o, safetyCardTex, 'Take the safety card from the seat pocket'); o.userData.noBatch = true; o.scale.set(1.4, 2.2, 1); } });
 function openIFE() {
   if (!hasHeadphones) { showCaption(null, 'The screen is on mute. There is a headphone jack in the armrest, but you have no headphones.', 4500); return; }
   if (!skyscreen.state.on) { skyscreen.turnOn(); showCaption('Seat 5D', 'You plug the headphones into the armrest jack. The screen wakes up.', 3500); }
@@ -2997,6 +3048,7 @@ window.__gate = {
   get sky() { return skyscreen; },
   get fx() { return { composer, gtao, renderer, scene, camera, quality, BATCH }; },
   boardingDoor: BOARDING_DOOR,
+  get seatbelt() { return { seatbeltOn, climbDone, screenPuzzleSolved }; },
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
 };
@@ -3043,6 +3095,24 @@ gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings
 gtao.blendIntensity = 0.85;
 composer.addPass(gtao);
 composer.addPass(new OutputPass());
+// Ground layers (apron, grass, taxiway and runway paint, lines and markings) sit only a centimetre or two apart,
+// which flickers at a distance. Each thin horizontal piece near ground level gets a depth offset by its height
+// above the apron: higher layers always win, at any range. Anything sunk below the apron is pushed back.
+function settleGround(root = world) {
+  const b = new THREE.Box3(), done = new Map();
+  root.traverse(o => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    b.setFromObject(o); if (b.isEmpty()) return;
+    const h = b.max.y - b.min.y, d = b.max.y - APRON_Y;
+    if (h > 0.06 || d > 0.08 || d < -0.2 || (b.max.x - b.min.x) * (b.max.z - b.min.z) < 0.01) return;
+    const rank = d <= 0.001 ? (d < -0.001 ? 3 : 0) : -Math.max(1, Math.round(d * 200));
+    if (rank === 0) return;
+    const key = o.material.uuid + rank;
+    if (!done.has(key)) { const m = o.material.clone(); m.polygonOffset = true; m.polygonOffsetFactor = rank; m.polygonOffsetUnits = rank * 2; done.set(key, m); }
+    o.material = done.get(key);
+  });
+}
+settleGround();
 // Static batching: every fixed, non-interactive piece is folded into one mesh per material (thousands of draw
 // calls become a few hundred). Things that move, hide or respond to you are left alone. Pieces cleared from the
 // runway at take-off, and the old mountain ring, get their own batches so they can still be hidden together.
