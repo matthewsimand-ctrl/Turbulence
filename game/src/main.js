@@ -3168,7 +3168,7 @@ function useJack() {
   if (headphonesPlugged) { showCaption(null, 'Your headphones are plugged in.', 2500); return; }
   if (!hasHeadphones) { showCaption(null, 'A headphone jack. You have nothing to plug into it yet.', 3500); return; }
   headphonesPlugged = true; jack.plug.visible = true; skyscreen.turnOn(); jack.update(); playTone([440, 660], 0.08, 0.05);
-  showCaption(null, 'Click. The screen in front of you wakes up.', 3500);
+  showCaption(null, 'Click. The screen in front of you wakes up with the safety demonstration.', 4000);
 }
 function openIFE() {
   if (!headphonesPlugged) { showCaption(null, 'The screen won\'t respond.', 3000); return; }

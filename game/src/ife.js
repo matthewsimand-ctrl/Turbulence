@@ -1,8 +1,9 @@
 // Room 03: the seat-back screen at 5D (in-flight entertainment).
-// Plug in your headphones. Most channels are static. CH 02, the live flight map, arrives scrambled: a small
-// sliding-tile minigame restores it, and the restored map shows the aircraft's latitude and longitude. A crew notice
-// flickers through the static on CH 07 (CH = LAT + LONG, whole degrees): add the latitude and longitude to find the crew training
-// channel. 48° N + 42° W = CH 90, which plays the Module 4 reel: the reading lights and call buttons are wired to the
+// Plug your headphones into the armrest jack: a safety demonstration plays first, and it carries the hints. Its
+// screen slide says to follow the flight on CH 02, and shows a map reading 50° N / 30° W beside a crew handset on
+// CH 80 (latitude + longitude = the crew channel). CH 02, the live flight map, arrives scrambled: a small sliding-tile
+// minigame restores it, and the map shows 48° N, 42° W, so the crew training channel is CH 90, which plays the Module 4
+// reel: the reading lights and call buttons are wired to the
 // forward galley, and it ends "Report to the forward galley". Its button turns on your reading light (puzzle 4).
 // Story (not needed for the puzzle): CH 08 plays a recording saved on your headphones; the map shows the aircraft a
 // little north of its planned track; the reel cuts, for a moment, to a camera in the aft hold, and names "Vale".
@@ -67,13 +68,18 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const t = (now - state.chT0) / 1000;
     g.save();
     if (!state.on) { offScreen(); g.restore(); return; }
+    if (state.demo) {
+      const dt = (now - state.demoT0) / 1000;
+      if (dt < DEMO_LENGTH) { demo(dt); g.restore(); return; }
+      state.demo = false; tune(1);
+    }
     const ch = state.channel;
     if (ch === 1) guide();
     else if (ch === 2) state.mapFixed ? liveMap(t) : puzzle();
     else if (ch === 3) { header('Movies', 'Not available on this flight. We\'re sorry.'); }
     else if (ch === RECORDING_CHANNEL) recording(t);
     else if (String(ch) === TRAINING_CHANNEL) training(t, now);
-    else staticNoise(now, ch === 7);
+    else staticNoise();
     // channel badge
     g.fillStyle = 'rgba(5,12,24,.75)'; g.fillRect(W - 110, 10, 100, 30);
     g.fillStyle = '#7fe3d8'; g.font = '700 18px "DM Mono", monospace'; g.textAlign = 'right';
@@ -127,28 +133,71 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     g.beginPath(); g.moveTo(12, 0); g.lineTo(-8, -9); g.lineTo(-4, 0); g.lineTo(-8, 9); g.closePath(); g.fill(); g.restore();
     if (state.flash && t < 2.5) { g.fillStyle = 'rgba(15,90,44,.9)'; g.fillRect(W / 2 - 120, 16, 240, 34); g.fillStyle = '#c8ffd8'; g.font = '700 18px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText(state.flash, W / 2, 40); g.textAlign = 'left'; }
   }
-  function staticNoise(now, crewNote) {
+  // The safety demonstration: plays once when the headphones are first plugged in, then the channel guide opens.
+  // Two quiet hints sit inside it: the screen slide mentions the live map on CH 02, and its picture shows a crew
+  // member's screen reading 50° N / 30° W beside a remote set to CH 80 (latitude + longitude = the crew channel).
+  const DEMO = [
+    ['Safety demonstration', 'Welcome aboard EV-312, Lisbon to Halifax.', 'Please give us your full attention.'],
+    ['Seat belts', 'Fasten your belt low and tight across your lap.', 'Keep it fastened whenever the sign is on.'],
+    ['Exits', 'Find your nearest exit: it may be behind you.', 'Lights in the floor will lead you to it.'],
+    ['Oxygen', 'If cabin pressure drops, masks will fall from above.', 'Pull one toward you. Fit your own before helping others.'],
+    ['Life vests', 'Your life vest is under your seat.', 'Inflate it only as you leave the aircraft.'],
+    ['Brace', 'If told to brace, lean forward,', 'hands on your head, feet flat on the floor.'],
+    ['Your screen', 'Follow our journey live on channel 02.', 'Crew channels are not listed in the guide.'],
+    ['Thank you', 'Please read the safety card in your seat pocket.', 'Thank you for flying EV Air.'],
+  ];
+  const DEMO_SLIDE = 5.2, DEMO_LENGTH = DEMO.length * DEMO_SLIDE;
+  function demo(t) {
+    const i = Math.min(DEMO.length - 1, Math.floor(t / DEMO_SLIDE)), k = (t % DEMO_SLIDE) / DEMO_SLIDE, [tag, a, b] = DEMO[i];
+    const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#122a55');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.globalAlpha = Math.min(1, k * 7, (1 - k) * 7);
+    g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.fillText(`EV AIR · ${tag.toUpperCase()}`, 22, 32);
+    g.save(); g.translate(320, 150); demoArt(i, k); g.restore();
+    g.fillStyle = '#ffffff'; g.font = '600 21px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(a, W / 2, 292);
+    g.fillStyle = '#b9c7dc'; g.font = '17px "Segoe UI", Arial, sans-serif'; g.fillText(b, W / 2, 320); g.textAlign = 'left';
+    g.globalAlpha = 1;
+    g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(0, H - 4, W, 4); g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * Math.min(1, t / DEMO_LENGTH), 4);
+  }
+  function demoArt(i, k) {
+    const ink = '#e9eef6', soft = '#6f87ad', gold = '#f3b234';
+    const person = (x, y, s = 1) => { g.fillStyle = ink; g.beginPath(); g.arc(x, y - 52 * s, 13 * s, 0, Math.PI * 2); g.fill(); g.beginPath(); g.roundRect(x - 17 * s, y - 36 * s, 34 * s, 46 * s, 10 * s); g.fill(); };
+    const seat = (x, y) => { g.fillStyle = soft; g.beginPath(); g.roundRect(x - 26, y - 70, 52, 80, 10); g.fill(); g.fillRect(x - 30, y + 6, 60, 16); };
+    if (i === 0) { g.fillStyle = gold; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('EV', 0, 20); g.fillStyle = ink; g.font = '16px "DM Mono", monospace'; g.fillText('SAFETY ON BOARD', 0, 54); g.textAlign = 'left'; }
+    if (i === 1) { seat(0, 50); person(0, 40); g.strokeStyle = gold; g.lineWidth = 7; g.beginPath(); g.moveTo(-30, 46); g.lineTo(30, 46); g.stroke(); g.fillStyle = '#c9d1dc'; g.fillRect(-12 + 4 * Math.sin(k * 12), 39, 24, 14); }
+    if (i === 2) {
+      g.strokeStyle = soft; g.lineWidth = 3; g.strokeRect(-200, -60, 400, 120);
+      g.fillStyle = '#3cff8a'; g.fillRect(150, -50, 40, 22); g.fillStyle = '#0c1d3d'; g.font = '700 12px "DM Mono", monospace'; g.fillText('EXIT', 155, -34);
+      for (let x = -190; x < 150; x += 26) { g.fillStyle = ((x + 190) / 26 + Math.floor(k * 14)) % 4 < 1 ? gold : '#5a4a20'; g.fillRect(x, 48, 14, 6); }
+      g.strokeStyle = gold; g.lineWidth = 5; g.beginPath(); g.moveTo(-60, 0); g.lineTo(110, 0); g.moveTo(90, -16); g.lineTo(112, 0); g.lineTo(90, 16); g.stroke();
+    }
+    if (i === 3) { person(0, 60); const drop = Math.min(1, k * 2.5) * 60; g.strokeStyle = ink; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -90); g.lineTo(0, -90 + drop); g.stroke(); g.fillStyle = gold; g.beginPath(); g.ellipse(0, -84 + drop, 14, 10, 0, 0, Math.PI * 2); g.fill(); }
+    if (i === 4) { seat(0, 40); g.fillStyle = gold; g.beginPath(); g.roundRect(-34, 66 - Math.min(1, k * 2) * 30, 68, 26, 8); g.fill(); g.fillStyle = '#0c1d3d'; g.font = '700 11px "DM Mono", monospace'; g.fillText('LIFE VEST', -28, 83 - Math.min(1, k * 2) * 30); }
+    if (i === 5) { seat(60, 50); g.save(); g.translate(-10, 40); g.rotate(0.7); person(0, 0); g.restore(); }
+    if (i === 6) {
+      // a seat-back screen on the live map, and a crew member's handset tuned to a crew channel
+      g.fillStyle = '#05080d'; g.beginPath(); g.roundRect(-190, -92, 230, 140, 8); g.fill();
+      g.fillStyle = '#14427a'; g.fillRect(-182, -84, 214, 124); g.save(); g.beginPath(); g.rect(-182, -84, 214, 124); g.clip();
+      g.fillStyle = '#3d6b4a'; g.beginPath(); g.ellipse(-170, -20, 40, 60, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(243,178,52,.9)'; g.setLineDash([6, 5]); g.lineWidth = 2; g.beginPath(); g.moveTo(20, 30); g.quadraticCurveTo(-60, -40, -150, -20); g.stroke(); g.setLineDash([]);
+      g.restore(); g.fillStyle = 'rgba(5,12,24,.85)'; g.fillRect(-182, 4, 96, 36);
+      g.fillStyle = ink; g.font = '700 12px "DM Mono", monospace'; g.fillText('50° N', -174, 19); g.fillText('30° W', -174, 34);
+      g.fillStyle = '#7fe3d8'; g.fillText('CH 02', -24, -68);
+      // the handset
+      g.fillStyle = '#1d2533'; g.beginPath(); g.roundRect(90, -70, 74, 150, 14); g.fill();
+      g.fillStyle = '#0b1a2e'; g.fillRect(100, -58, 54, 28); g.fillStyle = '#7fe3d8'; g.font = '700 14px "DM Mono", monospace'; g.fillText('CH 80', 104, -38);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { g.fillStyle = '#3a4558'; g.beginPath(); g.arc(106 + c * 21, -10 + r * 22, 7, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = soft; g.font = '11px "DM Mono", monospace'; g.fillText('CREW', 110, 70);
+    }
+    if (i === 7) { g.fillStyle = '#e9edf2'; g.beginPath(); g.roundRect(-60, -80, 120, 150, 6); g.fill(); g.fillStyle = '#1f63d6'; g.fillRect(-60, -80, 120, 26); g.fillStyle = '#ffffff'; g.font = '700 12px "DM Mono", monospace'; g.fillText('SAFETY', -24, -62); for (let r = 0; r < 4; r++) { g.fillStyle = '#9aa7b8'; g.fillRect(-44, -40 + r * 26, 88, 14); } }
+  }
+  function staticNoise() {
     const img = g.createImageData(W / 4, H / 4);
     for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 200; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
     const tmp = staticNoise.c || (staticNoise.c = Object.assign(document.createElement('canvas'), { width: W / 4, height: H / 4 }));
     tmp.getContext('2d').putImageData(img, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, W, H); g.imageSmoothingEnabled = true;
-    // CH 07: only a formula, flickering through the static: about four seconds readable in every seven, with dropouts
-    const cyc = (now / 1000) % 7, flashes = [[1.5, 1.62], [1.72, 3.3], [3.36, 4.9], [4.97, 5.7]];
-    const vis = crewNote && flashes.some(([a, b]) => cyc >= a && cyc < b);
-    if (vis) {
-      const jx = (Math.random() - 0.5) * 8, jy = (Math.random() - 0.5) * 4;
-      g.globalAlpha = 0.78 + Math.random() * 0.22;
-      g.fillStyle = 'rgba(4,8,14,.82)'; g.fillRect(40 + jx, 128 + jy, W - 80, 104);
-      g.textAlign = 'center';
-      g.fillStyle = '#7fe3d8'; g.font = '700 15px "DM Mono", monospace'; g.fillText('CREW TRAINING', W / 2 + jx, 154 + jy);
-      g.fillStyle = '#ffffff'; g.font = '700 30px "DM Mono", monospace'; g.fillText('CH = LAT + LONG', W / 2 + jx * 1.6, 196 + jy);
-      g.fillStyle = '#9fb1c8'; g.font = '600 14px "DM Mono", monospace'; g.fillText('WHOLE DEGREES', W / 2 + jx, 220 + jy);
-      g.textAlign = 'left'; g.globalAlpha = 1;
-      if (Math.random() < 0.3) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, Math.random() * H, W, 4 + Math.random() * 10); } // a rolling glitch line
-    } else {
-      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W / 2 - 80, H / 2 - 22, 160, 40);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W / 2 - 80, H / 2 - 22, 160, 40);
       g.fillStyle = '#ffffff'; g.font = '700 20px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText('NO SIGNAL', W / 2, H / 2 + 6); g.textAlign = 'left';
-    }
   }
   // CH 08: the recording saved on your headphones, with subtitles. Nobody on board seems to know about it.
   function recording(t) {
@@ -228,6 +277,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
 
   // --- controls (from the HTML panel or keys) ---
   function press(k) {
+    if (state.demo) return;
     if (!state.on) return;
     if (/^[0-9]$/.test(k)) { if (state.typed.length < 3) state.typed += k; return; }
     if (k === 'CLR') { state.typed = ''; return; }
@@ -238,6 +288,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     if (k === 'LIGHT' && String(state.channel) === TRAINING_CHANNEL && !state.lightOn) { state.lightOn = true; onLight?.(); }
   }
   function clickAt(u, v) { // u, v in 0..1 over the picture
+    if (state.demo) return false;
     if (state.on && state.channel === 2 && !state.mapFixed) { const i = Math.min(2, Math.floor(v * 3)) * 3 + Math.min(2, Math.floor(u * 3)); return slide(i); }
     const x = u * W, y = v * H;
     if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < GUIDE.length && (y - 114) % 40 < 34) { tune(GUIDE[i][0]); return true; } }
@@ -245,12 +296,13 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     return false;
   }
   function arrow(dir) { // slide the tile next to the blank into it
+    if (state.demo) return false;
     if (!(state.on && state.channel === 2 && !state.mapFixed)) return false;
     const b = state.blank, r = Math.floor(b / 3), c = b % 3;
     const from = { up: r < 2 ? b + 3 : -1, down: r > 0 ? b - 3 : -1, left: c < 2 ? b + 1 : -1, right: c > 0 ? b - 1 : -1 }[dir];
     return from >= 0 && slide(from);
   }
-  return { canvas, state, frame, press, clickAt, arrow, tune, turnOn() { state.on = true; tune(1); } };
+  return { canvas, state, frame, press, clickAt, arrow, tune, turnOn() { state.on = true; tune(1); state.demo = true; state.demoT0 = performance.now(); }, get demoPlaying() { return state.demo; } };
 }
 
 // --- art ---
