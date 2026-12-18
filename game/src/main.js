@@ -138,6 +138,8 @@ function plane(name, pos, size, texture, rot = [0, 0, 0], parent = world) {
 }
 // Make an object readable: E shows `closeup` large in front of the camera. `label` drives the on-screen prompt.
 function clue(obj, closeup, label) { obj.userData.kind = 'clue'; obj.userData.closeup = closeup; obj.userData.label = label; return obj; }
+// A remark: no pop-up card. Trying the thing plays a sound and a short subtitle (a spoken line or your own thought).
+function remark(obj, label, line, sound) { obj.userData.kind = 'remark'; obj.userData.label = label; obj.userData.line = line; obj.userData.sound = sound; return obj; }
 
 function addKey(label, pos, kind = 'key') {
   const base = new THREE.Mesh(new RoundedBoxGeometry(0.19, 0.12, 0.05, 2, 0.015), label === 'ENTER' ? M.amber : M.darkSteel);
@@ -1351,9 +1353,6 @@ function lockable(id, minX, maxX, minZ, maxZ, level, onOpen) {
   colliders.push(c);
   LOCKS[id] = { collider: c, open() { c.on = false; onOpen?.(); } };
 }
-const lockedCard = (title, lines) => paperTexture(title, lines.map((text, i) => ({ text, size: i ? 38 : 44, bold: !i })),
-  { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
-const lavLockedCard = lockedCard('Lavatory', ['Locked.', 'The lavatories stay closed until', 'the seatbelt sign goes off.']);
 
 // Wall across the cabin (along x) at z, clipped so it never pokes through the fuselage; collider keeps the full width.
 function crossWall(z, x0, x1, y0, h, mat, level, name = 'Cabin partition') {
@@ -1417,7 +1416,7 @@ function bathroom(side, z0, z1, y0, opts = {}) {
   const swing = () => { hinge.rotation.y = -side * Math.PI / 2; };
   if (opts.lock) {
     lockable(opts.lock, inner - 0.04, inner + 0.04, mid - 0.4, mid + 0.4, level, swing);
-    clue(door, lavLockedCard, 'Try the lavatory door');
+    remark(door, 'Try the lavatory door', [null, 'Locked. The lavatories stay shut until the seat belt sign goes off.'], 'rattle');
     // Vacancy sign over the door and a small indicator by the handle: LOCKED during take-off, VACANT after (but the door is jammed)
     const rot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     const vac = wallSign('Vacancy sign', [inner - side * 0.07, y0 + 2.12, mid], [0.34, 0.1], vacancyTexture('LOCKED'), rot);
@@ -1460,7 +1459,7 @@ function makeCockpit() {
   box('Cockpit keypad light', [0.02, 0.02, 0.01], [cx + 0.62, 1.33, W + 0.07], material('#d12a2a', 0.3, 0, '#ff3030', 2), { cast: false });
   box('Cockpit door handle', [0.14, 0.03, 0.04], [cx + 0.32, 1.0, W + 0.05], M.chrome, { cast: false });
   lockable('flightDeck', cx - 0.5, cx + 0.5, W - 0.04, W + 0.04, MAIN, () => { cdoor.rotation.y = -Math.PI / 2; cdoor.position.set(cx - 0.5, 1.03, W - 0.5); });
-  clue(cdoor, lockedCard('Flight deck', ['Crew only.', 'The door is locked from the inside,', 'and the keypad light is red.']), 'Try the flight deck door');
+  remark(cdoor, 'Try the flight deck door', [null, 'Locked from the inside. The keypad light is red.'], 'rattle');
   wallSign('Cockpit sign', [cx, 2.05 + (h - 2.05) / 2, W + 0.045], [0.8, 0.2], signTexture('FLIGHT DECK', { size: 76 }));
   // Windshield on the front bulkhead
   for (const [x, rotY] of [[-1.25, 0.35], [-0.42, 0], [0.42, 0], [1.25, -0.35]]) {
@@ -1518,8 +1517,8 @@ function makeStairs() {
     cylinder('Stanchion base', 0.16, 0.18, 0.04, [cx + x, 0.02, ropeZ], M.brass, 20);
   }
   const rope = cylinder('Velvet rope', 0.025, 0.025, width - 0.24, [xc, 0.88, ropeZ], cabinMat.rope, 10); rope.rotation.z = Math.PI / 2;
-  const closedCard = lockedCard('Upper deck', ['Closed for boarding.', 'The Sky Bar and the upper lounge', 'open after take-off.']);
-  clue(rope, closedCard, 'Read the rope sign');
+  const closedLine = [null, 'A sign on the rope: "Upper deck closed for boarding. The Sky Bar opens after take-off."'];
+  remark(rope, 'Read the rope sign', closedLine);
   // A sign on a stand in front of the rope, at eye height, with room in front of it to stand and read it
   const stand = new THREE.Group(); stand.position.set(xc, 0, ropeZ - 0.4); stand.rotation.y = Math.PI; world.add(stand);
   cylinder('Sign stand pole', 0.025, 0.025, 1.2, [0, 0.6, 0], M.brass, 10, stand);
@@ -1527,7 +1526,7 @@ function makeStairs() {
   box('Sign stand board', [0.74, 0.5, 0.03], [0, 1.35, -0.02], cabinMat.panel, { parent: stand });
   const ropeSign = wallSign('Rope sign', [0, 1.35, 0.0], [0.7, 0.46], signTexture('UPPER DECK', { sub: 'Opens after take-off', size: 90, subSize: 50, w: 512, h: 336 }));
   world.remove(ropeSign); stand.add(ropeSign);
-  clue(ropeSign, closedCard, 'Read the sign');
+  remark(ropeSign, 'Read the sign', closedLine);
   lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.55, S.z0 + 0.5, MAIN, () => { rope.visible = false; stand.visible = false; });
   wallSign('Upper deck sign', [cx + S.x1 + 0.005, 1.7, S.z1 - 1.0], [1.0, 0.4], signTexture('UPPER DECK · SKY BAR', { sub: 'Opens after take-off', size: 62, subSize: 46, w: 640, h: 256 }), Math.PI / 2);
 }
@@ -1717,6 +1716,29 @@ function binEnterTexture() {
 }
 // Short synthesized tones: the cabin ding and button beeps
 let audioCtx = null;
+// Small procedural sounds for remarks: a locked handle rattling, a murmured voice, a curtain brushed aside
+function noiseBurst(dur, gain, freq, q = 1, delay = 0) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const n = Math.ceil(audioCtx.sampleRate * dur), buf = audioCtx.createBuffer(1, n, audioCtx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+    const src = audioCtx.createBufferSource(), f = audioCtx.createBiquadFilter(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + delay;
+    src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain;
+    src.connect(f); f.connect(g); g.connect(audioCtx.destination); src.start(t0);
+  } catch { /* audio is optional */ }
+}
+function playRattle() { for (let i = 0; i < 3; i++) noiseBurst(0.07, 0.5, 900 + i * 120, 4, i * 0.09); }
+function playCloth() { noiseBurst(0.35, 0.25, 2400, 0.6); }
+function playVoice() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), f = audioCtx.createBiquadFilter(), g = audioCtx.createGain(), t0 = audioCtx.currentTime;
+    o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 700; o.connect(f); f.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0, t0);
+    for (let i = 0; i < 7; i++) { const t = t0 + i * 0.13; o.frequency.setValueAtTime(190 + Math.random() * 60, t); g.gain.linearRampToValueAtTime(0.035, t + 0.03); g.gain.linearRampToValueAtTime(0.008, t + 0.11); }
+    g.gain.linearRampToValueAtTime(0, t0 + 0.95); o.start(t0); o.stop(t0 + 1);
+  } catch { /* audio is optional */ }
+}
 function playTone(freqs, dur = 0.6, gain = 0.18) {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -1783,18 +1805,6 @@ function pressBinEnter() {
   playTone([220, 180], 0.18);
   setTimeout(() => { if (!binOpen) { plate.material.map = binPlateTexture(false); plate.material.needsUpdate = true; } }, 1400);
 }
-const binOpenedCard = paperTexture('Click.', [
-  { text: 'The bin swings open.', size: 44, bold: true },
-  { text: 'Inside: noise-cancelling headphones and a', size: 38 },
-  { text: 'safety card someone has marked in pen.', size: 38 },
-  { text: 'You take both and stow your bag.', size: 38 },
-  { text: 'C reads the card. Now take your seat, 5D.', size: 34 },
-], { bg: '#13294f', border: '#7fe3d8', accent: '#7fe3d8', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
-const stowFirstCard = paperTexture('Not yet', [
-  { text: 'Your bag is still at your feet.', size: 44, bold: true },
-  { text: 'The bin above 5D is locked.', size: 40 },
-  { text: 'Stow your bag before you sit down.', size: 40 },
-], { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
 let stowAnim = null;
 function openBin() {
   binOpen = true;
@@ -1817,7 +1827,7 @@ function updateStow(now) {
   bag.position.set(stowAnim.start.x + (stowAnim.inBin.x - stowAnim.start.x) * slide, stowAnim.start.y + (stowAnim.inBin.y - stowAnim.start.y) * lift + Math.sin(lift * Math.PI) * 0.12, stowAnim.inBin.z);
   bag.rotation.z = (1 - lift) * 0.25;
   if (k > 2.6 && !stowAnim.thud) { stowAnim.thud = true; playTone([140], 0.15, 0.25); }
-  if (k > 3.7) { stowAnim = null; hasHeadphones = hasSafetyCard = true; showInspect(binOpenedCard); }
+  if (k > 3.7) { stowAnim = null; hasHeadphones = hasSafetyCard = true; ding(); showCaption(null, 'Tucked behind the bin door: noise-cancelling headphones, and a safety card someone has marked in pen. You keep both. (C to read the card)', 7000); }
 }
 
 // Cabin signs: NO SMOKING (always lit) and FASTEN SEAT BELT (lit during take-off). On the bulkhead and above every row.
@@ -1850,6 +1860,7 @@ function cabinSign(pos, rot, size = [0.36, 0.11]) {
 function setSeatbeltSign(on) { for (const m of seatbeltSigns) { m.material.map = on ? SIGN_TEX.on : SIGN_TEX.off; m.material.needsUpdate = true; } }
 const AIRCRAFT_PARTS = [];
 const READING_LIGHTS = {};
+const BOARDING_DOOR = { closed: false, close() {} };
 function setReadingLight(seat, on) {
   const lens = READING_LIGHTS[seat]; if (!lens) return;
   lens.material.emissiveIntensity = on ? 3 : 0;
@@ -2025,7 +2036,7 @@ function makeCabin() {
   }
   // Gold curtains drawn shut across both Economy aisles, pleated, with a small sign pinned on
   const curtains = new THREE.Group(); world.add(curtains);
-  const curtainCard = lockedCard('Economy', ['The curtain is drawn and pinned shut.', 'Economy is closed while', 'Business boards.']);
+  const curtainLine = [null, 'The curtain is pinned shut. Economy stays closed while Business boards.'];
   const pinTex = signTexture('ECONOMY CLOSED', { size: 70, color: '#f3b234' });
   for (const s of [-1, 1]) {
     const ac = cx + s * 1.5, e0 = ac - 0.95, e1 = ac + 0.95; // the Economy aisle, between the seat blocks
@@ -2034,7 +2045,7 @@ function makeCabin() {
     for (let i = 0; i < n; i++) {
       const p = box('Gold curtain', [w + 0.03, hgt, 0.035], [e0 + w * (i + 0.5), hgt / 2 + 0.02, curtainZ + (i % 2 ? 0.03 : -0.03)], goldMat, { parent: curtains });
       p.rotation.y = (i % 2 ? 1 : -1) * 0.25;
-      clue(p, curtainCard, 'Look at the curtain');
+      remark(p, 'Look at the curtain', curtainLine, 'cloth');
     }
     plane('Curtain sign', [ac, 1.55, curtainZ - 0.07], [0.5, 0.13], pinTex, [0, Math.PI, 0], curtains);
   }
@@ -2056,6 +2067,32 @@ function makeCabin() {
   box('Door sill', [0.4, 0.04, 2 * dh + 0.2], [jx, 0.02, door], M.steel, { cast: false });
   cylinder('Assist handle', 0.018, 0.018, 0.7, [jx - 0.22, 1.35, door + dh + 0.04], M.chrome, 10);
   for (const y of [1.0, 1.7]) box('Assist handle mount', [0.06, 0.03, 0.03], [jx - 0.19, y, door + dh + 0.04], M.chrome, { cast: false });
+  // The boarding door itself: parked open outside the fuselage, swung forward against the skin, until it closes before take-off
+  {
+    const leaf = new THREE.Group(); leaf.name = 'Boarding door'; world.add(leaf);
+    const dw = 2 * dh + 0.08;
+    rbox('Boarding door skin', [0.1, 2.3, dw], [0.05, 0, 0], M.fuselage, 0.04, leaf);
+    rbox('Boarding door lining', [0.06, 2.18, dw - 0.12], [-0.03, 0, 0], liningMat, 0.03, leaf);
+    rbox('Boarding door window frame', [0.02, 0.36, 0.28], [-0.065, 0.42, 0], cabinMat.bezel, 0.06, leaf);
+    box('Boarding door window', [0.005, 0.26, 0.2], [-0.075, 0.42, 0], material('#9ec6de', 0.1, 0.2), { parent: leaf, cast: false });
+    rbox('Boarding door handle', [0.05, 0.06, 0.62], [-0.09, -0.05, 0], M.chrome, 0.02, leaf);
+    for (const dz of [-0.3, 0.3]) box('Handle mount', [0.05, 0.05, 0.04], [-0.07, -0.05, dz], M.chrome, { parent: leaf, cast: false });
+    rbox('Boarding door arming panel', [0.02, 0.22, 0.3], [-0.065, -0.62, 0.12], latchMat, 0.01, leaf);
+    box('Door placard', [0.004, 0.08, 0.26], [-0.077, -0.45, 0.12], material('#f3b234', 0.5, 0), { parent: leaf, cast: false });
+    const shut = new THREE.Vector3(jx + 0.14, 1.19, door), out = new THREE.Vector3(jx + 0.75, 1.19, door), parked = new THREE.Vector3(jx + 0.75, 1.19, door - dw - 0.3);
+    leaf.position.copy(parked);
+    block(jx - 0.15, jx + 0.4, door - dh - 0.1, door + dh + 0.1, ...MAIN); const seal = colliders[colliders.length - 1]; seal.on = false;
+    BOARDING_DOOR.close = () => {
+      if (BOARDING_DOOR.closed) return; BOARDING_DOOR.closed = true; seal.on = true;
+      const t0 = performance.now(), D = 4200, ease = k => k * k * (3 - 2 * k);
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / D);
+        if (k < 0.7) leaf.position.lerpVectors(parked, out, ease(k / 0.7)); else leaf.position.lerpVectors(out, shut, ease((k - 0.7) / 0.3));
+        if (k < 1) requestAnimationFrame(step); else { noiseBurst(0.25, 0.9, 180, 1.2); playTone([110], 0.2, 0.12); }
+      };
+      step();
+    };
+  }
   // Ceiling light panels over the entry
   for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
   for (const z of [-25.5, -21.5]) { const l = new THREE.PointLight('#dfe9ff', 5, 7, 2); l.position.set(cx + 0.6, MAIN_CEIL - 0.25, z); world.add(l); } // cool service light by the door and galley
@@ -2156,13 +2193,7 @@ function makeCabin() {
   block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
   const fa = humanFigure({ skin: '#e1b899', hair: '#2a1d14', hairStyle: 'short', top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4', tall: true });
   fa.position.set(cx + 1.15, 0, door + 1.0); fa.rotation.y = Math.PI * 0.55; world.add(fa); scene.userData.attendant = fa;
-  const faCard = paperTexture('Welcome aboard EV-312', [
-    { text: 'Good evening, M. Vale.', size: 44 },
-    { text: 'Business is rows 1 to 7, just aft of here.', size: 38 },
-    { text: 'The Sky Bar upstairs opens after take-off.', size: 38 },
-    { text: 'Please stow your bag before departure.', size: 38 },
-  ], { bg: '#13294f', border: '#f3b234', accent: '#f3d58e', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
-  clue(fa, faCard, 'Talk to the flight attendant');
+  remark(fa, 'Talk to the flight attendant', () => binOpen ? ['Flight attendant', 'All settled? Seat 5D is just down that aisle. Enjoy the flight, M. Vale.'] : ['Flight attendant', 'Good evening, M. Vale. Business is rows 1 to 7, straight down that aisle. Do stow your bag in the bin above your seat before we close up.'], 'voice');
   block(cx + 0.9, cx + 1.4, door + 0.75, door + 1.25, ...MAIN); scene.userData.crewBlocks.push(colliders[colliders.length - 1]);
 
   // The seat-back screen in front of 5D is 4D's own (one screen per seat)
@@ -2622,11 +2653,12 @@ function interact(obj) {
   if (!obj) return;
   const kind = obj.userData.kind;
   if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
+  if (kind === 'remark') { const l = typeof obj.userData.line === 'function' ? obj.userData.line() : obj.userData.line; ({ rattle: playRattle, voice: playVoice, cloth: playCloth })[obj.userData.sound]?.(); showCaption(l[0], l[1], 4500); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
   if (kind === 'binEnter') pressBinEnter();
   if (kind === 'window') { const s = obj.userData.shade; if (s.open) startPeer(s); else toggleShade(s); }
-  if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) showInspect(stowFirstCard); }
+  if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) { playVoice(); showCaption('Flight attendant', 'Bag in the bin first, please, M. Vale. The one right above you.', 4000); } }
   if (kind === 'ife') openIFE();
 }
 
@@ -2828,6 +2860,7 @@ function inTakeoffPath() {
 }
 function startTakeoff() {
   if (flight) return;
+  BOARDING_DOOR.close(); // the crew close and arm the boarding door as the jet bridge pulls away
   world.add(planeGroup);
   for (const o of AIRCRAFT_PARTS) planeGroup.add(o);
   planeGroup.add(camera);
@@ -3009,7 +3042,6 @@ ifePanel.addEventListener('click', e => {
   const k = e.target.closest('button')?.dataset.k; if (k) { skyscreen.press(k); return; }
   if (e.target === skyscreen.canvas) { const r = skyscreen.canvas.getBoundingClientRect(); if (skyscreen.clickAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)) playTone([900], 0.05, 0.05); }
 });
-const noHeadphonesCard = lockedCard('Seat-back screen', ['The screen is on mute.', 'There is a headphone jack in the armrest,', 'but you have no headphones.']);
 const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#f4efe2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d2a44'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
   g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('EV AIR · Safety on board', 40, 74);
@@ -3026,7 +3058,7 @@ const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#1f3fb0'; g.font = 'italic 30px "Segoe Print", "Comic Sans MS", cursive'; g.fillText('lights on ✓', 620, 500);
 }, 1024, 540);
 function openIFE() {
-  if (!hasHeadphones) { showInspect(noHeadphonesCard); return; }
+  if (!hasHeadphones) { showCaption(null, 'The screen is on mute. There is a headphone jack in the armrest, but you have no headphones.', 4500); return; }
   if (!skyscreen.state.on) { skyscreen.turnOn(); showCaption('Seat 5D', 'You plug the headphones into the armrest jack. The screen wakes up.', 3500); }
   ifeActive = true; hideInspect(); ifePanel.hidden = false; controls.unlock(); renderer.domElement.style.cursor = 'default';
 }
@@ -3052,7 +3084,7 @@ function updateIFE(now) {
 // People idle motion, the attendant's point, and the boarding greeting
 const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
 let captionUntil = 0, greeted = false;
-function showCaption(who, text, ms = 6500) { caption.innerHTML = `<b>${who}</b>${text}`; caption.hidden = false; captionUntil = performance.now() + ms; }
+function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; }
 const POINT_DIR = new THREE.Vector3(-0.82, 0.12, 0.56).normalize(), DOWN = new THREE.Vector3(0, -1, 0);
 const pointQ = new THREE.Quaternion().setFromUnitVectors(DOWN, POINT_DIR), restQ = new THREE.Quaternion();
 function animatePeople(now) {
@@ -3078,7 +3110,7 @@ function animatePeople(now) {
   const fa = scene.userData.attendant;
   if (!greeted && fa && checkedIn && camera.position.x > AC.x + 1.2 && camera.position.x < AC.x + 4 && Math.abs(camera.position.z - AC.doorZ) < 1.2) {
     greeted = true; fa.userData.pointing = now;
-    showCaption('Flight attendant', 'Welcome aboard, M. Vale! Please stow your bag in the bin above your seat before we close up. Business is straight down that aisle.');
+    playVoice(); showCaption('Flight attendant', 'Welcome aboard, M. Vale! Please stow your bag in the bin above your seat before we close up. Business is straight down that aisle.');
   }
 }
 function tick() {
@@ -3123,6 +3155,7 @@ window.__gate = {
   walkable(x, z, feet = 0) { return !blocked(x, z, feet); }, floorAt, get feetY() { return feetY; },
   get sky() { return skyscreen; },
   get fx() { return { composer, gtao, renderer, scene, camera }; },
+  boardingDoor: BOARDING_DOOR,
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
 };
