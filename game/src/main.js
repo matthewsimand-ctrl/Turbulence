@@ -294,6 +294,16 @@ function makeShell() {
   for (let z = -10; z <= 10.01; z += 2) box('Mullion', [0.12, H, 0.08], [-7.98, H / 2, z], M.mullion);
   for (const y of [0.05, 3.2, H - 0.05]) box('Transom', [0.12, 0.08, 20], [-7.98, y, 0], M.mullion);
 
+  // Finishes: ceiling panel joints between the LED runs, brushed steel skirting, and steel bases on the columns
+  {
+    const list = [], unit = new THREE.BoxGeometry(1, 1, 1), m4 = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
+    for (let z = -7.6; z <= 9.6; z += 1.2) list.push(m4(0, H - 0.004, z, 16, 0.006, 0.012));
+    const joints = mesh(mergeGeometries(list.map(m => unit.clone().applyMatrix4(m))), material('#cfd2cf', 0.8, 0), [0, 0, 0], 'Ceiling joints'); joints.castShadow = false;
+    box('Skirting right', [0.02, 0.1, 20], [7.85, 0.05, 0], M.steel, { cast: false });
+    box('Skirting front', [16, 0.1, 0.02], [0, 0.05, 9.85], M.steel, { cast: false });
+    for (const x of [-4.6, 4.6]) box('Skirting back', [6.8, 0.1, 0.02], [x, 0.05, -9.85], M.steel, { cast: false });
+    for (const z of [-5.0, 4.0]) cylinder('Column base', 0.44, 0.44, 0.12, [-6.6, 0.06, z], M.steel, 40);
+  }
   // Round white columns along the window line
   for (const z of [-5.0, 4.0]) {
     cylinder('Column', 0.42, 0.42, H, [-6.6, H / 2, z], M.white, 40);
@@ -2245,22 +2255,25 @@ function makePodium() {
 }
 
 function seatBank(x0, z, count, name) {
-  // Linked gate seats facing the gate (-z): blue shells, black pads, chrome legs
+  // Linked gate seats facing the gate (-z): one-piece moulded shells, upholstered cushions, a brushed aluminium
+  // beam on cast legs, and padded armrests between seats
   const g = new THREE.Group(); g.position.set(x0, 0, z); world.add(g);
+  const shellProf = [[-0.27, 0.43], [0.16, 0.41], [0.25, 0.49], [0.35, 1.12], [0.3, 1.14], [0.2, 0.52], [0.14, 0.465], [-0.27, 0.48]];
   for (let i = 0; i < count; i++) {
-    const x = i * 0.64;
-    rbox(`${name} pad`, [0.56, 0.08, 0.52], [x, 0.46, 0], M.seatPad, 0.03, g);
-    rbox(`${name} shell`, [0.56, 0.72, 0.08], [x, 0.86, 0.27], M.seatBlue, 0.035, g).rotation.x = -0.12;
-    rbox(`${name} seat shell`, [0.56, 0.06, 0.5], [x, 0.41, 0.02], M.seatBlue, 0.02, g);
+    const x = i * 0.64, sg = new THREE.Group(); sg.position.x = x; g.add(sg);
+    profileSolid(`${name} shell`, shellProf, 0.56, M.seatBlue, sg, 0.02);
+    rbox(`${name} pad`, [0.5, 0.06, 0.42], [0, 0.5, -0.04], M.seatPad, 0.028, sg);
+    const back = rbox(`${name} back pad`, [0.48, 0.42, 0.045], [0, 0.82, 0.245], M.seatPad, 0.02, sg); back.rotation.x = -0.17;
     if (i < count - 1) {
-      box(`${name} armrest`, [0.04, 0.04, 0.42], [x + 0.32, 0.66, -0.02], M.chrome, { parent: g });
-      box(`${name} armrest post`, [0.03, 0.2, 0.03], [x + 0.32, 0.55, -0.2], M.chrome, { parent: g });
+      rbox(`${name} armrest`, [0.06, 0.035, 0.4], [0.32, 0.67, -0.03], M.seatPad, 0.015, sg);
+      box(`${name} armrest post`, [0.03, 0.24, 0.05], [0.32, 0.53, -0.15], M.steel, { parent: sg, cast: false });
     }
   }
   const span = (count - 1) * 0.64;
-  box(`${name} beam`, [span + 0.4, 0.06, 0.08], [span / 2, 0.34, 0.05], M.chrome, { parent: g });
+  rbox(`${name} beam`, [span + 0.44, 0.07, 0.1], [span / 2, 0.36, 0.05], M.steel, 0.02, g);
   for (const lx of [0.15, span - 0.15]) {
-    for (const dz of [-0.22, 0.28]) box(`${name} leg`, [0.04, 0.36, 0.04], [lx, 0.17, dz], M.chrome, { parent: g }).rotation.x = dz < 0 ? 0.25 : -0.25;
+    rbox(`${name} leg`, [0.06, 0.33, 0.06], [lx, 0.18, 0.05], M.steel, 0.015, g);
+    rbox(`${name} foot`, [0.1, 0.03, 0.62], [lx, 0.015, 0.04], M.steel, 0.012, g);
   }
   block(x0 - 0.35, x0 + span + 0.35, z - 0.3, z + 0.38);
   return g;
@@ -3181,7 +3194,9 @@ function dressSurfaces() {
   set(M.wood, SURFACES.wood('#8d6a48', '#a9835c'), 0.9);
   set(cabinMat.marble, SURFACES.marble('#a59c8e', '#d6cfc2'), 1.0);
   set(cabinMat.tile, SURFACES.tile('#3f454d'), 0.6);
-  set(M.terrazzo, SURFACES.marble('#cfd1cc', '#e2e3df'), 1.6);
+  set(M.terrazzo, SURFACES.terrazzo('#d4d5d0'), 2.4);
+  set(M.seatPad, SURFACES.leather('#262c34'), 0.32);
+  set(M.seatBlue, SURFACES.composite('#1f63d6'), 1.0, { normalScale: 0.3 });
   set(M.steel, SURFACES.brushed('#c9ced2'), 0.6); M.steel.metalness = 0.85;
   set(podMat.console, SURFACES.brushed('#6a7179'), 0.5); podMat.console.metalness = 0.5;
   set(podMat.veneer, SURFACES.wood('#5a3a26', '#7a5236'), 0.6);

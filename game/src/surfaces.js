@@ -133,6 +133,26 @@ export const SURFACES = {
     const c = hex(colorA), lighter = '#' + c.map(v => Math.min(255, v + 34).toString(16).padStart(2, '0')).join('');
     return (cache[k] = surface({ size: S, height: h, tone, colorA, colorB: lighter, roughA: 0.9, roughB: 0.3, normal: 2 }));
   },
+  // Terrazzo: polished cement with scattered stone chips
+  terrazzo(colorA = '#d4d5d0') {
+    const k = 'terrazzo' + colorA; if (cache[k]) return cache[k];
+    const S = 512, r = rng(77), base = fbm(S, { octaves: 4, base: 6, seed: 51 });
+    const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+    const img = g.createImageData(S, S), A = hex(colorA);
+    for (let i = 0; i < S * S; i++) { const v = (base[i] - 0.5) * 14; img.data[i * 4] = A[0] + v; img.data[i * 4 + 1] = A[1] + v; img.data[i * 4 + 2] = A[2] + v; img.data[i * 4 + 3] = 255; }
+    g.putImageData(img, 0, 0);
+    const chips = ['#8f9396', '#b9b4aa', '#6d7377', '#e9e6df', '#a9a197', '#5b6166'];
+    for (let n = 0; n < 2600; n++) {
+      const x = r() * S, y = r() * S, s = 1 + r() * r() * 7; g.fillStyle = chips[(r() * chips.length) | 0];
+      g.beginPath(); for (let k2 = 0; k2 < 5; k2++) { const a = k2 / 5 * Math.PI * 2 + r(); const rr = s * (0.6 + r() * 0.5); g[k2 ? 'lineTo' : 'moveTo']((x + Math.cos(a) * rr + S) % S, (y + Math.sin(a) * rr + S) % S); } g.fill();
+    }
+    const h = new Float32Array(S * S).fill(0.5), rough = fbm(S, { octaves: 3, base: 4, seed: 53 });
+    return (cache[k] = {
+      map: tex(c, true),
+      roughnessMap: tex(toCanvas(S, i => { const v = (0.14 + rough[i] * 0.16) * 255; return [v, v, v]; }), false),
+      normalMap: tex(normalFrom(h, S, 0), false),
+    });
+  },
   // Stone / marble for vanities and the bar top
   marble(colorA = '#a59c8e', colorB = '#d8d2c6') {
     const k = 'marble' + colorA; if (cache[k]) return cache[k];
