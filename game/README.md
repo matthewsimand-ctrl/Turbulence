@@ -17,7 +17,7 @@ Then open [http://localhost:8000](http://localhost:8000). The Three.js module is
 - **WASD** to move; **mouse** to look; **Space** to jump.
 - Aim at anything you can use and a prompt at the bottom of the screen says what it is and which key to press. Press **E** to read it close up; **E** or **Escape** puts it down.
 - Press **T** to raise the boarding pass; press **T** again to pocket it.
-- Press **G** to switch ambient occlusion off or on (it turns itself off if the frame rate is low).
+- Press **G** to cycle graphics quality (ultra, high, medium, low). The game starts on high and steps down by itself if the frame rate drops; a choice made with G is remembered.
 - Press **E** on the gate agent to use the podium keypad. Click its keys or type the seat; **Backspace** deletes, **Enter** submits, **Escape** leaves the keypad. Click the scene to look around again.
 
 ## Puzzle

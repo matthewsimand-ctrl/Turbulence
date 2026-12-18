@@ -8,6 +8,8 @@ import { PICTURES, DIALS, WINDOWS, TAB_COLOURS, RAMP_ORDER, BIN_ANSWER, checkDia
 import { createIFE, TRAINING_CHANNEL } from './ife.js';
 import { SURFACES, boxUV, dress } from './surfaces.js';
 import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
+import { staticBatch, createQuality } from './perf.js';
+import { initAssets } from './assets.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -31,6 +33,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.85;
 host.appendChild(renderer.domElement);
+initAssets(renderer); // compressed GLB / KTX2 loading for high-detail models (see assets.js)
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.55;
@@ -1437,6 +1440,7 @@ function bathroom(side, z0, z1, y0, opts = {}) {
   crossWall(z1, lo, hi, y0, h, cabinMat.lavWall, level);
   // Door hinged at the aft side of the doorway; shut when locked, swung into the room when open
   const hinge = new THREE.Group(); hinge.position.set(inner, y0, mid + 0.4); world.add(hinge);
+  hinge.userData.noBatch = true;
   const door = box('Bathroom door', [0.04, 2.0, 0.8], [0, 1.0, -0.4], cabinMat.lavDoor, { parent: hinge });
   box('Door handle', [0.04, 0.03, 0.14], [-side * 0.04, 1.0, -0.68], M.chrome, { parent: hinge, cast: false });
   for (const f of [-1, 1]) {
@@ -1557,6 +1561,7 @@ function makeStairs() {
   const ropeSign = wallSign('Rope sign', [0, 1.35, 0.0], [0.7, 0.46], signTexture('UPPER DECK', { sub: 'Opens after take-off', size: 90, subSize: 50, w: 512, h: 336 }));
   world.remove(ropeSign); stand.add(ropeSign);
   remark(ropeSign, 'Read the sign', closedLine);
+  rope.userData.noBatch = stand.userData.noBatch = true;
   lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.55, S.z0 + 0.5, MAIN, () => { rope.visible = false; stand.visible = false; });
   wallSign('Upper deck sign', [cx + S.x1 + 0.005, 1.7, S.z1 - 1.0], [1.0, 0.4], signTexture('UPPER DECK · SKY BAR', { sub: 'Opens after take-off', size: 62, subSize: 46, w: 640, h: 256 }), Math.PI / 2);
 }
@@ -1795,6 +1800,7 @@ const BIN = { y0: 1.95, y1: 2.45 }; // overhead bin bottom and top
 function makeBinLock(faceX, zc, placardTex) {
   // Hinged door on the bin face; it swings up when the dials are right.
   const hinge = new THREE.Group(); hinge.position.set(faceX - 0.02, BIN.y1 - 0.01, zc); world.add(hinge);
+  hinge.userData.noBatch = true;
   box('Bin door 5D', [0.03, 0.47, 1.0], [0, -0.235, 0], cabinMat.bin, { parent: hinge });
   // The row placard rides on the door, right above seat 5D like every other row's
   if (placardTex) { const pl = wallSign('Row placard', [0, 0, 0], [0.26, 0.09], placardTex, -Math.PI / 2); world.remove(pl); hinge.add(pl); pl.position.set(-0.02, -0.06, 0); }
@@ -1894,6 +1900,7 @@ function cabinSign(pos, rot, size = [0.36, 0.11]) {
 function setSeatbeltSign(on) { for (const m of seatbeltSigns) { m.material.map = on ? SIGN_TEX.on : SIGN_TEX.off; m.material.needsUpdate = true; } }
 const AIRCRAFT_PARTS = [];
 const READING_LIGHTS = {};
+const CABIN_LIGHTS = [], TERMINAL_LIGHTS = []; // swapped by zone (see updateLightZone): only the lights near you are shaded
 const BOARDING_DOOR = { closed: false, close() {} };
 function setReadingLight(seat, on) {
   const lens = READING_LIGHTS[seat]; if (!lens) return;
@@ -2001,8 +2008,6 @@ function makeCabin() {
     merged('Cove lights', unit, coves, material('#ffffff', 0.4, 0, '#ffd9a6', 1.6));
     merged('Ceiling panel joints', unit, joints, material('#c9ccc8', 0.7, 0));
     merged('Air return grilles', unit, grilles, material('#3a3f46', 0.8, 0.2));
-    // Warm wash from the coves onto the ceiling and bins: two long, soft, shadowless lights per side
-    for (const s of [-1, 1]) for (const z of [-13.5, -8]) { const l = new THREE.PointLight('#ffd6a0', 2.2, 6, 2); l.position.set(cx + s * 2.3, MAIN_CEIL - 0.15, z); world.add(l); }
   }
   // Seats, passengers and row placards, straight from the seat map data
   let seed = 0;
@@ -2083,6 +2088,7 @@ function makeCabin() {
     }
     plane('Curtain sign', [ac, 1.55, curtainZ - 0.07], [0.5, 0.13], pinTex, [0, Math.PI, 0], curtains);
   }
+  curtains.userData.noBatch = true;
   lockable('economy', cx - 4.2, cx + 4.2, curtainZ - 0.06, curtainZ + 0.06, MAIN, () => { curtains.visible = false; });
   // A solid divider between the two curtains, up to the bulkhead
   rbox('Curtain divider wall', [1.1, MAIN_CEIL - 0.36, 0.12], [cx, (MAIN_CEIL - 0.36) / 2, curtainZ], panelMat2, 0.02);
@@ -2103,7 +2109,7 @@ function makeCabin() {
   for (const y of [1.0, 1.7]) box('Assist handle mount', [0.06, 0.03, 0.03], [jx - 0.19, y, door + dh + 0.04], M.chrome, { cast: false });
   // The boarding door itself: parked open outside the fuselage, swung forward against the skin, until it closes before take-off
   {
-    const leaf = new THREE.Group(); leaf.name = 'Boarding door'; world.add(leaf);
+    const leaf = new THREE.Group(); leaf.name = 'Boarding door'; leaf.userData.noBatch = true; world.add(leaf);
     const dw = 2 * dh + 0.08;
     rbox('Boarding door skin', [0.1, 2.3, dw], [0.05, 0, 0], M.fuselage, 0.04, leaf);
     rbox('Boarding door lining', [0.06, 2.18, dw - 0.12], [-0.03, 0, 0], liningMat, 0.03, leaf);
@@ -2129,7 +2135,7 @@ function makeCabin() {
   }
   // Ceiling light panels over the entry
   for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
-  for (const z of [-25.5, -21.5]) { const l = new THREE.PointLight('#dfe9ff', 5, 7, 2); l.position.set(cx + 0.6, MAIN_CEIL - 0.25, z); world.add(l); } // cool service light by the door and galley
+  { const l = new THREE.PointLight('#dfe9ff', 6, 8, 2); l.position.set(cx + 0.6, MAIN_CEIL - 0.25, -23.5); world.add(l); CABIN_LIGHTS.push(l); } // cool service light by the door and galley
   // Door vestibule: an enclosed bay at the door, with a forward partition (crew jumpseat and monitor) and the
   // Business bulkhead aft, so you step into a small lobby and not straight into the open cabin.
   const panelMat = material('#d9dcd8', 0.6, 0.05), leatherMat = material('#6e7378', 0.7, 0.05), bz = -17.7, fz = -21.3;
@@ -2249,8 +2255,9 @@ function makeCabin() {
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
   cabinSign([cx, 2.02, -2.42 - 0.07], [0, Math.PI, 0], [0.5, 0.156]);
   // Cabin lighting: main deck and upper deck
-  for (let z = -27; z < 6; z += 5.5) { const l = new THREE.PointLight('#ffe8cc', 6, 10, 2); l.position.set(cx, 2.45, z); world.add(l); }
-  for (let z = -25; z < 6; z += 6) { const l = new THREE.PointLight('#ffd7a3', 5, 9, 2); l.position.set(cx, AC.upperY + 2.1, z); world.add(l); }
+  // Five warm lights along the main deck (with the service light by the door: six, the same count as the terminal,
+  // so swapping light sets between zones never recompiles a shader). The upper deck stays on its glowing strips while it is closed.
+  for (const z of [-25, -17, -9, -1, 5]) { const l = new THREE.PointLight('#ffe8cc', 7, 11, 2); l.position.set(cx, 2.45, z); world.add(l); CABIN_LIGHTS.push(l); }
   AIRCRAFT_PARTS.push(...world.children.slice(cabinStart));
 }
 
@@ -2519,7 +2526,7 @@ sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normal
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 });
 scene.add(sun, sun.target);
 for (const [x, z] of [[-3, -6], [3, -6], [-3, 0], [3, 0], [-3, 6], [3, 6]]) {
-  const l = new THREE.PointLight('#fff8ec', 14, 12, 2); l.position.set(x, H - 0.4, z); scene.add(l);
+  const l = new THREE.PointLight('#fff8ec', 14, 12, 2); l.position.set(x, H - 0.4, z); scene.add(l); TERMINAL_LIGHTS.push(l);
 }
 
 // ---------------------------------------------------------------------------
@@ -2887,7 +2894,8 @@ function startTakeoff() {
   planeGroup.add(camera);
   // The jet bridge pulls away and the ramp clears: nothing may be left in the aircraft's path (the terminal itself is clear of the wingtip).
   // The old backdrop ring of mountains is replaced by the country built below.
-  for (const o of inTakeoffPath().out) if (o.name !== 'Terminal facade below gate level') o.visible = false;
+  for (const o of inTakeoffPath().out) if (o.name !== 'Terminal facade below gate level' && !o.userData.batched) o.visible = false;
+  for (const o of world.children) if (o.userData.takeoffHide) o.visible = false;
   for (const o of world.children) if (o.name === 'Mountain') o.visible = false;
   // The airfield and country ahead: runway with markings and lights, a parallel taxiway, hangars, fields, woods, a town and hills
   const G = APRON_Y, sc = new THREE.Object3D();
@@ -3134,6 +3142,16 @@ function animatePeople(now) {
     playVoice(); showCaption('Flight attendant', 'Welcome aboard, M. Vale! Please stow your bag in the bin above your seat before we close up. Business is straight down that aisle.');
   }
 }
+// Only the lights of the zone you are in are switched on: the terminal's six, or the aircraft's six. Both sets
+// are the same size, so the swap is free (no shader recompiles). The jet bridge counts as the terminal.
+const zonePos = new THREE.Vector3(); let lightZone = null;
+function updateLightZone() {
+  camera.getWorldPosition(zonePos);
+  const zone = flight || zonePos.x < AC.x + 5.2 ? 'aircraft' : 'terminal';
+  if (zone === lightZone) return; lightZone = zone;
+  for (const l of CABIN_LIGHTS) l.visible = zone === 'aircraft';
+  for (const l of TERMINAL_LIGHTS) l.visible = zone === 'terminal';
+}
 function tick() {
   requestAnimationFrame(tick);
   clock.update();
@@ -3156,7 +3174,7 @@ function tick() {
     l.position.x = THREE.MathUtils.damp(l.position.x, -1.75, 2.4, dt);
     r.position.x = THREE.MathUtils.damp(r.position.x, 1.75, 2.4, dt);
   }
-  watchFrameRate(dt); composer.render();
+  updateLightZone(); quality.tick(dt, controls.isLocked); composer.render();
 }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
@@ -3175,7 +3193,7 @@ window.__gate = {
   use() { interact(rayTarget(false)); },
   walkable(x, z, feet = 0) { return !blocked(x, z, feet); }, floorAt, get feetY() { return feetY; },
   get sky() { return skyscreen; },
-  get fx() { return { composer, gtao, renderer, scene, camera }; },
+  get fx() { return { composer, gtao, renderer, scene, camera, quality, BATCH }; },
   boardingDoor: BOARDING_DOOR,
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
@@ -3223,12 +3241,29 @@ gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings
 gtao.blendIntensity = 0.85;
 composer.addPass(gtao);
 composer.addPass(new OutputPass());
-// Keep the frame rate: if the first seconds of play run slow, ambient occlusion switches itself off. G toggles it.
-const perf = { frames: 0, time: 0, decided: false };
-function watchFrameRate(dt) {
-  if (perf.decided || !controls.isLocked) return;
-  perf.frames++; perf.time += dt;
-  if (perf.frames >= 180) { perf.decided = true; if (perf.time / perf.frames > 1 / 40) { gtao.enabled = false; console.info('Ambient occlusion off to keep the frame rate (press G to turn it back on).'); } }
-}
-addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive) { gtao.enabled = !gtao.enabled; perf.decided = true; showCaption('Graphics', `Ambient occlusion ${gtao.enabled ? 'on' : 'off'}`, 1500); } });
+// Static batching: every fixed, non-interactive piece is folded into one mesh per material (thousands of draw
+// calls become a few hundred). Things that move, hide or respond to you are left alone. Pieces cleared from the
+// runway at take-off, and the old mountain ring, get their own batches so they can still be hidden together.
+const BATCH = (() => {
+  const path = new Set(inTakeoffPath().out.filter(o => o.name !== 'Terminal facade below gate level'));
+  const aircraft = new Set(AIRCRAFT_PARTS), movers = new Set(PEOPLE_ANIM);
+  const report = [];
+  const result = staticBatch(world, {
+    skip: o => o === planeGroup || o.isLight || movers.has(o) || o.userData.noBatch,
+    bucketOf: top => aircraft.has(top) ? 'aircraft' : path.has(top) ? 'path' : top.name === 'Mountain' ? 'mountain' : 'world',
+  });
+  for (const { mesh, bucket } of result.merged) {
+    mesh.userData.batched = true;
+    if (bucket === 'aircraft') AIRCRAFT_PARTS.push(mesh);
+    if (bucket === 'path' || bucket === 'mountain') mesh.userData.takeoffHide = true;
+  }
+  const gone = new Set(result.removed);
+  for (let i = AIRCRAFT_PARTS.length - 1; i >= 0; i--) if (gone.has(AIRCRAFT_PARTS[i])) AIRCRAFT_PARTS.splice(i, 1);
+  return { ...result, report };
+})();
+
+// Quality: a preset for this machine (ultra, high, medium, low) that steps down by itself if the frame rate sags.
+// G cycles the presets by hand (and remembers your choice).
+const quality = createQuality({ renderer, composer, gtao, sun });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
 tick();
