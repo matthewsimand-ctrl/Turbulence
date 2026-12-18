@@ -10,3 +10,6 @@
 .intro-title{font:700 72px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#fff;margin:8px 0 4px}.intro-sub{font:500 13px 'DM Mono',monospace;letter-spacing:.14em;color:#e8eef0}
 .game-title{font-size:58px!important;letter-spacing:.07em!important}
 .start-screen{place-items:center start;padding-left:7vw;background:linear-gradient(90deg,rgba(3,11,16,.55),rgba(3,11,16,0) 60%);backdrop-filter:none}
+#caption{position:fixed;z-index:3;left:50%;bottom:19%;transform:translateX(-50%);max-width:min(720px,86vw);padding:12px 20px;border-radius:14px;background:rgba(9,20,38,.82);color:#f1f5f9;font:500 16px/1.45 Manrope,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#caption b{display:block;margin-bottom:2px;color:#f3b234;font:700 12px 'DM Mono',monospace;letter-spacing:.12em;text-transform:uppercase}
+#caption[hidden]{display:none}

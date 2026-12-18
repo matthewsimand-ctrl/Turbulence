@@ -253,7 +253,7 @@ const AC = { x: -23, cy: 2.6, r: 4.2, sy: 1.24, noseZ: -31.5, tailZ: 24, doorZ: 
 const WIN_PITCH = 0.8, WIN_Z0 = -16.1;
 const CABIN = {
   front: -31, back: 6, cockpitWall: -27.5, upperFront: -27,
-  rowZ(row) { return row <= 7 ? WIN_Z0 + 0.1 + (row - 1) * 2 * WIN_PITCH : WIN_Z0 + 0.1 + (18 + row - 10) * WIN_PITCH; },
+  rowZ(row) { return row <= 7 ? WIN_Z0 + 0.1 + (row - 1) * 2 * WIN_PITCH : -1.85 + (row - 10) * 1.1; }, // Economy: 1.1 m pitch so you can walk between rows
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
   business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
   economy: { A: -3.25, B: -2.72, C: -0.27, D: 0.27, E: 2.72, F: 3.25 },
@@ -647,7 +647,7 @@ function makeApronVehicles() {
     // Straight out from its key window, side-on, sized and placed to sit near eye level through that window
     const spec = {
       'catering truck': { dist: 9.5, scale: 1, dz: 1.0, h: 3.6 }, 'stair truck': { dist: 12, scale: 1.2, dz: 0.8, h: 2.4 }, 'traffic cone': { dist: 15, scale: 2.8, h: 0.5 },
-      'fuel truck': { dist: 13, scale: 1.3, h: 1.8 }, 'belt loader': { dist: 11, scale: 1.25, h: 2.0 }, 'baggage cart': { dist: 11, scale: 1.3, h: 1.0 },
+      'fuel truck': { dist: 11, scale: 1.0, h: 1.8 }, 'belt loader': { dist: 10, scale: 1.0, h: 2.0 }, 'baggage cart': { dist: 11, scale: 1.3, h: 1.0 },
     }[w.view];
     const g = new THREE.Group();
     g.position.set(AC.x + w.side * spec.dist, APRON_Y, keyWindowZ(w.seat) + (spec.dz || 0)); g.scale.setScalar(spec.scale);
@@ -1039,43 +1039,57 @@ const podMat = {
 function cabinPod(x, z, letter, name) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.name = name; world.add(g);
   const win = letter === 'A' || letter === 'D', dir = letter === 'A' || letter === 'B' ? -1 : 1; // -1 port, +1 starboard
-  if (win) g.rotation.y = -dir * 0.22; // angle toward the window
-  const so = win ? dir * 0.16 : dir * 0.08; // seat offset toward the window (or toward the aisle-side wall for the centre pair)
+  if (win) g.rotation.y = -dir * 0.1; // angled slightly toward the window
+  const so = win ? dir * 0.12 : dir * 0.06; // seat offset toward the window (or toward the aisle-side wall for the centre pair)
+  g.userData.seatX = so;
   const inner = new THREE.Group(); g.add(inner);
-  // Shell: back and the aisle-side wall full height, each with the blue trim along the top
-  const W = 1.04, D = 1.2, H = 1.18;
-  rbox(`${name} shell back`, [W, H, 0.07], [0, H / 2, 0.6], podMat.shell, 0.03, inner);
-  box(`${name} shell trim`, [W + 0.02, 0.045, 0.1], [0, H + 0.01, 0.6], podMat.trim, { parent: inner });
+  // Compact shell (local z -0.5 to 0.55) so there is a walkway between one pod's back and the next pod's ottoman
+  const W = 1.04, H = 1.18, zb = 0.52, zf = -0.48, D = zb - zf;
+  rbox(`${name} shell back`, [W, H, 0.06], [0, H / 2, zb], podMat.shell, 0.03, inner);
+  box(`${name} shell trim`, [W + 0.02, 0.045, 0.09], [0, H + 0.01, zb], podMat.trim, { parent: inner });
   const aisleSide = win ? -dir : dir; // side of the pod that faces the aisle
-  rbox(`${name} shell side`, [0.06, H - 0.08, D], [aisleSide * W / 2, (H - 0.08) / 2, 0.02], podMat.shell, 0.025, inner);
-  box(`${name} shell side trim`, [0.08, 0.045, D], [aisleSide * W / 2, H - 0.06, 0.02], podMat.trim, { parent: inner });
-  // Low wall on the other side (window side, or the shared divider for the centre pair)
-  rbox(`${name} low wall`, [0.05, 0.72, D - 0.1], [-aisleSide * W / 2, 0.36, 0.02], podMat.shellDark, 0.02, inner);
-  // Side console with a reading lamp and a slide-out table, on the aisle side of window pods
+  rbox(`${name} shell side`, [0.06, H - 0.08, D], [aisleSide * W / 2, (H - 0.08) / 2, (zb + zf) / 2], podMat.shell, 0.025, inner);
+  box(`${name} shell side trim`, [0.08, 0.045, D], [aisleSide * W / 2, H - 0.06, (zb + zf) / 2], podMat.trim, { parent: inner });
+  rbox(`${name} low wall`, [0.05, 0.72, D - 0.06], [-aisleSide * W / 2, 0.36, (zb + zf) / 2], podMat.shellDark, 0.02, inner);
   if (win) {
-    rbox(`${name} console`, [0.26, 0.68, 0.9], [aisleSide * 0.34, 0.34, -0.05], podMat.console, 0.03, inner);
-    box(`${name} side table`, [0.3, 0.03, 0.42], [aisleSide * 0.34, 0.7, -0.25], podMat.table, { parent: inner });
-    cylinder(`${name} lamp`, 0.05, 0.06, 0.12, [aisleSide * 0.34, 0.78, 0.25], podMat.lamp, 14, inner);
+    rbox(`${name} console`, [0.2, 0.66, 0.7], [aisleSide * 0.36, 0.33, -0.08], podMat.console, 0.03, inner);
+    box(`${name} side table`, [0.24, 0.03, 0.36], [aisleSide * 0.36, 0.68, -0.2], podMat.table, { parent: inner });
+    cylinder(`${name} lamp`, 0.045, 0.055, 0.11, [aisleSide * 0.36, 0.76, 0.18], podMat.lamp, 14, inner);
   }
-  // The seat itself
-  rbox(`${name} seat base`, [0.56, 0.32, 0.6], [so, 0.18, 0.02], M.darkSteel, 0.03, inner);
-  rbox(`${name} cushion`, [0.6, 0.16, 0.66], [so, 0.42, 0], podMat.cushion, 0.06, inner);
-  const back = rbox(`${name} seat back`, [0.6, 0.78, 0.16], [so, 0.86, 0.4], podMat.cushion, 0.07, inner); back.rotation.x = 0.16;
-  rbox(`${name} headrest`, [0.5, 0.24, 0.12], [so, 1.33, 0.46], podMat.head, 0.05, inner);
-  for (const s of [-1, 1]) box(`${name} seatbelt`, [0.06, 0.012, 0.5], [so + s * 0.12, 0.51, -0.05], podMat.belt, { parent: inner, cast: false });
-  box(`${name} buckle`, [0.08, 0.02, 0.05], [so, 0.515, -0.28], M.chrome, { parent: inner, cast: false });
-  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.08, 0.06, 0.55], [so + s * 0.34, 0.62, 0], podMat.head, 0.025, inner);
-  // Ottoman / footwell in front
-  rbox(`${name} ottoman`, [0.5, 0.36, 0.34], [so, 0.18, -0.72], podMat.shellDark, 0.04, inner);
+  rbox(`${name} seat base`, [0.54, 0.32, 0.56], [so, 0.18, 0.06], M.darkSteel, 0.03, inner);
+  rbox(`${name} cushion`, [0.58, 0.16, 0.6], [so, 0.42, 0.02], podMat.cushion, 0.06, inner);
+  const back = rbox(`${name} seat back`, [0.58, 0.76, 0.14], [so, 0.86, 0.38], podMat.cushion, 0.07, inner); back.rotation.x = 0.14;
+  rbox(`${name} headrest`, [0.48, 0.24, 0.12], [so, 1.31, 0.42], podMat.head, 0.05, inner);
+  for (const s of [-1, 1]) box(`${name} seatbelt`, [0.06, 0.012, 0.46], [so + s * 0.12, 0.51, -0.02], podMat.belt, { parent: inner, cast: false });
+  box(`${name} buckle`, [0.08, 0.02, 0.05], [so, 0.515, -0.24], M.chrome, { parent: inner, cast: false });
+  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.07, 0.06, 0.5], [so + s * 0.33, 0.62, 0.04], podMat.head, 0.025, inner);
+  rbox(`${name} ottoman`, [0.46, 0.34, 0.2], [so, 0.17, -0.38], podMat.shellDark, 0.04, inner);
+  // On the back of the shell, for whoever sits behind: a seat-back TV, a folded tray table and a seat pocket
+  seatBackKit(inner, 0, zb + 0.035, 1.0, 0.36, name);
   return g;
+}
+// Seat-back screen (blank until a later puzzle uses it), folded tray table and stowage pocket, on a seat back facing +z
+const seatScreens = {};
+const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0', 0.4, 0.4), pocket: material('#3a4150', 0.9, 0) };
+function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
+  const sw = screenW, sh = screenW * 0.6;
+  rbox(`${name} screen bezel`, [sw + 0.04, sh + 0.04, 0.025], [x, screenY, z], M.black, 0.01, parent);
+  const tex = screenTexture('EV AIR', [{ text: 'Welcome aboard', size: 40 }], { titleSize: 70 });
+  const scr = plane(`${name} seat-back screen`, [x, screenY, z + 0.014], [sw, sh], tex, [0, 0, 0], parent);
+  scr.material.side = THREE.FrontSide; scr.userData.seat = name.replace('Seat ', '');
+  seatScreens[scr.userData.seat] = scr;
+  box(`${name} tray table`, [sw + 0.06, sw * 0.62, 0.02], [x, screenY - sh / 2 - 0.05 - sw * 0.31, z + 0.005], kitMat.tray, { parent, cast: false });
+  box(`${name} tray latch`, [0.05, 0.02, 0.02], [x, screenY - sh / 2 - 0.06, z + 0.018], kitMat.latch, { parent, cast: false });
+  box(`${name} seat pocket`, [sw + 0.02, 0.16, 0.03], [x, pocketY, z + 0.01], kitMat.pocket, { parent, cast: false });
+  box(`${name} pocket card`, [0.1, 0.05, 0.005], [x - 0.05, pocketY + 0.09, z + 0.022], M.white, { parent, cast: false });
 }
 // Shared console between the centre pair, with a raised privacy divider
 function centrePairConsole(x, z) {
-  rbox('Centre console', [0.28, 0.66, 0.95], [x, 0.33, z - 0.05], podMat.console, 0.03);
-  box('Centre side table', [0.32, 0.03, 0.4], [x, 0.68, z - 0.3], podMat.table);
-  rbox('Privacy divider', [0.04, 0.5, 0.9], [x, 0.98, z - 0.02], podMat.shell, 0.015);
-  box('Privacy divider trim', [0.06, 0.035, 0.9], [x, 1.24, z - 0.02], podMat.trim);
-  for (const dx of [-0.08, 0.08]) cylinder('Console lamp', 0.04, 0.05, 0.1, [x + dx, 0.75, z + 0.3], podMat.lamp, 12);
+  rbox('Centre console', [0.26, 0.66, 0.8], [x, 0.33, z], podMat.console, 0.03);
+  box('Centre side table', [0.3, 0.03, 0.36], [x, 0.68, z - 0.2], podMat.table);
+  rbox('Privacy divider', [0.04, 0.5, 0.8], [x, 0.98, z], podMat.shell, 0.015);
+  box('Privacy divider trim', [0.06, 0.035, 0.8], [x, 1.24, z], podMat.trim);
+  for (const dx of [-0.08, 0.08]) cylinder('Console lamp', 0.04, 0.05, 0.1, [x + dx, 0.75, z + 0.25], podMat.lamp, 12);
 }
 
 function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
@@ -1089,6 +1103,7 @@ function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
   rbox(`${name} headrest`, [d.w * 0.8, 0.18, 0.1], [0, d.head, d.backZ + 0.07], business ? cabinMat.bizShell : mat, 0.04, g);
   if (!business) {
     for (const s of [-1, 1]) box(`${name} armrest`, [0.05, 0.05, d.depth * 0.7], [s * (d.w / 2 + 0.02), 0.6, 0], M.darkSteel, { parent: g });
+    seatBackKit(g, 0, d.backZ + 0.1, 0.98, 0.22, name, 0.56);
     return g;
   }
   // Business: a cream privacy shell with walnut trim, padded armrests, a cushion, and a reading lamp between pairs
@@ -1108,6 +1123,7 @@ function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
 }
 // A low-poly but properly proportioned person, facing +z, feet at y = 0 (standing) or hips on a seat at y = 0.55 (seated).
 // opts: { seated, skin, hair, hairStyle: 'short' | 'long' | 'bun' | 'bald', top, bottom, shoes, scarf, female, tall }
+const PEOPLE_ANIM = []; // every figure gets a little life: breathing, glances, a slight sway
 const humanMats = new Map();
 const hmat = (c, r = 0.7) => { const k = c + r; if (!humanMats.has(k)) humanMats.set(k, material(c, r, 0)); return humanMats.get(k); };
 const limbGeo = new Map();
@@ -1135,6 +1151,7 @@ function humanFigure(opts = {}) {
   // Neck and head
   limb('Neck', V(0, chestY - 0.02, -lean * 1.6), V(0, neckY + 0.04, -lean * 1.8), 0.045, skin, g);
   const head = new THREE.Group(); head.position.set(0, headY, -lean * 2); g.add(head);
+  g.userData.head = head; g.userData.torso = torso; g.userData.phase = Math.random() * 10; g.userData.seated = seated; PEOPLE_ANIM.push(g);
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), skin); skull.scale.set(0.92, 1.18, 1.0); skull.castShadow = true; head.add(skull);
   const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), skin); jaw.position.set(0, -0.055, 0.02); jaw.scale.set(1, 0.9, 1); head.add(jaw);
   for (const s of [-1, 1]) {
@@ -1152,14 +1169,18 @@ function humanFigure(opts = {}) {
     if (style === 'long') { const back = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.24, 0.07), hair); back.position.set(0, -0.08, -0.07); head.add(back); }
     if (style === 'bun') { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), hair); bun.position.set(0, 0.07, -0.1); head.add(bun); }
   } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.104, 14, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.2), hair); fringe.scale.set(0.95, 1.18, 1.04); head.add(fringe); }
-  // Arms: shoulder, elbow, wrist
+  // Arms: shoulder, elbow, wrist. Standing arms hang from a shoulder pivot so they can move (gestures, idle sway).
+  g.userData.arms = {};
   for (const s of [-1, 1]) {
     const sh = V(s * (shW + 0.02), chestY - 0.04, -lean * 1.6);
     const el = seated ? V(s * (shW + 0.06), hipY + 0.2, 0.06) : V(s * (shW + 0.05), chestY - 0.3, -0.01);
     const wr = seated ? V(s * (hipW + 0.1), hipY + 0.12, 0.3) : V(s * (shW + 0.04), chestY - 0.55, 0.03);
-    limb('Upper arm', sh, el, 0.042, top, g);
-    limb('Forearm', el, wr, 0.035, opts.shortSleeves ? skin : top, g);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), skin); hand.scale.set(0.7, 1.1, 0.9); hand.position.copy(wr).add(V(0, seated ? 0 : -0.05, seated ? 0.05 : 0)); g.add(hand);
+    const arm = new THREE.Group(); arm.position.copy(seated ? V(0, 0, 0) : sh); g.add(arm);
+    const o = seated ? V(0, 0, 0) : sh;
+    limb('Upper arm', sh.clone().sub(o), el.clone().sub(o), 0.042, top, arm);
+    limb('Forearm', el.clone().sub(o), wr.clone().sub(o), 0.035, opts.shortSleeves ? skin : top, arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), skin); hand.scale.set(0.7, 1.1, 0.9); hand.position.copy(wr).sub(o).add(V(0, seated ? 0 : -0.05, seated ? 0.05 : 0)); arm.add(hand);
+    g.userData.arms[s] = arm;
   }
   // Legs: hip, knee, ankle, then a shoe
   for (const s of [-1, 1]) {
@@ -1452,7 +1473,10 @@ function cabinWindow(side, z, open, tabHex) {
   const g = new THREE.Group(); g.position.copy(f.position); g.quaternion.copy(f.quaternion); g.name = 'Cabin window'; world.add(g);
   const pane = new THREE.Mesh(windowPaneGeo, paneInMat); pane.position.z = -0.04; pane.name = 'Window pane'; g.add(pane);
   const shade = new THREE.Mesh(shadeGeo, shadeMat); shade.position.set(0, SHADE_H / 2, 0.004); shade.name = 'Window shade'; g.add(shade);
-  const tab = box('Shade pull tab', [0.1, 0.035, 0.02], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0), { parent: g, cast: false });
+  const tab = box('Shade pull tab', tabHex ? [WIN.w + 0.02, 0.06, 0.022] : [0.1, 0.035, 0.02], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0, tabHex || '#000000', tabHex ? 0.25 : 0), { parent: g, cast: false });
+  if (tabHex) { // a coloured dot sticker above key windows, so they stand out down the cabin
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), new THREE.MeshBasicMaterial({ color: tabHex })); dot.position.set(0, WIN.h / 2 + 0.1, 0.02); dot.name = 'Window colour sticker'; g.add(dot);
+  }
   const s = { group: g, shade, tab, open, t: open ? 1 : 0, side, z };
   g.userData.kind = 'window'; g.userData.shade = s;
   updateShade(s); shades.push(s);
@@ -1469,14 +1493,15 @@ function toggleShade(s) { s.open = !s.open; updateShade(s); }
 let peering = null;
 function startPeer(s) {
   const p = s.group.position, out = Math.sign(p.x - AC.x);
-  peering = { shade: s, pos: camera.position.clone(), quat: camera.quaternion.clone() };
+  peering = { shade: s, pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov };
+  camera.fov = 40; camera.updateProjectionMatrix(); // a narrower view frames just the vehicle parked outside this window
   camera.position.set(p.x - out * 0.18, p.y + 0.03, p.z);
   const key = KEY_VIEWS.find(k => k.side === s.side && Math.abs(k.z - s.z) < 0.05);
   if (key) camera.lookAt(key.at); else camera.lookAt(p.x + out * 10, p.y - 2.6, p.z);
 }
 function endPeer() {
   if (!peering) return;
-  camera.position.copy(peering.pos); camera.quaternion.copy(peering.quat); peering = null;
+  camera.position.copy(peering.pos); camera.quaternion.copy(peering.quat); camera.fov = peering.fov; camera.updateProjectionMatrix(); peering = null;
 }
 function animateShades(dt) {
   for (const s of shades) {
@@ -1496,6 +1521,43 @@ const dialTextures = DIALS.map(d => PICTURES.map(p => canvasTexture((g, w, h) =>
   drawPicture(g, p, w / 2, h / 2 + 18, 150);
   g.fillStyle = '#2b3446'; g.font = '700 40px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(d.label, w / 2, 66);
 }, 256, 256)));
+// Paint each dial picture from the real apron vehicle: render it alone, side-on, into the dial card, with its name,
+// so what you see out of the window is exactly what is on the lock.
+function paintDialSnapshots() {
+  const size = 256, rt = new THREE.WebGLRenderTarget(size, size, { samples: 4 });
+  const tmp = new THREE.Scene();
+  tmp.add(new THREE.HemisphereLight('#ffffff', '#8a8f96', 2.2));
+  const sun = new THREE.DirectionalLight('#ffffff', 2.4); sun.position.set(4, 8, 10); tmp.add(sun);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
+  const pixels = new Uint8Array(size * size * 4);
+  const shots = {};
+  for (const name of PICTURES) {
+    const src = world.getObjectByName(`Apron ${name}`);
+    if (!src) continue;
+    const c = src.clone(); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); c.scale.setScalar(1); tmp.add(c);
+    const box3 = new THREE.Box3().setFromObject(c), mid = box3.getCenter(new THREE.Vector3()), dim = box3.getSize(new THREE.Vector3());
+    const span = Math.max(dim.x, dim.y) * 0.62, dist = span / Math.tan(THREE.MathUtils.degToRad(15));
+    cam.position.set(mid.x + dist * 0.25, mid.y + dist * 0.12, mid.z + dist); cam.lookAt(mid);
+    renderer.setRenderTarget(rt); renderer.setClearColor('#f7f6f1', 1); renderer.clear(); renderer.render(tmp, cam);
+    renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
+    const cv = document.createElement('canvas'); cv.width = cv.height = size;
+    const img = cv.getContext('2d').createImageData(size, size);
+    for (let y = 0; y < size; y++) img.data.set(pixels.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);
+    cv.getContext('2d').putImageData(img, 0, 0);
+    shots[name] = cv; tmp.remove(c);
+  }
+  renderer.setRenderTarget(null); renderer.setClearColor('#000000', 0); rt.dispose();
+  DIALS.forEach((d, i) => PICTURES.forEach((p, v) => {
+    const t = dialTextures[i][v], cv = t.image, g = cv.getContext('2d'), w = cv.width, h = cv.height;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#2b3446'; g.beginPath(); g.roundRect(0, 0, w, h, 34); g.fill();
+    g.fillStyle = '#f7f6f1'; g.beginPath(); g.roundRect(22, 22, w - 44, h - 44, 22); g.fill();
+    if (shots[p]) g.drawImage(shots[p], 30, 62, w - 60, w - 60 - 40); else drawPicture(g, p, w / 2, h / 2 + 18, 150);
+    g.fillStyle = '#2b3446'; g.font = '700 40px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(d.label, w / 2, 62);
+    g.font = '700 24px "Segoe UI", Arial, sans-serif'; g.fillText(p.toUpperCase(), w / 2, h - 34);
+    t.needsUpdate = true;
+  }));
+}
 function binPlateTexture(open) {
   return canvasTexture((g, w, h) => {
     g.fillStyle = '#1d2a44'; g.fillRect(0, 0, w, h);
@@ -1636,7 +1698,7 @@ function makeCabin() {
         }
         if (`${row}${L}` === ANSWER) { scene.userData.mySeat = seat; seat.userData.kind = 'seat'; seat.userData.label = `Take your seat, ${ANSWER}`; }
         // Each pod blocks on its own
-        if (business) block(cx + xs[L] - 0.56, cx + xs[L] + 0.56, z - 0.92, z + 0.66, ...MAIN);
+        if (business) { block(cx + xs[L] - 0.55, cx + xs[L] + 0.55, z - 0.3, z + 0.56, ...MAIN); block(cx + xs[L] - 0.55, cx + xs[L] + 0.55, z - 0.5, z - 0.3, ...MAIN); }
       }
       sections.forEach((sec, si) => {
         const label = signTexture(`${row}  ${sec.split('').join(' ')}`, { size: 96 });
@@ -1651,7 +1713,7 @@ function makeCabin() {
         const sx = sec.split('').map(L => xs[L]), lo = Math.min(...sx) - half, hi = Math.max(...sx) + half;
         if (si > 0) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
         if (si < sections.length - 1) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
-        block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.33, z + 0.33, ...MAIN);
+        block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.25, z + 0.28, ...MAIN);
       });
     }
   }
@@ -1662,11 +1724,11 @@ function makeCabin() {
   // Full-size bathrooms where the seat map puts the lavatories. All locked for now.
   bathroom(-1, -20.6, -17.8, 0, { lock: 'lavForward' });
   bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort', inner: 2.5 }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard', inner: 2.5 });
-  bathroom(-1, 2.6, 5.4, 0, { lock: 'lavAftPort' }); bathroom(1, 2.6, 5.4, 0, { lock: 'lavAftStarboard' });
+  bathroom(-1, 3.0, 5.8, 0, { lock: 'lavAftPort' }); bathroom(1, 3.0, 5.8, 0, { lock: 'lavAftStarboard' });
   // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains drawn across both aisles.
   // Economy stays closed until the curtains open.
   const curtainZ = -2.42;
-  const goldMat = material('#c9a23a', 0.75, 0.05);
+  const goldMat = material('#c9a23a', 0.75, 0.05), panelMat2 = material('#d9dcd8', 0.6, 0.05);
   rbox('Divider bulkhead', [2 * ECO_EDGE + 0.1, 0.34, 0.16], [cx, MAIN_CEIL - 0.19, curtainZ], cabinMat.bin, 0.03);
   const exitTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h);
@@ -1692,7 +1754,10 @@ function makeCabin() {
     plane('Curtain sign', [ac, 1.55, curtainZ - 0.07], [0.5, 0.13], pinTex, [0, Math.PI, 0], curtains);
   }
   lockable('economy', cx - 4.2, cx + 4.2, curtainZ - 0.06, curtainZ + 0.06, MAIN, () => { curtains.visible = false; });
-  hangingSign('Economy sign', [cx, 2.0, curtainZ - 0.7], [1.0, 0.24], signTexture('ECONOMY  10 – 14', { size: 70 }), Math.PI, null, signTexture('BUSINESS  1 – 7', { size: 70 }));
+  // A solid divider between the two curtains, up to the bulkhead
+  rbox('Curtain divider wall', [1.1, MAIN_CEIL - 0.36, 0.12], [cx, (MAIN_CEIL - 0.36) / 2, curtainZ], panelMat2, 0.02);
+  block(cx - 0.55, cx + 0.55, curtainZ - 0.06, curtainZ + 0.06, ...MAIN);
+  wallSign('Divider sign', [cx, 1.6, curtainZ - 0.065], [0.62, 0.16], signTexture('ECONOMY  10 – 14', { size: 70 }), Math.PI);
   crossWall(back, cx - 4.1, cx + 4.1, 0, MAIN_CEIL, cabinMat.wall, MAIN, 'Main deck aft wall');
 
   // Entry: a deep cream door lining with blue latch fittings and an assist handle, like a real boarding door
@@ -1780,7 +1845,7 @@ function makeCabin() {
   ], { bg: '#f7f5ee', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' }), 'Read the crew card');
   block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
   const fa = humanFigure({ skin: '#e1b899', hair: '#2a1d14', hairStyle: 'short', top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4', tall: true });
-  fa.position.set(cx + 1.15, 0, door + 1.0); fa.rotation.y = Math.PI * 0.6; world.add(fa);
+  fa.position.set(cx + 1.15, 0, door + 1.0); fa.rotation.y = Math.PI * 0.55; world.add(fa); scene.userData.attendant = fa;
   const faCard = paperTexture('Welcome aboard EV-312', [
     { text: 'Good evening, M. Vale.', size: 44 },
     { text: 'Business is rows 1 to 7, just aft of here.', size: 38 },
@@ -1817,11 +1882,15 @@ function makePodium() {
   const monitor = plane('Agent monitor', [1.95, 1.62, -7.02], [0.88, 0.54], screenTexture('Gate agent'));
   monitor.userData.kind = 'agent'; monitor.userData.label = 'Talk to the gate agent';
   scene.userData.monitor = monitor;
+  const keypadStart = world.children.length; // the seat keypad stays hidden until you first talk to the agent
   rbox('Keypad panel', [0.95, 0.86, 0.05], [3.25, 1.66, -7.05], M.black, 0.02);
   const layout = [['1', '2', '3', '4'], ['5', '6', '7', '8'], ['9', '0', 'A', 'B'], ['C', 'D', 'E', 'F']];
   layout.forEach((row, r) => row.forEach((label, c) => addKey(label, [2.92 + c * 0.22, 1.98 - r * 0.15, -7.0])));
   addKey('CLEAR', [3.03, 1.37, -7.0]);
   addKey('ENTER', [3.47, 1.37, -7.0], 'enter');
+  const keypad = new THREE.Group(); keypad.name = 'Seat keypad'; keypad.visible = false;
+  for (const o of world.children.slice(keypadStart)) keypad.add(o);
+  world.add(keypad); scene.userData.keypad = keypad;
 
   // Agent figure
   const agent = humanFigure({ skin: '#c99a76', hair: '#3a2a1e', hairStyle: 'bun', top: '#13294f', bottom: '#0f1f3d', scarf: '#f3b234', shirt: '#eef1f4', female: true });
@@ -2068,6 +2137,7 @@ makeOutside();
 makeGate();
 makeJetBridge();
 makeCabin();
+paintDialSnapshots();
 makePodium();
 makeSeating();
 makeBar();
@@ -2103,7 +2173,7 @@ function showInspect(tex) {
   if (wid > maxW) { wid = maxW; hgt = maxW / aspect; }
   inspectFace.material.map = tex; inspectFace.material.needsUpdate = true;
   inspectFace.scale.set(wid, hgt, 1); inspectFace.visible = true;
-  ticketGroup.visible = false; inspecting = tex;
+  pocketTicket(); inspecting = tex;
 }
 function hideInspect() { inspectFace.visible = false; inspecting = null; }
 
@@ -2127,7 +2197,7 @@ function say(lines) { agentLines = lines; renderMonitor(); }
 
 function openTerminal() {
   if (checkedIn) { say(['You\'re all set, M. Vale.', 'Door\'s open. Seat 5D.']); return; }
-  terminalActive = true; hideInspect(); controls.unlock(); renderer.domElement.style.cursor = 'default';
+  terminalActive = true; hideInspect(); controls.unlock(); renderer.domElement.style.cursor = 'default'; scene.userData.keypad.visible = true;
   if (agentLines[0].startsWith('Gate 03')) say(AGENT_LINES.greet); else renderMonitor();
 }
 function closeTerminal() { terminalActive = false; typedSeat = ''; renderMonitor(); }
@@ -2150,16 +2220,24 @@ function submitSeat() {
     const sign = scene.userData.gateSign;
     sign.material.map = screenTexture('EV-312 · HALIFAX', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
-    // Short reveal: after the agent's line, turn the view to the gate doors as they slide open.
+    // The view turns to the gate doors as they slide open once the pass is pocketed.
     // Take the mouse back right away (this runs inside the Enter key or click, so the browser allows it)
     controls.lock(); renderer.domElement.style.cursor = 'none';
-    const start = performance.now() + 600;
-    const vantage = new THREE.Vector3(0.9, EYE, -4.4);
-    doorReveal = { start, end: start + 1900, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
+    // The gate doors open once the pass is put away (T), see pocketTicket
+    pendingReveal = true;
     return;
   }
   retryAt = performance.now() + 3500; retrySecondsShown = 4;
   say(AGENT_LINES[result.reason] || AGENT_LINES.unknown);
+}
+let pendingReveal = false;
+function pocketTicket() {
+  ticketGroup.visible = false;
+  if (!pendingReveal) return;
+  pendingReveal = false;
+  const start = performance.now() + 400;
+  const vantage = new THREE.Vector3(0.9, EYE, -4.4);
+  doorReveal = { start, end: start + 1900, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -2181,7 +2259,7 @@ function updatePrompt() {
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
   if (target) return setPrompt(`<kbd>E</kbd> ${target.userData.label}`);
-  if (ticketGroup.visible) return setPrompt('<kbd>T</kbd> put away your boarding pass');
+  if (ticketGroup.visible) return setPrompt(pendingReveal ? '<kbd>T</kbd> pocket your boarding pass and board' : '<kbd>T</kbd> put away your boarding pass');
   setPrompt('');
 }
 
@@ -2220,8 +2298,8 @@ let seated = false;
 function sitDown() {
   const seat = scene.userData.mySeat;
   seated = true; hideInspect(); ticketGroup.visible = false; target = null;
-  camera.position.copy(seat.localToWorld(new THREE.Vector3(0.16, 1.2, 0.08)));
-  camera.lookAt(seat.localToWorld(new THREE.Vector3(0.16, 0.95, -3)));
+  camera.position.copy(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.2, 0.08)));
+  camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 0.95, -3)));
   const ife = scene.userData.ife;
   ife.material.map = screenTexture('Welcome aboard, M. Vale', [{ text: 'Seat 5D · EV-312 to Halifax', color: '#7fe3d8', size: 40 }, { text: 'Bag stowed. Room 03 coming soon', size: 36 }], { titleSize: 54 });
   ife.material.needsUpdate = true;
@@ -2303,8 +2381,8 @@ addEventListener('keydown', e => {
     return;
   }
   const k = e.key.toLowerCase();
-  if (k === 't') { hideInspect(); ticketGroup.visible = !ticketGroup.visible; return; }
-  if (e.key === 'Escape') { hideInspect(); ticketGroup.visible = false; return; }
+  if (k === 't') { hideInspect(); if (ticketGroup.visible) pocketTicket(); else ticketGroup.visible = true; return; }
+  if (e.key === 'Escape') { hideInspect(); pocketTicket(); return; }
   if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
   if (k === 'q' && target?.userData.kind === 'window' && target.userData.shade.open) { toggleShade(target.userData.shade); return; }
   if (k === 'e') { if (inspecting) hideInspect(); else if (seated) standUp(); else if (target) interact(target); return; }
@@ -2316,7 +2394,7 @@ addEventListener('keyup', e => keys.delete(e.code));
 // ---------------------------------------------------------------------------
 // Movement and collisions
 // ---------------------------------------------------------------------------
-const RADIUS = 0.3, EYE = 1.66;
+const RADIUS = 0.2, EYE = 1.66;
 let feetY = 0; // height of the floor the player is standing on (0 main deck / terminal, AC.upperY upper deck)
 // Walkable floor areas, already inset by the player's radius, each at a floor height. The bridge and cabin open once checked in.
 const AREAS = [
@@ -2386,6 +2464,38 @@ function updateDoorReveal() {
   if (now >= doorReveal.end) doorReveal = null;
   return true;
 }
+// People idle motion, the attendant's point, and the boarding greeting
+const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
+let captionUntil = 0, greeted = false;
+function showCaption(who, text, ms = 6500) { caption.innerHTML = `<b>${who}</b>${text}`; caption.hidden = false; captionUntil = performance.now() + ms; }
+const POINT_DIR = new THREE.Vector3(-0.82, 0.12, 0.56).normalize(), DOWN = new THREE.Vector3(0, -1, 0);
+const pointQ = new THREE.Quaternion().setFromUnitVectors(DOWN, POINT_DIR), restQ = new THREE.Quaternion();
+function animatePeople(now) {
+  const t = now / 1000;
+  for (const p of PEOPLE_ANIM) {
+    const ph = p.userData.phase, head = p.userData.head;
+    p.userData.torso.scale.y = 1 + 0.018 * Math.sin(t * 1.7 + ph);
+    head.rotation.y = 0.22 * Math.sin(t * 0.23 + ph) + 0.12 * Math.sin(t * 0.61 + ph * 2);
+    head.rotation.x = 0.05 * Math.sin(t * 0.4 + ph);
+    if (!p.userData.seated) {
+      for (const s of [-1, 1]) if (!(p.userData.pointing && s === -1)) p.userData.arms[s].rotation.x = 0.04 * Math.sin(t * 0.9 + ph + s);
+      p.rotation.z = 0.012 * Math.sin(t * 0.5 + ph);
+    }
+    if (p.userData.pointing) { // raise the arm down the aisle, hold, then lower it
+      const k = (now - p.userData.pointing) / 1000, up = Math.min(1, k / 0.6) * (k > 5 ? Math.max(0, 1 - (k - 5) / 0.8) : 1);
+      p.userData.arms[-1].quaternion.slerpQuaternions(restQ, pointQ, up * up * (3 - 2 * up));
+      head.rotation.y = up * 0.6 + (1 - up) * head.rotation.y; // glance down the aisle while pointing
+      if (k > 6) p.userData.pointing = 0;
+    }
+  }
+  if (captionUntil && now > captionUntil) { caption.hidden = true; captionUntil = 0; }
+  // The attendant greets you as you step aboard
+  const fa = scene.userData.attendant;
+  if (!greeted && fa && checkedIn && camera.position.x > AC.x + 1.2 && camera.position.x < AC.x + 4 && Math.abs(camera.position.z - AC.doorZ) < 1.2) {
+    greeted = true; fa.userData.pointing = now;
+    showCaption('Flight attendant', 'Welcome aboard, M. Vale! Please stow your bag in the bin above your seat before we close up. Business is straight down that aisle.');
+  }
+}
 function tick() {
   requestAnimationFrame(tick);
   clock.update();
@@ -2400,6 +2510,7 @@ function tick() {
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   reticle.hidden = terminalActive || !!doorReveal || introT >= 0;
+  animatePeople(performance.now());
   updatePrompt();
   animateShades(dt);
   if (doorsOpening) {
