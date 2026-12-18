@@ -1225,7 +1225,7 @@ function humanFigure(opts = {}) {
     for (const s of [-1, 1]) { const side = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), hair); side.scale.set(0.5, 1, 1.2); side.position.set(s * 0.082, 0.02, -0.025); hd.add(side); }
     if (style === 'long') { const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.16, 6, 14), hair); back.scale.set(1.15, 1, 0.55); back.position.set(0, -0.08, -0.06); hd.add(back); }
     if (style === 'bun') { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), hair); bun.position.set(0, 0.04, -0.115); hd.add(bun); }
-  } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.101, 18, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.16), hair); fringe.scale.set(0.93, 1.12, 1.03); hd.add(fringe); }
+  } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.101, 18, 8, Math.PI * 1.05, Math.PI * 0.9, Math.PI * 0.36, Math.PI * 0.16), hair); /* a band of short hair round the back of the head, above the ears */ fringe.scale.set(0.93, 1.12, 1.03); hd.add(fringe); }
   if (opts.beard) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.074, 18, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), hair); b.position.set(0, -0.055, 0.024); b.scale.set(1.04, 0.95, 1.04); hd.add(b); }
   const headMerged = mergeByMaterial(hd); head.remove(hd); head.add(headMerged);
   // Arms: tapered upper arm and forearm with a hand (palm, fingers and thumb), hanging from a shoulder pivot so they can move
@@ -1253,13 +1253,14 @@ function humanFigure(opts = {}) {
   // Legs: tapered thigh and shin with knee and calf shaping, then a shoe with a sole and a rounded toe
   for (const s of [-1, 1]) {
     const hp = V(s * hipW, hipY - 0.03, 0);
-    const kn = seated ? V(s * (hipW + 0.01), hipY + 0.01, 0.45) : V(s * hipW * 0.95, 0.5 * sc, 0.015);
-    const an = seated ? V(s * (hipW + 0.01), 0.09, 0.52) : V(s * hipW * 0.9, 0.085, 0);
+    const up = seated && opts.feetUp; // Business: legs stretched out with the feet up on the ottoman
+    const kn = up ? V(s * (hipW + 0.005), hipY + 0.02, 0.36) : seated ? V(s * (hipW + 0.01), hipY + 0.01, 0.45) : V(s * hipW * 0.95, 0.5 * sc, 0.015);
+    const an = up ? V(s * (hipW - 0.005), 0.43, 0.6) : seated ? V(s * (hipW + 0.01), 0.09, 0.52) : V(s * hipW * 0.9, 0.085, 0);
     taper('Thigh', hp, kn, 0.075 * sc, 0.052 * sc, bottom, body);
     taper('Shin', kn, an, 0.052 * sc, 0.036 * sc, bottom, body);
     const calf = new THREE.Mesh(new THREE.SphereGeometry(0.05 * sc, 12, 10), bottom); calf.scale.set(0.9, 1.6, 0.9); calf.position.copy(kn.clone().lerp(an, 0.3)).add(V(0, 0, seated ? 0.02 : -0.012)); body.add(calf);
-    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), shoe); toe.scale.set(0.85, 0.6, 1.9); toe.position.set(an.x, 0.05, an.z + 0.06); body.add(toe);
-    box('Shoe sole', [0.095, 0.022, 0.25], [an.x, 0.011, an.z + 0.06], hmat('#2a2622', 0.6), { parent: body, cast: false });
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), shoe); toe.scale.set(0.85, 0.6, 1.9); toe.position.set(an.x, an.y - 0.035, an.z + 0.06); body.add(toe);
+    box('Shoe sole', [0.095, 0.022, 0.25], [an.x, an.y - 0.074, an.z + 0.06], hmat('#2a2622', 0.6), { parent: body, cast: false });
   }
   const merged = mergeByMaterial(body); g.remove(body); g.add(merged);
   g.userData.head = head; g.userData.torso = torso; g.userData.phase = Math.random() * 10; g.userData.seated = seated; PEOPLE_ANIM.push(g);
@@ -1278,7 +1279,7 @@ function seatedPassenger(x, z, business, seed) {
   const p = humanFigure({
     seated: true, skin: PEOPLE.skins[r(PEOPLE.skins.length, 7)], hair: PEOPLE.hairs[r(PEOPLE.hairs.length, 3)], hairStyle: style,
     top: PEOPLE.tops[r(PEOPLE.tops.length, 11)], bottom: PEOPLE.bottoms[r(PEOPLE.bottoms.length, 13)], female: style === 'long' || style === 'bun',
-    shortSleeves: seed % 3 === 0,
+    shortSleeves: seed % 3 === 0, feetUp: business,
   });
   // Facing forward (-z), hips on the cushion
   p.rotation.y = Math.PI; p.position.set(x, business ? -0.02 : -0.08, z + (business ? 0.12 : 0.04)); p.name = 'Passenger';
@@ -1330,6 +1331,20 @@ function exitTex2() {
     g.fillStyle = '#ff3b2f'; g.font = '800 84px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w / 2, h / 2 + 4);
   }, 256, 112);
 }
+const LAVS = [];
+function vacancyTexture(state) {
+  const cols = { LOCKED: ['#7a1414', '#ffd9d4'], VACANT: ['#0f5a2c', '#c8ffd8'], OPEN: ['#0f5a2c', '#c8ffd8'] };
+  const [bg, fg] = cols[state];
+  return canvasTexture((g, w, h) => {
+    g.fillStyle = '#15181d'; g.fillRect(0, 0, w, h); g.fillStyle = bg; g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, 14); g.fill();
+    g.fillStyle = fg; g.font = '700 84px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(state, w / 2, h / 2 + 4);
+  }, 400, 120);
+}
+const lavStuckCard = lockedCard('Lavatory · VACANT', ['It says vacant, but the door is stuck.', 'The latch plate has slipped: two screws', 'hold it crooked against the frame.', 'A screwdriver would free it.']);
+const lavFixedCard = lockedCard('Fixed', ['You back the two screws out,', 'straighten the latch plate', 'and the door swings open.']);
+const screwdriverCard = lockedCard('Screwdriver', ['A small flat-head screwdriver,', 'left behind in the empty pod.', 'Someone might be glad of this.']);
+let lavsStuck = false, hasScrewdriver = false;
+function setLavSigns(state) { const tex = vacancyTexture(state); for (const l of LAVS) if (!l.open) { l.vac.material.map = tex; l.ind.material.map = tex; l.vac.material.needsUpdate = l.ind.material.needsUpdate = true; } }
 function bathroom(side, z0, z1, y0, opts = {}) {
   const cx = AC.x, level = y0 > 1 ? UPPER : MAIN, h = opts.height || (y0 > 1 ? 2.3 : MAIN_CEIL - 0.02);
   const inner = cx + side * (opts.inner || CABIN.aisle), outer = cx + side * (Math.min(skinX(y0), skinX(y0 + h)) - 0.06);
@@ -1345,7 +1360,12 @@ function bathroom(side, z0, z1, y0, opts = {}) {
   if (opts.lock) {
     lockable(opts.lock, inner - 0.04, inner + 0.04, mid - 0.4, mid + 0.4, level, swing);
     clue(door, lavLockedCard, 'Try the lavatory door');
-    wallSign('Lock indicator', [inner - side * 0.03, y0 + 1.2, mid - 0.25], [0.16, 0.06], signTexture('LOCKED', { size: 120, bg: '#7a1414', w: 400, h: 150 }), side < 0 ? Math.PI / 2 : -Math.PI / 2);
+    // Vacancy sign over the door and a small indicator by the handle: LOCKED during take-off, VACANT after (but the door is jammed)
+    const rot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    const vac = wallSign('Vacancy sign', [inner - side * 0.07, y0 + 2.12, mid], [0.34, 0.1], vacancyTexture('LOCKED'), rot);
+    const ind = wallSign('Lock indicator', [inner - side * 0.03, y0 + 1.2, mid - 0.25], [0.16, 0.06], vacancyTexture('LOCKED'), rot);
+    door.userData.lav = { lock: opts.lock, vac, ind, door, open: false };
+    LAVS.push(door.userData.lav);
   } else swing();
   box('Bathroom floor', [hi - lo - 0.05, 0.01, z1 - z0 - 0.06], [(lo + hi) / 2, y0 + 0.006, mid], cabinMat.tile, { cast: false });
   box('Bathroom ceiling light', [0.5, 0.02, 0.5], [(inner + outer) / 2, y0 + h - 0.02, mid], cabinMat.warmLight, { cast: false });
@@ -1745,9 +1765,9 @@ const seatbeltSigns = [];
 function cabinSignTexture(beltOn) {
   return canvasTexture((g, w, h) => {
     g.fillStyle = '#1b1f26'; g.fillRect(0, 0, w, h);
-    const panel = (x, lit, draw) => {
-      g.fillStyle = lit ? '#f7f3e6' : '#3a3f48'; g.beginPath(); g.roundRect(x + 10, 10, w / 2 - 20, h - 20, 14); g.fill();
-      g.save(); g.translate(x + w / 4, h / 2); draw(lit ? '#1b1f26' : '#5a606a'); g.restore();
+    const panel = (x, lit, draw, litBg = '#f7f3e6', litInk = '#1b1f26') => {
+      g.fillStyle = lit ? litBg : '#3a3f48'; g.beginPath(); g.roundRect(x + 10, 10, w / 2 - 20, h - 20, 14); g.fill();
+      g.save(); g.translate(x + w / 4, h / 2); draw(lit ? litInk : '#5a606a'); g.restore();
     };
     panel(0, true, ink => { // no smoking: cigarette with a red circle and slash
       g.fillStyle = ink; g.fillRect(-46, -8, 70, 16); g.fillStyle = '#c8312a'; g.fillRect(24, -8, 14, 16);
@@ -1758,8 +1778,8 @@ function cabinSignTexture(beltOn) {
       g.strokeStyle = ink; g.lineWidth = 12; g.lineCap = 'round';
       g.beginPath(); g.moveTo(-52, -20); g.lineTo(-14, 8); g.stroke(); g.beginPath(); g.moveTo(52, -20); g.lineTo(14, 8); g.stroke();
       g.fillStyle = ink; g.beginPath(); g.roundRect(-20, -2, 40, 26, 6); g.fill();
-      g.fillStyle = beltOn ? '#f7f3e6' : '#3a3f48'; g.fillRect(-10, 6, 20, 10);
-    });
+      g.fillStyle = beltOn ? '#e2372c' : '#3a3f48'; g.fillRect(-10, 6, 20, 10);
+    }, '#e2372c', '#ffffff'); // lit red while the seat belt sign is on
   }, 512, 160);
 }
 const SIGN_TEX = { on: cabinSignTexture(true), off: cabinSignTexture(false) };
@@ -1817,8 +1837,20 @@ function makeCabin() {
     for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) box('Overhead bin lip', [0.04, 0.05, z1 - z0], [x + (x === x0 ? 0.02 : -0.02), BIN.y0 - 0.02, (z0 + z1) / 2], M.darkSteel, { cast: false });
   };
   const wallX = skinX(BIN.y1) - 0.12;
+  // The bin above 5D is a real, hollow compartment, so the bag can be seen going in
+  const hollowBin = (x0, x1, z0, z1) => {
+    const t = 0.03, h = BIN.y1 - BIN.y0, xm = (x0 + x1) / 2, zm = (z0 + z1) / 2, inMat = material('#9aa3ae', 0.85, 0);
+    box('Bin 5D floor', [x1 - x0, t, z1 - z0], [xm, BIN.y0 + t / 2, zm], cabinMat.bin, { cast: false });
+    box('Bin 5D roof', [x1 - x0, t, z1 - z0], [xm, BIN.y1 - t / 2, zm], cabinMat.bin, { cast: false });
+    box('Bin 5D back', [t, h, z1 - z0], [x1 - t / 2, (BIN.y0 + BIN.y1) / 2, zm], inMat, { cast: false });
+    for (const z of [z0 + t / 2, z1 - t / 2]) box('Bin 5D divider', [x1 - x0, h, t], [xm, (BIN.y0 + BIN.y1) / 2, z], cabinMat.bin, { cast: false });
+    box('Bin 5D lining', [x1 - x0 - 0.04, 0.005, z1 - z0 - 0.04], [xm, BIN.y0 + t + 0.003, zm], inMat, { cast: false });
+    box('Overhead bin lip', [0.04, 0.05, z1 - z0], [x0 + 0.02, BIN.y0 - 0.02, zm], M.darkSteel, { cast: false });
+  };
+  const z5 = CABIN.rowZ(5);
   for (const s of [-1, 1]) {
-    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -17.0, -5.6);
+    if (s < 0) bin(cx - wallX, cx - ECO_EDGE, -17.0, -5.6);
+    else { bin(cx + ECO_EDGE, cx + wallX, -17.0, z5 - 0.5); hollowBin(cx + ECO_EDGE, cx + wallX, z5 - 0.5, z5 + 0.5); bin(cx + ECO_EDGE, cx + wallX, z5 + 0.5, -5.6); }
     bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -2.2, 2.4);
     box('Side ledge', [0.12, 0.05, 23], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.0], cabinMat.wall, { cast: false });
   }
@@ -1972,8 +2004,8 @@ function makeCabin() {
   rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.55, -22.35], liningMat, 0.02);
   rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.56, -22.35], material('#d9d4c4', 0.5, 0), 0.02);
   const crew2 = humanFigure({ skin: '#8d5a3b', hair: '#140e0a', hairStyle: 'bun', female: true, top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4' });
-  crew2.position.set(cx + 1.15, 0, door - 0.95); crew2.rotation.y = Math.PI * 0.4; world.add(crew2);
-  block(cx + 0.9, cx + 1.4, door - 1.2, door - 0.7, ...MAIN);
+  crew2.position.set(cx + 1.15, 0, door - 0.95); crew2.rotation.y = Math.PI * 0.4; world.add(crew2); scene.userData.crew2 = crew2;
+  block(cx + 0.9, cx + 1.4, door - 1.2, door - 0.7, ...MAIN); (scene.userData.crewBlocks ||= []).push(colliders[colliders.length - 1]);
   // ROOM 02 clue: the crew's ramp service card, clipped to the galley cabinets. It lists shade-tab colours in order.
   const rampTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#f7f5ee'; g.fillRect(0, 0, w, h);
@@ -2003,12 +2035,24 @@ function makeCabin() {
     { text: 'Please stow your bag before departure.', size: 38 },
   ], { bg: '#13294f', border: '#f3b234', accent: '#f3d58e', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
   clue(fa, faCard, 'Talk to the flight attendant');
-  block(cx + 0.9, cx + 1.4, door + 0.75, door + 1.25, ...MAIN);
+  block(cx + 0.9, cx + 1.4, door + 0.75, door + 1.25, ...MAIN); scene.userData.crewBlocks.push(colliders[colliders.length - 1]);
 
   // The seat-back screen in front of 5D is 4D's own (one screen per seat)
   const ife = seatScreens['4D'];
   scene.userData.ife = ife;
 
+  // A screwdriver left on the seat of the empty pod 6A (it frees the jammed lavatory doors after take-off)
+  {
+    const pod = world.getObjectByName('Seat 6A'), sd = new THREE.Group(); sd.name = 'Screwdriver';
+    cylinder('Screwdriver handle', 0.017, 0.015, 0.1, [0, 0.05, 0], material('#d8342b', 0.45, 0), 12, sd);
+    cylinder('Screwdriver grip', 0.0175, 0.0175, 0.03, [0, 0.03, 0], material('#1d1d1f', 0.6, 0), 12, sd);
+    cylinder('Screwdriver shaft', 0.004, 0.004, 0.12, [0, 0.16, 0], M.chrome, 8, sd);
+    box('Screwdriver tip', [0.008, 0.012, 0.002], [0, 0.225, 0], M.chrome, { parent: sd, cast: false });
+    sd.rotation.set(0, 0.7, Math.PI / 2); sd.position.set(pod.userData.seatX + 0.08, 0.522, -0.05); pod.add(sd);
+    const hitBox = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.32, 0.12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })); hitBox.position.y = 0.11; sd.add(hitBox); // easier to aim at
+    sd.traverse(o => { if (o.isMesh) { o.userData.kind = 'screwdriver'; o.userData.label = 'Pick up the screwdriver'; } });
+    scene.userData.screwdriver = sd;
+  }
   // NO SMOKING / FASTEN SEAT BELT signs: under the bins above every row, and on the Business bulkhead
   for (const cabin of CABINS) for (const row of cabin.rows) for (const x of [-2.95, 0, 2.95]) cabinSign([cx + x, BIN.y0 - 0.006, CABIN.rowZ(row) - 0.35], [Math.PI / 2, 0, 0]);
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
@@ -2434,19 +2478,24 @@ function interactiveAncestor(obj) {
   return null;
 }
 // First thing under the reticle (or mouse in keypad mode). Solid objects block the view.
+// Things carried in front of the camera (your boarding pass, hands) ride inside the aircraft after take-off: never aim at them
+function underCamera(o) { while (o) { if (o === camera) return true; o = o.parent; } return false; }
 function rayTarget(usePointer) {
   raycaster.setFromCamera(usePointer ? pointer : new THREE.Vector2(0, 0), camera);
   if (usePointer) return raycaster.intersectObjects(physicalButtons, false).find(h => h.distance < 3.5)?.object || null;
-  const hit = raycaster.intersectObjects(world.children, true).find(h => h.object.material !== M.glass);
+  const hit = raycaster.intersectObjects(world.children, true).find(h => h.object.material !== M.glass && !underCamera(h.object));
   if (!hit || hit.distance > 3.2) return null;
   // The window bezels are one merged mesh: aiming at one picks the window it surrounds.
-  const obj = hit.object.userData.nearestShade ? shades.find(s => s.group.position.distanceTo(hit.point) < 0.4)?.group || null : interactiveAncestor(hit.object);
+  const hp = toCabinSpace(hit.point.clone()); // shades live in cabin space, which moves once we take off
+  const obj = hit.object.userData.nearestShade ? shades.find(s => s.group.position.distanceTo(hp) < 0.4)?.group || null : interactiveAncestor(hit.object);
   if (obj && (obj.userData.kind === 'key' || obj.userData.kind === 'enter')) { obj.userData.label = 'Talk to the gate agent'; }
   return obj;
 }
 function interact(obj) {
   if (!obj) return;
   const kind = obj.userData.kind;
+  if (kind === 'screwdriver') { hasScrewdriver = true; scene.userData.screwdriver.visible = false; scene.userData.screwdriver.traverse(o => { o.userData.kind = null; }); if (lavsStuck) for (const l of LAVS) if (!l.open) l.door.userData.label = lavLabel(); showInspect(screwdriverCard); return; }
+  if (obj.userData.lav && lavsStuck && !obj.userData.lav.open && hasScrewdriver) { fixLav(obj.userData.lav); return; }
   if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
@@ -2460,8 +2509,8 @@ let seated = false;
 function sitDown() {
   const seat = scene.userData.mySeat;
   seated = true; hideInspect(); ticketGroup.visible = false; target = null;
-  camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.2, 0.08))));
-  camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 0.95, -3)));
+  camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.34, 0.08))));
+  camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.1, -3)));
   const ife = scene.userData.ife;
   ife.material.map = screenTexture('Welcome aboard, M. Vale', [{ text: 'Seat 5D · EV-312 to Halifax', color: '#7fe3d8', size: 40 }, { text: flight ? 'Enjoy the flight' : 'Please fasten your seat belt', size: 36 }], { titleSize: 54 });
   if (!flight) { seatbeltOn = true; setTimeout(startTakeoff, 1200); }
@@ -2642,44 +2691,157 @@ function startTakeoff() {
   world.add(planeGroup);
   for (const o of AIRCRAFT_PARTS) planeGroup.add(o);
   planeGroup.add(camera);
-  // A long runway and open country ahead, and some clouds to climb past
-  const run = new THREE.Mesh(new THREE.PlaneGeometry(46, 4200), material('#4a4f55', 0.95, 0)); run.rotation.x = -Math.PI / 2; run.position.set(AC.x, APRON_Y + 0.015, -2150); world.add(run);
-  for (let z = -120; z > -4200; z -= 30) box('Runway centreline', [0.9, 0.01, 14], [AC.x, APRON_Y + 0.025, z], M.white, { cast: false });
-  for (const s of [-1, 1]) box('Runway edge', [0.6, 0.01, 4100], [AC.x + s * 21, APRON_Y + 0.025, -2150], M.white, { cast: false });
-  const land = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), material('#6f8f55', 1, 0)); land.rotation.x = -Math.PI / 2; land.position.set(AC.x, APRON_Y - 0.05, -3000); world.add(land);
-  const cloudMat = material('#ffffff', 1, 0);
-  for (let i = 0; i < 40; i++) {
-    const c = new THREE.Group(), x = AC.x + (Math.random() - 0.5) * 1600, y = 260 + Math.random() * 260, z = -600 - Math.random() * 3600;
-    for (let k = 0; k < 5; k++) { const p = new THREE.Mesh(new THREE.SphereGeometry(25 + Math.random() * 25, 10, 8), cloudMat); p.scale.y = 0.45; p.position.set((k - 2) * 30, Math.random() * 10, Math.random() * 20); c.add(p); }
-    c.position.set(x, y, z); world.add(c);
+  // The airfield and country ahead: runway with markings and lights, a parallel taxiway, hangars, fields, woods, a town and hills
+  const G = APRON_Y, sc = new THREE.Object3D();
+  const inst = (geo, mat, list) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, sx = 1, sy = 1, sz = 1, ry = 0], i) => { sc.position.set(x, y, z); sc.scale.set(sx, sy, sz); sc.rotation.set(0, ry, 0); sc.updateMatrix(); m.setMatrixAt(i, sc.matrix); }); world.add(m); return m; };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const land = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000), material('#6f8f55', 1, 0)); land.rotation.x = -Math.PI / 2; land.position.set(AC.x, G - 0.05, -3000); world.add(land);
+  const run = new THREE.Mesh(new THREE.PlaneGeometry(46, 4200), material('#4a4f55', 0.95, 0)); run.rotation.x = -Math.PI / 2; run.position.set(AC.x, G + 0.015, -2150); world.add(run);
+  for (let z = -160; z > -4200; z -= 30) box('Runway centreline', [0.9, 0.01, 14], [AC.x, G + 0.025, z], M.white, { cast: false });
+  for (const s of [-1, 1]) box('Runway edge', [0.6, 0.01, 4100], [AC.x + s * 21, G + 0.025, -2150], M.white, { cast: false });
+  for (let i = 0; i < 8; i++) for (const s of [-1, 1]) box('Threshold bar', [1.8, 0.01, 30], [AC.x + s * (3.5 + i * 2.3), G + 0.025, -95], M.white, { cast: false });
+  for (const z of [-420, -720]) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) box('Touchdown mark', [1.5, 0.01, 22], [AC.x + s * (7 + k * 2.2), G + 0.025, z], M.white, { cast: false });
+  plane('Runway number', [AC.x, G + 0.03, -140], [14, 22], canvasTexture((g, w, h) => { g.fillStyle = '#fff'; g.font = '700 300px Arial'; g.textAlign = 'center'; g.fillText('36', w / 2, h * 0.8); }, 400, 400), [-Math.PI / 2, 0, Math.PI]);
+  const lights = [], blue = [];
+  for (let z = -80; z > -4200; z -= 50) for (const s of [-1, 1]) lights.push([AC.x + s * 23, G + 0.25, z]);
+  inst(new THREE.BoxGeometry(0.4, 0.5, 0.4), material('#fff8d8', 0.4, 0, '#fff4c0', 2), lights);
+  const taxiX = AC.x + 90;
+  const taxi = new THREE.Mesh(new THREE.PlaneGeometry(24, 4200), material('#565b61', 0.95, 0)); taxi.rotation.x = -Math.PI / 2; taxi.position.set(taxiX, G + 0.012, -2150); world.add(taxi);
+  for (let z = -40; z > -4200; z -= 45) for (const s of [-1, 1]) blue.push([taxiX + s * 13, G + 0.2, z]);
+  inst(new THREE.BoxGeometry(0.35, 0.4, 0.35), material('#3d6cff', 0.4, 0, '#2f5cff', 2), blue);
+  inst(new THREE.BoxGeometry(1, 0.01, 1), M.amber, Array.from({ length: 90 }, (_, i) => [taxiX, G + 0.02, -40 - i * 46, 0.3, 1, 14]));
+  // taxiway signs (black and yellow boards on legs)
+  const signTex = canvasTexture((g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w / 2, h); g.fillStyle = '#f3c614'; g.fillRect(w / 2, 0, w / 2, h); g.font = '700 110px Arial'; g.textAlign = 'center'; g.fillStyle = '#f3c614'; g.fillText('B', w / 4, h * 0.78); g.fillStyle = '#111'; g.fillText('36↑', w * 0.75, h * 0.78); }, 512, 160);
+  for (let z = -200; z > -3000; z -= 400) { const s = plane('Taxiway sign', [AC.x + 34, G + 1.2, z], [4, 1.25], signTex, [0, -Math.PI / 2, 0]); s.material.side = THREE.DoubleSide; }
+  // hangars and cargo sheds beside the field
+  const hangarMat = material('#c9ced3', 0.7, 0.2), roofMat = material('#8e98a3', 0.6, 0.3), doorMat = material('#5b6b7c', 0.7, 0.2);
+  for (let i = 0; i < 7; i++) {
+    const z = -260 - i * 190, x = AC.x + 170 + (i % 2) * 30, w = rnd(50, 70), d = rnd(60, 80), h = rnd(18, 26);
+    box('Hangar', [d, h, w], [x + d / 2, G + h / 2, z], hangarMat, { cast: false });
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, d, 20, 1, false, Math.PI, Math.PI), roofMat); roof.scale.set(0.35, 1, 1); roof.rotation.z = -Math.PI / 2; roof.position.set(x + d / 2, G + h, z); world.add(roof);
+    box('Hangar door', [0.3, h * 0.8, w * 0.8], [x - 0.1, G + h * 0.4, z], doorMat, { cast: false });
   }
-  camera.far = 6000; camera.updateProjectionMatrix();
-  scene.fog.near = 300; scene.fog.far = 5000;
-  flight = { t0: performance.now() + 2500, v: 0, last: performance.now(), done: false };
+  for (let i = 0; i < 10; i++) box('Cargo shed', [rnd(40, 70), rnd(8, 14), rnd(30, 50)], [AC.x - rnd(140, 220), G + 5, -300 - i * 260], i % 2 ? hangarMat : material('#b9a789', 0.8, 0), { cast: false });
+  // fields in patchwork, woods, a town and hills
+  const fieldCols = ['#8aa65a', '#b9a65a', '#6e8c4a', '#a98f5e', '#7f9f4f', '#c2b170'];
+  for (let i = 0; i < 120; i++) {
+    const s = Math.random() < 0.5 ? -1 : 1, x = AC.x + s * rnd(260, 2600), z = rnd(-6000, 400);
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(rnd(150, 420), rnd(150, 420)), material(fieldCols[i % fieldCols.length], 1, 0)); f.rotation.set(-Math.PI / 2, 0, rnd(-0.3, 0.3)); f.position.set(x, G - 0.03 + i * 0.0005, z); world.add(f);
+  }
+  const trees = [];
+  for (let i = 0; i < 1400; i++) { const s = Math.random() < 0.5 ? -1 : 1, x = AC.x + s * rnd(70, 2400), z = rnd(-6000, 300); if (Math.abs(x - taxiX) < 30) continue; const k = rnd(0.8, 1.6); trees.push([x, G + 5 * k, z, k, k, k]); }
+  inst(new THREE.ConeGeometry(3, 10, 7), material('#2f5a34', 0.95, 0), trees);
+  const houses = [];
+  for (let i = 0; i < 500; i++) houses.push([AC.x - rnd(700, 1700), G + 3, rnd(-3600, -1200), rnd(8, 16), rnd(5, 9), rnd(8, 14), rnd(0, Math.PI)]);
+  for (let i = 0; i < 40; i++) houses.push([AC.x - rnd(1000, 1400), G + 15, rnd(-2800, -2000), rnd(14, 24), rnd(25, 60), rnd(14, 24), 0]);
+  inst(new THREE.BoxGeometry(1, 1, 1), material('#cfc7b8', 0.85, 0), houses);
+  for (let i = 0; i < 9; i++) { const hill = new THREE.Mesh(new THREE.SphereGeometry(rnd(500, 900), 20, 10), material('#5d7a52', 1, 0)); hill.scale.y = 0.22; hill.position.set(AC.x + rnd(-3500, 3500), G - 20, -6500 - rnd(0, 1500)); world.add(hill); }
+  // Clouds: a broken layer the climb passes through, and a deck below the cruise; they are recycled past the windows in the air
+  const cloudMat = material('#ffffff', 1, 0), cloudGeo = new THREE.IcosahedronGeometry(1, 2);
+  const clouds = [];
+  for (let i = 0; i < 90; i++) {
+    const c = new THREE.Group(), n = 4 + (i % 4);
+    for (let k = 0; k < n; k++) { const p = new THREE.Mesh(cloudGeo, cloudMat); const r = rnd(14, 30); p.scale.set(r * 1.3, r * 0.55, r); p.position.set((k - n / 2) * 18 + rnd(-5, 5), rnd(0, 8), rnd(-12, 12)); c.add(p); }
+    const side = i % 2 ? 1 : -1;
+    c.position.set(AC.x + side * rnd(25, 900), i < 60 ? rnd(180, 420) : rnd(140, 200), rnd(-600, -3200));
+    world.add(c); clouds.push(c);
+  }
+  camera.far = 8000; camera.updateProjectionMatrix();
+  scene.fog.near = 400; scene.fog.far = 6000;
+  flight = { t0: performance.now() + 2500, v: 0, last: performance.now(), done: false, clouds, land };
   seatbeltOn = true; setSeatbeltSign(true); ding();
-  showCaption('Captain', 'Good evening from the flight deck. Cabin crew, please take your seats for departure.', 6000);
+  for (const s of shades) if (!s.open) { s.open = true; updateShade(s); } // window shades up for take-off, as the crew always ask
+  showCaption('Captain', 'Good evening from the flight deck. Window shades up, please. Cabin crew, take your seats for departure.', 6000);
 }
 function updateTakeoff(now) {
-  if (!flight || flight.done) return;
+  if (!flight) return;
   const dt = Math.min(0.05, (now - flight.last) / 1000); flight.last = now;
   const t = (now - flight.t0) / 1000;
   if (t < 0) return;
   const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-  // speed: a short taxi, a pause on the runway, then the take-off roll
-  const target = t < 4 ? 5 : t < 5.5 ? 0 : 82;
-  const accel = t < 5.5 ? 2.5 : 7.5;
+  // speed: a short taxi, a pause on the runway, the take-off roll, then a steady cruise
+  const target = t < 4 ? 5 : t < 5.5 ? 0 : 92;
+  const accel = t < 5.5 ? 2.5 : 8.5;
   flight.v += Math.sign(target - flight.v) * Math.min(Math.abs(target - flight.v), accel * dt);
-  const pitch = 0.17 * sm((t - 14) / 2.2) - 0.1 * sm((t - 24) / 3);
+  const pitch = 0.24 * sm((t - 14) / 2.2) - 0.24 * sm((t - 26) / 4);
   planeGroup.rotation.x = pitch;
   planeGroup.position.z -= flight.v * Math.cos(pitch) * dt;
   planeGroup.position.y += flight.v * Math.sin(pitch) * dt;
-  // a little rumble on the ground
+  // a little rumble on the ground, a gentle sway in the air
   const onGround = t < 15;
   planeGroup.position.x = onGround ? (Math.random() - 0.5) * 0.004 * Math.min(1, flight.v / 30) : 0;
+  planeGroup.rotation.z = onGround ? 0 : 0.012 * Math.sin(t * 0.5) * sm((t - 16) / 3);
   if (t > 15.3 && !flight.gearUp) { flight.gearUp = true; playTone([90, 70], 0.4, 0.12); }
-  if (t > 28) {
+  // In the air, clouds that fall behind are sent round to the front again, so the view keeps streaming past
+  if (t > 16) {
+    const pz = planeGroup.position.z, py = planeGroup.position.y;
+    for (const c of flight.clouds) if (c.position.z > pz + 350) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      c.position.set(AC.x + side * (25 + Math.random() * 700), t > 26 ? py + (Math.random() < 0.55 ? -(50 + Math.random() * 90) : -20 + Math.random() * 90) : c.position.y, pz - 1800 - Math.random() * 1400);
+    }
+    flight.land.position.z = Math.min(-3000, pz - 2000);
+  }
+  if (t > 30 && !flight.done) {
     flight.done = true;
-    setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); }, 3000);
+    scene.fog.near = 250; scene.fog.far = 3200;
+    setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); afterSeatbelt(); }, 3000);
+  }
+}
+// After the seat belt sign goes off: the lavatories read VACANT but are jammed, and the crew start the trolley service
+function lavLabel() { return hasScrewdriver ? 'Use the screwdriver on the stuck door' : 'Try the lavatory door'; }
+function afterSeatbelt() {
+  lavsStuck = true; setLavSigns('VACANT');
+  for (const l of LAVS) { l.door.userData.closeup = lavStuckCard; l.door.userData.label = lavLabel(); }
+  startCabinService();
+}
+function fixLav(l) {
+  l.open = true; LOCKS[l.lock].open();
+  l.ind.visible = false; // it rode on the door frame, which has swung away
+  l.door.userData.kind = null;
+  playTone([520, 780], 0.2, 0.12); showInspect(lavFixedCard);
+}
+// Two attendants push trolleys up and down the Business aisles, stopping at each row and keeping out of your way
+const SERVICE = [];
+function trolley(parent) {
+  const t = new THREE.Group(), steel = material('#c3c8ce', 0.35, 0.6), blue = material('#13294f', 0.6, 0.1);
+  rbox('Trolley body', [0.3, 0.95, 0.75], [0, 0.55, 0], steel, 0.02, t);
+  for (const dz of [-0.375, 0.375]) box('Trolley end', [0.31, 0.9, 0.01], [0, 0.55, dz], blue, { parent: t, cast: false });
+  box('Trolley top', [0.32, 0.03, 0.77], [0, 1.04, 0], material('#2d3440', 0.5, 0.2), { parent: t, cast: false });
+  for (const dx of [-0.1, 0.1]) for (const dz of [-0.3, 0.3]) cylinder('Trolley wheel', 0.035, 0.035, 0.03, [dx, 0.04, dz], M.black, 10, t).rotation.z = Math.PI / 2;
+  for (let i = 0; i < 3; i++) cylinder('Cup', 0.03, 0.025, 0.08, [-0.06 + i * 0.06, 1.1, -0.2], M.white, 10, t);
+  rbox('Coffee pot', [0.1, 0.16, 0.1], [0.05, 1.13, 0.15], M.chrome, 0.03, t);
+  parent.add(t); return t;
+}
+function startCabinService() {
+  const fa = scene.userData.attendant, crew2 = scene.userData.crew2, parent = fa.parent;
+  for (const c of scene.userData.crewBlocks) c.on = false;
+  [[fa, -1, -15.6, 1], [crew2, 1, -6.6, -1]].forEach(([p, side, z, dir]) => {
+    const x = AC.x + side * 1.85, cart = trolley(parent), col = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, yMin: MAIN[0], yMax: MAIN[1], on: true };
+    colliders.push(col);
+    p.userData.pointing = 0; p.userData.holding = true;
+    SERVICE.push({ p, cart, col, x, z, dir, face: dir, pause: 2, last: performance.now() });
+  });
+}
+function updateService(now) {
+  for (const s of SERVICE) {
+    const dt = Math.min(0.05, (now - s.last) / 1000); s.last = now;
+    const cartZ = s.z + s.face * 0.62; // the cart is on the side the attendant faces
+    // keep clear of the player: wait while you're close in the same aisle
+    const near = Math.abs(camera.position.x - s.x) < 0.9 && Math.abs(camera.position.z - (s.z + cartZ) / 2) < 1.9;
+    if (s.pause > 0) s.pause -= dt;
+    else if (!near) {
+      const before = Math.floor((s.z + 16) / 1.6);
+      s.z += s.dir * 0.4 * dt;
+      if (Math.floor((s.z + 16) / 1.6) !== before) s.pause = 2.5 + Math.random() * 2; // serve each row
+      if (s.z > -6.4 && s.dir > 0 || s.z < -15.7 && s.dir < 0) { s.dir *= -1; s.pause = 3; }
+    }
+    const walking = s.pause <= 0 && !near;
+    s.p.position.set(s.x, walking ? Math.abs(Math.sin(now / 160)) * 0.015 : 0, s.z);
+    s.p.rotation.set(0, s.face > 0 ? 0 : Math.PI, 0);
+    s.cart.position.set(s.x, 0, s.z + s.face * 0.62);
+    const z0 = Math.min(s.z - 0.2 * s.face, s.z + s.face * 1.0), z1 = Math.max(s.z - 0.2 * s.face, s.z + s.face * 1.0);
+    Object.assign(s.col, { minX: s.x - 0.25, maxX: s.x + 0.25, minZ: z0, maxZ: z1 });
+    for (const a of [-1, 1]) s.p.userData.arms[a].rotation.set(-0.95, 0, 0); // hands on the trolley handle
   }
 }
 // People idle motion, the attendant's point, and the boarding greeting
@@ -2696,7 +2858,7 @@ function animatePeople(now) {
     head.rotation.y = 0.22 * Math.sin(t * 0.23 + ph) + 0.12 * Math.sin(t * 0.61 + ph * 2);
     head.rotation.x = 0.05 * Math.sin(t * 0.4 + ph);
     if (!p.userData.seated) {
-      for (const s of [-1, 1]) if (!(p.userData.pointing && s === -1)) p.userData.arms[s].rotation.x = 0.04 * Math.sin(t * 0.9 + ph + s);
+      if (!p.userData.holding) for (const s of [-1, 1]) if (!(p.userData.pointing && s === -1)) p.userData.arms[s].rotation.x = 0.04 * Math.sin(t * 0.9 + ph + s);
       p.rotation.z = 0.012 * Math.sin(t * 0.5 + ph);
     }
     if (p.userData.pointing) { // raise the arm down the aisle, hold, then lower it
@@ -2728,7 +2890,7 @@ function tick() {
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   reticle.hidden = terminalActive || !!doorReveal || introT >= 0;
-  animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now());
+  animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now()); updateService(performance.now());
   updatePrompt();
   animateShades(dt);
   if (doorsOpening) {

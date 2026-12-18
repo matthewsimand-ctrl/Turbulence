@@ -23,7 +23,7 @@ export const WINDOWS = [
 ];
 
 // The ramp card: the order the crew services the aircraft, as colours.
-export const RAMP_ORDER = ['green', 'blue', 'yellow', 'red'];
+export const RAMP_ORDER = ['yellow', 'blue', 'orange', 'green'];
 
 export const BIN_ANSWER = RAMP_ORDER.map(c => WINDOWS.find(w => w.tab === c).view);
 
