@@ -217,18 +217,23 @@ function ticketTexture(seat) {
   ], { bg: '#f0ead7', border: '#bc9d64', accent: '#1c3566', titleSize: 34, text: '#2c3d40', rule: '#cbb98f' });
 }
 
-// Picture-only sticker: one bold aircraft window.
+// Picture-only sticker: one bold aircraft window, as a modern die-cut vinyl sticker (flat colours, white cut line)
 const windowStickerTexture = canvasTexture((g, w, h) => {
-  g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(16, 16, w - 32, h - 32, 90); g.fill();
-  g.strokeStyle = '#1c3566'; g.lineWidth = 22; g.stroke();
-  // window frame
-  g.fillStyle = '#1c3566'; g.beginPath(); g.roundRect(w / 2 - 190, 110, 380, 540, 190); g.fill();
-  const sky = g.createLinearGradient(0, 150, 0, 610); sky.addColorStop(0, '#2f8de0'); sky.addColorStop(1, '#a8dcfb');
-  g.fillStyle = sky; g.beginPath(); g.roundRect(w / 2 - 140, 160, 280, 440, 140); g.fill();
-  // half-drawn blind
-  g.save(); g.beginPath(); g.roundRect(w / 2 - 140, 160, 280, 440, 140); g.clip();
-  g.fillStyle = '#e6ecf2'; g.fillRect(w / 2 - 140, 160, 280, 120); g.restore();
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(w / 2 - 20, 440, 52, 0, Math.PI * 2); g.arc(w / 2 + 40, 425, 62, 0, Math.PI * 2); g.arc(w / 2 + 95, 450, 42, 0, Math.PI * 2); g.fill();
+  const cx = w / 2, win = (pad) => { g.beginPath(); g.roundRect(cx - 200 - pad, 80 - pad, 400 + pad * 2, 600 + pad * 2, 200 + pad); };
+  g.save(); g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 18; g.shadowOffsetY = 6; g.fillStyle = '#ffffff'; win(34); g.fill(); g.restore(); // die-cut border
+  g.fillStyle = '#e9edf3'; win(0); g.fill(); // window surround
+  const sky = g.createLinearGradient(0, 130, 0, 630); sky.addColorStop(0, '#ff8a5c'); sky.addColorStop(0.55, '#ffc46b'); sky.addColorStop(1, '#ffe2a6');
+  g.save(); g.beginPath(); g.roundRect(cx - 150, 130, 300, 500, 150); g.clip();
+  g.fillStyle = sky; g.fillRect(cx - 150, 130, 300, 500);
+  g.fillStyle = '#fff3d6'; g.beginPath(); g.arc(cx + 50, 400, 56, 0, Math.PI * 2); g.fill(); // low sun
+  g.fillStyle = '#ffffff'; for (const [x, y, r] of [[-90, 520, 70], [-20, 540, 80], [70, 530, 70], [140, 545, 60]]) { g.beginPath(); g.arc(cx + x, y, r, 0, Math.PI * 2); g.fill(); } // cloud deck
+  g.fillStyle = '#ffffff'; g.fillRect(cx - 150, 545, 300, 100);
+  g.fillStyle = '#1f3f7a'; g.beginPath(); g.moveTo(cx - 150, 470); g.lineTo(cx + 40, 500); g.lineTo(cx + 60, 516); g.lineTo(cx - 150, 512); g.closePath(); g.fill(); // wing
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(cx - 150, 130, 300, 70); // blind, pulled a little down
+  g.fillStyle = '#d5dbe4'; g.fillRect(cx - 150, 196, 300, 6);
+  g.restore();
+  g.strokeStyle = '#c9d1dc'; g.lineWidth = 6; g.beginPath(); g.roundRect(cx - 150, 130, 300, 500, 150); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(cx - 120, 300, 18, 120, 0.15, 0, Math.PI * 2); g.fill(); // gloss
 }, 760, 760);
 
 function seatChartTexture() {
@@ -2162,12 +2167,48 @@ function suitcase(name, pos, rotY, shellMat, w = 0.37, h = 0.47, d = 0.23) {
   return g;
 }
 // Leather luggage tag hanging from the top handle
-function luggageTag(parent, text) {
-  const tex = canvasTexture((g, w, h) => {
-    g.fillStyle = '#f4efe3'; g.fillRect(0, 0, w, h); g.fillStyle = '#132c5a'; g.font = '700 54px "Segoe UI", Arial, sans-serif'; g.fillText(text, 24, 90);
-    g.font = '36px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312', 24, 150);
-  }, 420, 200);
+// A modern airline bag tag (thermal paper, airline strip, destination code, barcode), shared by the 3D tags and close-ups
+function drawBagTag(g, x, y, w, h, name, bagNo) {
+  g.save(); g.translate(x, y);
+  g.fillStyle = '#fbfbf8'; g.beginPath(); g.roundRect(0, 0, w, h, h * 0.06); g.fill();
+  g.fillStyle = '#132c5a'; g.fillRect(0, 0, w * 0.2, h); // airline strip
+  g.fillStyle = '#f3b234'; g.fillRect(w * 0.2, 0, w * 0.012, h);
+  g.save(); g.translate(w * 0.1, h / 2); g.rotate(-Math.PI / 2); g.fillStyle = '#ffffff'; g.textAlign = 'center';
+  g.font = `800 ${h * 0.2}px "Segoe UI", Arial, sans-serif`; g.fillText('EV AIR', 0, h * 0.07); g.restore();
+  const tx = w * 0.25;
+  g.fillStyle = '#0e1726'; g.font = `800 ${h * 0.34}px "Segoe UI", Arial, sans-serif`; g.fillText('YHZ', tx, h * 0.42);
+  g.fillStyle = '#5b6570'; g.font = `600 ${h * 0.085}px "DM Mono", "Consolas", monospace`; g.fillText('HALIFAX', tx + h * 0.02, h * 0.56);
+  g.fillStyle = '#0e1726'; g.font = `700 ${h * 0.11}px "DM Mono", "Consolas", monospace`;
+  g.textAlign = 'right'; g.fillText(name, w * 0.95, h * 0.2); g.fillText('EV-312', w * 0.95, h * 0.35);
+  g.fillStyle = '#5b6570'; g.font = `500 ${h * 0.08}px "DM Mono", "Consolas", monospace`; g.fillText('18 DEC · LIS', w * 0.95, h * 0.48); g.textAlign = 'left';
+  // barcode
+  let bx = tx; const by = h * 0.66, bh = h * 0.2; g.fillStyle = '#0e1726';
+  for (let i = 0; bx < w * 0.95; i++) { const bw = ((i * 7 + bagNo.charCodeAt(i % bagNo.length)) % 3 + 1) * h * 0.008; if (i % 2 === 0) g.fillRect(bx, by, bw, bh); bx += bw + h * 0.006; }
+  g.font = `500 ${h * 0.075}px "DM Mono", "Consolas", monospace`; g.fillText(bagNo, tx, h * 0.95);
+  g.restore();
+}
+function luggageTag(parent, text, bagNo = '0 EV 312 447') {
+  const tex = canvasTexture((g, w, h) => drawBagTag(g, 0, 0, w, h, text, bagNo), 420, 200);
   return LUG.tag(parent, tex);
+}
+// Close-up of a suitcase's front: the ribbed shell in soft light, its sticker and its bag tag (no captions)
+function suitcaseCloseup(shell, sticker, stickerSize, name, bagNo) {
+  return canvasTexture((g, w, h) => {
+    const base = g.createLinearGradient(0, 0, w, h); base.addColorStop(0, shell[0]); base.addColorStop(1, shell[1]);
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let x = 90; x < w; x += 230) { // moulded ribs
+      const rib = g.createLinearGradient(x - 26, 0, x + 26, 0); rib.addColorStop(0, 'rgba(0,0,0,0)'); rib.addColorStop(0.45, 'rgba(255,255,255,.10)'); rib.addColorStop(0.55, 'rgba(0,0,0,.18)'); rib.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rib; g.fillRect(x - 26, 0, 52, h);
+    }
+    const glow = g.createRadialGradient(w * 0.3, h * 0.25, 20, w * 0.3, h * 0.25, w * 0.7); glow.addColorStop(0, 'rgba(255,255,255,.16)'); glow.addColorStop(1, 'rgba(0,0,0,.25)');
+    g.fillStyle = glow; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(330, 340); g.rotate(-0.06); g.drawImage(sticker, -stickerSize / 2, -stickerSize / 2, stickerSize, stickerSize); g.restore();
+    // the tag hangs on a black strap from the top handle
+    g.strokeStyle = '#151515'; g.lineWidth = 16; g.beginPath(); g.moveTo(690, -10); g.quadraticCurveTo(650, 120, 618, 222); g.stroke();
+    g.save(); g.translate(600, 200); g.rotate(0.12); g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 24; g.shadowOffsetY = 10;
+    g.fillStyle = '#fbfbf8'; g.fillRect(0, 0, 400, 190); g.shadowColor = 'transparent'; drawBagTag(g, 0, 0, 400, 190, name, bagNo);
+    g.fillStyle = '#9aa2ab'; g.beginPath(); g.arc(20, 22, 9, 0, Math.PI * 2); g.fill(); g.restore();
+  }, 1040, 680);
 }
 
 function makeSeating() {
@@ -2179,35 +2220,28 @@ function makeSeating() {
   // WINDOW clue: M. Vale's navy spinner suitcase next to bank B
   const vale = suitcase('M. Vale suitcase', [3.65, 0, -2.6], -0.35, M.suitcaseNavy);
   plane('Window sticker', [0.01, 0.3, vale.userData.luggage.front + 0.002], [0.22, 0.22], windowStickerTexture, [0, 0, 0.05], vale).material.transparent = true;
-  luggageTag(vale, 'M. VALE');
-  const valeCard = canvasTexture((g, w, h) => {
-    g.fillStyle = '#20304f'; g.fillRect(0, 0, w, h);
-    g.drawImage(windowStickerTexture.image, 60, 60, 560, 560);
-    g.fillStyle = '#f4efe3'; g.fillRect(680, 200, 300, 190);
-    g.fillStyle = '#132c5a'; g.font = '700 50px "Segoe UI", Arial, sans-serif'; g.fillText('M. VALE', 704, 280);
-    g.font = '34px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312', 704, 340);
-    g.fillStyle = '#c9d3e6'; g.font = '30px "Segoe UI", Arial, sans-serif'; g.fillText('Sticker on the suitcase,', 680, 470); g.fillText('and its luggage tag.', 680, 512);
-  }, 1040, 680);
+  luggageTag(vale, 'VALE/M', '0 EV 312 447');
+  const valeCard = suitcaseCloseup(['#22355e', '#121d36'], windowStickerTexture.image, 470, 'VALE/M', '0 EV 312 447');
   clue(vale, valeCard, 'Look at the navy suitcase', { id: 'valecase', cat: 'Personal', title: 'Your suitcase and its tag', where: 'Gate 03 seating' });
   block(3.35, 3.95, -2.85, -2.35);
 
-  // RED HERRING: someone else's red suitcase with a beach sticker
+  // RED HERRING: someone else's red suitcase with a beach sticker (die-cut, flat colours)
   const okafor = suitcase('R. Okafor suitcase', [-1.55, 0, 1.2], 0.5, M.suitcaseRed, 0.44, 0.6, 0.27);
   const beach = canvasTexture((g, w, h) => {
-    g.fillStyle = '#fff6df'; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 10, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#f3b234'; g.beginPath(); g.arc(w / 2, h / 2 - 40, 110, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#2f8de0'; g.fillRect(40, h / 2 + 40, w - 80, 120);
-    g.fillStyle = '#c03a2b'; g.font = '700 70px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('SUN CLUB', w / 2, h - 70);
+    const c = w / 2;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 14; g.shadowOffsetY = 5; g.fillStyle = '#ffffff'; g.beginPath(); g.arc(c, c, c - 14, 0, Math.PI * 2); g.fill(); g.restore();
+    g.save(); g.beginPath(); g.arc(c, c, c - 40, 0, Math.PI * 2); g.clip();
+    const sky = g.createLinearGradient(0, 40, 0, h); sky.addColorStop(0, '#ffd9a0'); sky.addColorStop(1, '#ff9e7a'); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(c, c + 20, 92, Math.PI, 0); g.fill(); // setting sun
+    for (let i = 0; i < 3; i++) { g.fillStyle = ['#2bb3a8', '#1b8f9e', '#13627a'][i]; g.beginPath(); g.moveTo(0, c + 20 + i * 44);
+      for (let x = 0; x <= w; x += 32) g.quadraticCurveTo(x + 16, c + 6 + i * 44, x + 32, c + 20 + i * 44); g.lineTo(w, h); g.lineTo(0, h); g.fill(); }
+    g.restore();
+    g.fillStyle = '#ffffff'; g.font = '800 46px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('sun club', c, h - 96);
+    g.fillStyle = '#13627a'; g.font = '700 22px "Segoe UI", Arial, sans-serif'; g.fillText('A L G A R V E', c, 120);
   }, 512, 512);
   plane('Beach sticker', [0.06, 0.42, okafor.userData.luggage.front + 0.002], [0.2, 0.2], beach, [0, 0, -0.08], okafor).material.transparent = true;
-  luggageTag(okafor, 'R. OKAFOR');
-  const okaforCard = canvasTexture((g, w, h) => {
-    g.fillStyle = '#4a1d1a'; g.fillRect(0, 0, w, h);
-    g.drawImage(beach.image, 60, 80, 520, 520);
-    g.fillStyle = '#f4efe3'; g.fillRect(680, 200, 320, 190);
-    g.fillStyle = '#132c5a'; g.font = '700 50px "Segoe UI", Arial, sans-serif'; g.fillText('R. OKAFOR', 700, 280);
-    g.font = '34px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312', 700, 340);
-  }, 1040, 680);
+  luggageTag(okafor, 'OKAFOR/R', '0 EV 312 391');
+  const okaforCard = suitcaseCloseup(['#a3302a', '#5e1714'], beach.image, 430, 'OKAFOR/R', '0 EV 312 391');
   clue(okafor, okaforCard, 'Look at the red suitcase', { id: 'okafor', cat: 'Passengers', title: 'R. Okafor\'s suitcase', where: 'Gate 03 seating' });
   block(-1.85, -1.25, 0.95, 1.45);
 
@@ -2637,7 +2671,7 @@ function finishIntro() {
   camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
   introCard.classList.remove('show');
   setTimeout(() => cargo.start(), 4000); // the secured consignment arrives outside the gate windows
-  if (!checkedIn) setTimeout(() => { if (!checkedIn && !ticketGroup.visible) showCaption(null, 'Your boarding pass is in your pocket (T). The seat line is still blank: you\'ll need to sort that out at the desk.', 6000); }, 1200);
+  if (!checkedIn) setTimeout(() => { if (!checkedIn && !ticketGroup.visible) showCaption(null, 'Your boarding pass is in your pocket (T).', 5000); }, 1200);
 }
 function updateIntro(dt) {
   if (introT < 0) return false;
