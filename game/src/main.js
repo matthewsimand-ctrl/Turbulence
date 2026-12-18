@@ -366,15 +366,17 @@ function makeShell() {
 // Aircraft exterior: smooth lathed nose and tail, painted belly and cheatline, rounded windows, swept wings.
 // ---------------------------------------------------------------------------
 // Fuselage paint: white body, navy belly and an EV-blue cheatline, painted by world height so every piece matches.
-function liveryMaterial() {
+function liveryMaterial(opts = {}) { // opts.fade = [d0, d1]: bands fade out between local depths d0 and d1 (the nose)
   const m = new THREE.MeshStandardMaterial({ color: '#f5f7f8', roughness: 0.32, metalness: 0.15 });
+  m.customProgramCacheKey = () => 'livery' + (opts.fade || '');
   m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying float vDepth;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vDepth = -transformed.z;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying float vDepth;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float belly = 1.0 - smoothstep(-0.86, -0.8, vWPos.y);
-        float cheat = smoothstep(-0.72, -0.68, vWPos.y) * (1.0 - smoothstep(-0.46, -0.42, vWPos.y));
+        float keep = ${opts.fade ? `1.0 - smoothstep(${opts.fade[0].toFixed(3)}, ${opts.fade[1].toFixed(3)}, vDepth)` : '1.0'};
+        float belly = (1.0 - smoothstep(-0.86, -0.8, vWPos.y)) * keep;
+        float cheat = smoothstep(-0.72, -0.68, vWPos.y) * (1.0 - smoothstep(-0.46, -0.42, vWPos.y)) * keep;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.08, 0.2), belly);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.62), cheat);`);
   };
@@ -544,12 +546,71 @@ function noseShape(R, SY, NL, opts = {}) {
       const gl = new THREE.Mesh(decal(order(quad(0, 0)), 0.024), glassMat); gl.name = 'Windscreen pane'; group.add(gl);
     }
   };
+  // Any flat 2D shape (given head-on, in x/y) laid onto the nose and pushed out by `lift`; subdivided so it hugs the curve
+  const shapeDecal = (shape, lift = 0.02, levels = 2) => {
+    let p = new THREE.ShapeGeometry(shape, 6).toNonIndexed().attributes.position.array;
+    for (let l = 0; l < levels; l++) { // split every triangle into four
+      const out = [];
+      for (let i = 0; i < p.length; i += 9) {
+        const a = [p[i], p[i + 1]], b = [p[i + 3], p[i + 4]], c = [p[i + 6], p[i + 7]], m = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2];
+        const ab = m(a, b), bc = m(b, c), ca = m(c, a);
+        for (const t of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) for (const v of t) out.push(v[0], v[1], 0);
+      }
+      p = out;
+    }
+    const pos = new Float32Array(p.length);
+    for (let i = 0; i < p.length; i += 3) { const s = front(p[i], p[i + 1]); s.p.addScaledVector(s.n, lift); pos[i] = s.p.x; pos[i + 1] = s.p.y; pos[i + 2] = s.p.z; }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.computeVertexNormals();
+    return geo;
+  };
+  // A polygon with rounded corners, as a THREE.Shape
+  const roundedPoly = (pts, r) => {
+    const s = new THREE.Shape(), n = pts.length, P = i => pts[(i + n) % n];
+    const toward = (a, b, d) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.min(d, L / 2) / L; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+    for (let i = 0; i < n; i++) {
+      const a = toward(P(i), P(i - 1), r), b = toward(P(i), P(i + 1), r);
+      i === 0 ? s.moveTo(...a) : s.lineTo(...a); s.quadraticCurveTo(P(i)[0], P(i)[1], ...b);
+    }
+    s.closePath(); return s;
+  };
+  // Modern narrowbody-style flight deck windows: two large centre panes and two smaller, raked side panes, in a gloss
+  // black surround, with a centre post and V-set wipers. `half` is the half-width of the whole windscreen.
+  const cockpit = (y0, half, group, mats) => {
+    const k = half / 2.25, P = (x, y) => [x * k, y0 + y * k];
+    const panes = [];
+    for (const s of [-1, 1]) {
+      const c = [P(0.09, -0.05), P(1.0, 0.04), P(0.98, 0.8), P(0.09, 0.88)];     // centre pane: inner, lower edge dips toward the post
+      const sd = [P(1.2, 0.1), P(1.86, 0.26), P(1.82, 0.62), P(1.18, 0.76)];   // side pane: raked back, white skin between it and the centre pane
+      for (const q of [c, sd]) panes.push(s < 0 ? q.map(([x, y]) => [-x, y]).reverse() : q);
+    }
+    const grow = (q, m) => { const cx = q.reduce((a, v) => a + v[0], 0) / 4, cy = q.reduce((a, v) => a + v[1], 0) / 4; return q.map(([x, y]) => [x + Math.sign(x - cx) * m, y + Math.sign(y - cy) * m]); };
+    const frames = [], glassG = [];
+    for (const q of panes) { frames.push(shapeDecal(roundedPoly(grow(q, 0.05 * k), 0.15 * k), 0.012)); glassG.push(shapeDecal(roundedPoly(q, 0.12 * k), 0.026)); }
+    frames.push(shapeDecal(roundedPoly([P(-0.12, -0.1), P(0.12, -0.1), P(0.12, 0.93), P(-0.12, 0.93)], 0.04 * k), 0.012)); // centre post
+    const fr = new THREE.Mesh(mergeGeometries(frames), mats.frame); fr.name = 'Windscreen surround'; group.add(fr);
+    const gl = new THREE.Mesh(mergeGeometries(glassG), mats.glass); gl.name = 'Windscreen pane'; group.add(gl);
+    // wipers: parked in a V from the foot of the centre post
+    const wipers = [];
+    for (const s of [-1, 1]) {
+      const a = P(s * 0.12, 0.0), b = P(s * 0.48, 0.3), dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), nx = -dy / L * 0.018 * k, ny = dx / L * 0.014 * k;
+      wipers.push(shapeDecal(roundedPoly([[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]], 0.005), 0.045, 3));
+    }
+    const wp = new THREE.Mesh(mergeGeometries(wipers), mats.frame); wp.name = 'Wipers'; group.add(wp);
+    // small details: a dark sensor window above the centre post, and the radome seam ahead of the windscreen
+    const sensor = new THREE.Mesh(shapeDecal(roundedPoly([P(-0.2, 1.2), P(0.2, 1.2), P(0.2, 1.36), P(-0.2, 1.36)], 0.05 * k), 0.012), mats.frame); sensor.name = 'Nose sensor window'; group.add(sensor);
+    for (const m of [fr, gl, wp, sensor]) { m.material.side = THREE.DoubleSide; m.castShadow = false; }
+    // radome seam: an oval traced head-on around the nose tip, passing just under the windscreen
+    const tipY = droop(NL), top = y0 - 0.22 * k, rx = 1.9 * k, pts = [];
+    for (let j = 0; j < 72; j++) { const a = (j / 72) * Math.PI * 2, x = rx * Math.cos(a), y = tipY + (Math.sin(a) > 0 ? top - tipY : (top - tipY) * 1.5) * Math.sin(a); const s = front(x, y); pts.push(s.p.addScaledVector(s.n, 0.006)); }
+    const rad = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 144, 0.011 * Math.max(1, k), 5, true), mats.seam || mats.frame); rad.name = 'Radome seam'; group.add(rad);
+    return { bottomDepth: -front(0, y0 - 0.14 * k).p.z };
+  };
   // Thin seam where the radar cone meets the fuselage
   const seam = (t, mat, group, radius = 0.015) => {
     const pts = []; for (let j = 0; j < 64; j++) { const v = at(NL * t, (j / 64) * Math.PI * 2); const n = v.clone().setZ(0).normalize(); pts.push(v.addScaledVector(n, 0.006)); }
     const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, radius, 5, true), mat); m.name = 'Radome seam'; group.add(m);
   };
-  return { r, droop, at, front, geometry, decal, windscreen, seam };
+  return { r, droop, at, front, geometry, decal, windscreen, seam, shapeDecal, cockpit };
 }
 
 // Turbofan front: recessed dark fan with a spinner and blades, behind a polished inlet lip. Faces -z.
@@ -589,13 +650,31 @@ function makeAircraftExterior() {
   mergedMesh('Window glass', windowPaneGeo, panes, glassOut);
   mergedMesh('Painted windows', windowPaneGeo, fakePanes, material('#14243c', 0.2, 0.5));
 
-  // Nose: a blunt, rounded airliner nose with a level underside, a wraparound six-pane windscreen and a radome seam
+  // Nose: a smooth, rounded nose cone in plain white (the belly and cheatline fade out ahead of the windscreen), four
+  // flight deck windows in a gloss black surround, a radome seam, panel lines, probes and sensors
   const NL = 8.2, NS = noseShape(R, SY, NL, { p: 1.75, q: 0.55, droop: 0.62 });
   const noseGroup = new THREE.Group(); noseGroup.position.set(ax, ay, AC.noseZ); noseGroup.name = 'Nose'; world.add(noseGroup);
-  const noseMesh = new THREE.Mesh(NS.geometry(), paint); noseMesh.castShadow = true; noseMesh.receiveShadow = true; noseMesh.name = 'Nose skin'; noseGroup.add(noseMesh);
-  const glass = new THREE.MeshStandardMaterial({ color: '#0b1522', roughness: 0.06, metalness: 0.75, envMapIntensity: 1.2 });
-  NS.windscreen(-1.75, 0.72, 2.35, noseGroup, glass, material('#5b636b', 0.4, 0.4));
-  NS.seam(0.86, material('#c4c9ce', 0.5, 0.2), noseGroup, 0.018);
+  const nosePaint = liveryMaterial({ fade: [1.2, 4.6] });
+  const noseMesh = new THREE.Mesh(NS.geometry(), nosePaint); noseMesh.castShadow = true; noseMesh.receiveShadow = true; noseMesh.name = 'Nose skin'; noseGroup.add(noseMesh);
+  const glass = new THREE.MeshStandardMaterial({ color: '#2a3c52', roughness: 0.06, metalness: 0.7, envMapIntensity: 1.6 });
+  const surround = new THREE.MeshStandardMaterial({ color: '#0b0c0e', roughness: 0.22, metalness: 0.3 });
+  const seamMat = material('#c2c7cc', 0.5, 0.2);
+  NS.cockpit(-1.7, 2.95, noseGroup, { glass, frame: surround, seam: seamMat });
+  // (the radome seam is traced by NS.cockpit)
+  NS.seam(0.86, material('#dde1e5', 0.5, 0.2), noseGroup, 0.008);
+  // Probes: two pitot tubes and an angle-of-attack vane on each side below the windscreen, a static port plate
+  const probeMat = material('#b9bec4', 0.25, 0.85);
+  for (const s of [-1, 1]) {
+    for (const [x, y, len] of [[2.95, -2.35, 0.32], [3.15, -2.0, 0.28]]) {
+      const f = NS.front(s * x, y), base = f.p.clone();
+      const t = cylinder('Pitot probe', 0.016, 0.022, len, [0, 0, 0], probeMat, 8, noseGroup);
+      t.position.copy(base).addScaledVector(f.n, 0.02).add(new THREE.Vector3(0, 0, -len * 0.45)); t.rotation.x = Math.PI / 2;
+    }
+    const v = NS.front(s * 3.35, -2.7), vane = rbox('AoA vane', [0.012, 0.08, 0.16], [0, 0, 0], probeMat, 0.004, noseGroup);
+    vane.position.copy(v.p).addScaledVector(v.n, 0.04); vane.rotation.x = 0.4;
+    const port = new THREE.Mesh(NS.shapeDecal(new THREE.Shape().absarc(s * 3.3, -1.1, 0.09, 0, Math.PI * 2), 0.01, 1), material('#aeb4ba', 0.4, 0.6));
+    port.material.side = THREE.DoubleSide; port.name = 'Static port'; noseGroup.add(port);
+  }
   const droop = t => NS.droop(t * NL);
 
   // Tail cone with upsweep
@@ -662,8 +741,25 @@ function makeAircraftExterior() {
   const belly = ay - R * SY;
   const wheel = (x, z, r = 0.65) => { const w = cylinder('Gear wheel', r, r, 0.42, [x, APRON_Y + r, z], M.black, 24); w.rotation.z = Math.PI / 2; cylinder('Hub', r * 0.45, r * 0.45, 0.44, [x, APRON_Y + r, z], M.gray, 16).rotation.z = Math.PI / 2; };
   const noseGearZ = AC.noseZ + 3.5;
-  cylinder('Nose gear strut', 0.14, 0.14, belly - APRON_Y + 0.6, [ax, (belly + APRON_Y) / 2 + 0.3, noseGearZ], M.darkSteel, 12);
-  wheel(ax - 0.3, noseGearZ, 0.5); wheel(ax + 0.3, noseGearZ, 0.5);
+  // Nose gear: a chromed oleo strut under a white upper leg, a torque link, twin wheels, open gear doors and a taxi light
+  {
+    const gz = noseGearZ, legTop = belly + 0.3, axleY = APRON_Y + 0.5;
+    cylinder('Nose gear strut', 0.15, 0.15, legTop - (axleY + 0.9), [ax, (legTop + axleY + 0.9) / 2, gz], material('#e9ecee', 0.35, 0.2), 14);
+    cylinder('Nose gear oleo', 0.1, 0.1, 0.95, [ax, axleY + 0.45, gz], M.chrome, 14);
+    rbox('Nose gear axle beam', [0.62, 0.14, 0.2], [ax, axleY, gz], M.darkSteel, 0.03);
+    for (const [y, rx] of [[axleY + 0.75, -0.5], [axleY + 0.45, 0.5]]) { const l = rbox('Torque link', [0.06, 0.34, 0.08], [ax, y, gz + 0.16], M.darkSteel, 0.02); l.rotation.x = rx; }
+    const drag = cylinder('Drag brace', 0.06, 0.06, 2.2, [ax, legTop - 0.7, gz + 0.7], M.darkSteel, 10); drag.rotation.x = -0.75;
+    // taxi and turnoff lights on the leg, facing forward
+    const lensMat = material('#ffffff', 0.1, 0, '#fff4d8', 3);
+    for (const [dx, y] of [[0, axleY + 1.55], [-0.13, axleY + 1.3], [0.13, axleY + 1.3]]) {
+      rbox('Taxi light housing', [0.2, 0.16, 0.14], [ax + dx, y, gz - 0.2], M.darkSteel, 0.03);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.06, 18), lensMat); lens.rotation.y = Math.PI; lens.position.set(ax + dx, y, gz - 0.275); lens.name = 'Taxi light'; world.add(lens);
+    }
+    // gear doors hanging open either side of the bay
+    for (const s of [-1, 1]) { const d = box('Nose gear door', [0.04, 1.1, 2.2], [ax + s * 0.55, belly - 0.35, gz + 0.3], liveryMaterial()); d.rotation.z = s * 0.12; }
+    box('Nose gear bay', [1.0, 0.05, 2.4], [ax, belly + 0.05, gz + 0.3], material('#3a3f44', 0.6, 0.3), { cast: false });
+  }
+  wheel(ax - 0.34, noseGearZ, 0.5); wheel(ax + 0.34, noseGearZ, 0.5);
   for (const dx of [-3.2, -1.6, 1.6, 3.2]) {
     cylinder('Main gear strut', 0.16, 0.16, belly - APRON_Y + 0.8, [ax + dx, (belly + APRON_Y) / 2 + 0.4, WZ - 1.5], M.darkSteel, 12);
     for (const dz of [-1.5, 0, 1.5]) wheel(ax + dx, WZ - 1.5 + dz);
@@ -743,7 +839,7 @@ function distantJet(x, z, rotY, tail = '#2f6fd6', scale = 1) {
   const NS = noseShape(R, 1, 4.4, { p: 1.75, q: 0.55, droop: 0.62 });
   const nose = new THREE.Group(); nose.position.set(0, cy, z0); g.add(nose);
   const nm = new THREE.Mesh(NS.geometry(), white); nm.castShadow = true; nose.add(nm);
-  NS.windscreen(-0.62, 0.36, 1.12, nose, new THREE.MeshStandardMaterial({ color: '#0b1522', roughness: 0.06, metalness: 0.75 }), material('#5b636b', 0.4, 0.4));
+  NS.cockpit(-0.6, 1.15, nose, { glass: new THREE.MeshStandardMaterial({ color: '#0a1220', roughness: 0.05, metalness: 0.8 }), frame: material('#0b0c0e', 0.25, 0.3) });
   NS.seam(0.84, material('#c4c9ce', 0.5, 0.2), nose, 0.01);
   // Cabin windows and a cheatline in the tail colour
   const winGeo = new THREE.CircleGeometry(0.1, 10), winMat = material('#1b2431', 0.2, 0.5);
