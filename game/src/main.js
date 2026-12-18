@@ -663,7 +663,7 @@ const KEY_VIEWS = [];
 // How far out from the fuselage centreline each one parks, so it sits near eye level through its window:
 // tall vehicles (raised catering box, stair platform) close in, low ones further out on the open apron.
 const VEHICLE_SPOTS = { // dist: out from the centreline; dz: fore (-) or aft (+) of the window. Neighbours never overlap.
-  'catering truck': { dist: 10, dz: 0.5 }, 'stair truck': { dist: 13, dz: -0.8 }, 'traffic cone': { dist: 10, dz: 0.6, scale: 1.3 },
+  'catering truck': { dist: 9.5, dz: 2.6 } /* aft of its window, so its 7.6 m length clears the jet bridge and the stair truck */, 'stair truck': { dist: 13, dz: -0.8 }, 'traffic cone': { dist: 10, dz: 0.6, scale: 1.3 },
   'fuel truck': { dist: 12, dz: -1.5 }, 'belt loader': { dist: 9.5, flip: true }, 'baggage cart': { dist: 12.2, dz: 6.2 },
 };
 function makeApronVehicles() {
@@ -2035,6 +2035,57 @@ function makePodium() {
   agent.userData.kind = 'agent'; agent.userData.label = 'Talk to the gate agent';
 }
 
+// An indoor potted tree (olive / ficus style): a ribbed fibreglass planter with soil and pebbles, a curving
+// bark trunk that forks into branches, and a crown of individual leaves (alpha-cut, two-sided, varied in tint).
+const LEAF_TEX = canvasTexture((g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const grad = g.createLinearGradient(0, 0, w, 0); grad.addColorStop(0, '#5f8f4a'); grad.addColorStop(0.5, '#86b062'); grad.addColorStop(1, '#4d7a3c');
+  g.fillStyle = grad; g.beginPath(); g.moveTo(w * 0.5, h * 0.02);
+  g.bezierCurveTo(w * 0.98, h * 0.3, w * 0.9, h * 0.75, w * 0.5, h * 0.98); g.bezierCurveTo(w * 0.1, h * 0.75, w * 0.02, h * 0.3, w * 0.5, h * 0.02); g.fill();
+  g.strokeStyle = 'rgba(220,235,190,0.55)'; g.lineWidth = 3; g.beginPath(); g.moveTo(w * 0.5, h * 0.06); g.lineTo(w * 0.5, h * 0.95); g.stroke();
+  g.lineWidth = 1.5; for (let i = 1; i < 6; i++) { const y = h * (0.15 + i * 0.13); g.beginPath(); g.moveTo(w * 0.5, y); g.lineTo(w * 0.22, y - h * 0.08); g.moveTo(w * 0.5, y); g.lineTo(w * 0.78, y - h * 0.08); g.stroke(); }
+}, 128, 256);
+const barkMat = material('#6b5a48', 0.9, 0), leafMat = new THREE.MeshStandardMaterial({ map: LEAF_TEX, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 });
+const leafGeo = new THREE.PlaneGeometry(0.05, 0.11).translate(0, 0.055, 0);
+function pottedTree(x, z, seed) {
+  let s = seed * 9301 + 49297; const rnd = (a = 0, b = 1) => { s = (s * 9301 + 49297) % 233280; return a + (s / 233280) * (b - a); };
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.name = 'Potted tree'; world.add(g);
+  // Planter: a tapered, softly ribbed body, a rim, dark soil and a scatter of pebbles
+  const prof = []; for (let i = 0; i <= 10; i++) { const t = i / 10; prof.push(new THREE.Vector2(0.3 + 0.08 * t + 0.012 * Math.sin(t * Math.PI), t * 0.78)); }
+  prof.push(new THREE.Vector2(0.4, 0.8), new THREE.Vector2(0.36, 0.8), new THREE.Vector2(0.36, 0.72));
+  const pot = mesh(new THREE.LatheGeometry(prof, 40), material('#e8e6e1', 0.35, 0.05), [0, 0, 0], 'Planter', g);
+  pot.geometry.computeVertexNormals();
+  cylinder('Planter soil', 0.36, 0.36, 0.02, [0, 0.73, 0], material('#3b2d22', 1, 0), 32, g);
+  for (let i = 0; i < 26; i++) { const a = rnd(0, 6.28), r = rnd(0.05, 0.33); const p = mesh(new THREE.IcosahedronGeometry(rnd(0.015, 0.03), 0), material('#cfcac0', 0.6, 0), [Math.cos(a) * r, 0.745, Math.sin(a) * r], 'Pebble', g); p.castShadow = false; }
+  // Trunk and branches: tubes along gently bent curves; leaf clusters gather at the branch tips
+  const tips = [];
+  const limb = (from, dir, len, r, depth) => {
+    const bend = new THREE.Vector3(rnd(-0.25, 0.25), 0, rnd(-0.25, 0.25));
+    const mid = from.clone().addScaledVector(dir, len * 0.5).add(bend.multiplyScalar(len * 0.4)), end = from.clone().addScaledVector(dir, len).add(bend);
+    const curve = new THREE.QuadraticBezierCurve3(from, mid, end);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, r, 7), barkMat); tube.castShadow = true; g.add(tube);
+    if (depth === 0) { tips.push(end); return; }
+    const n = depth === 2 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const d = dir.clone().add(new THREE.Vector3(rnd(-0.9, 0.9), rnd(0.1, 0.6), rnd(-0.9, 0.9))).normalize();
+      limb(end, d, len * rnd(0.55, 0.75), r * 0.62, depth - 1);
+    }
+    if (depth < 2) tips.push(end);
+  };
+  limb(new THREE.Vector3(0, 0.72, 0), new THREE.Vector3(rnd(-0.1, 0.1), 1, rnd(-0.1, 0.1)).normalize(), 1.0, 0.045, 2);
+  // Leaves: scattered around each tip, pointing outward and a little down, with slight colour variation
+  const per = 190, leaves = new THREE.InstancedMesh(leafGeo, leafMat, tips.length * per), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
+  let k = 0;
+  for (const t of tips) for (let i = 0; i < per; i++) {
+    const u = rnd(0, 6.28), v = Math.acos(rnd(-0.6, 1)), r = 0.3 * Math.cbrt(rnd(0.15, 1));
+    const p = new THREE.Vector3(Math.sin(v) * Math.cos(u) * r, Math.cos(v) * r * 0.75, Math.sin(v) * Math.sin(u) * r).add(t);
+    e.set(rnd(-1.2, 0.6), u, rnd(-0.9, 0.9)); q.setFromEuler(e);
+    m4.compose(p, q, new THREE.Vector3().setScalar(rnd(0.75, 1.25))); leaves.setMatrixAt(k, m4);
+    leaves.setColorAt(k, col.setHSL(0.27 + rnd(-0.03, 0.03), rnd(0.35, 0.55), rnd(0.42, 0.62))); k++;
+  }
+  leaves.castShadow = true; leaves.receiveShadow = true; leaves.computeBoundingSphere(); leaves.name = 'Tree leaves'; g.add(leaves);
+  return g;
+}
 function seatBank(x0, z, count, name) {
   // Linked gate seats facing the gate (-z): one-piece moulded shells, upholstered cushions, a brushed aluminium
   // beam on cast legs, and padded armrests between seats
@@ -2248,10 +2299,10 @@ function makeTotems() {
     g.fillStyle = '#f3b234'; g.font = '40px "Segoe UI", Arial, sans-serif'; g.fillText('Gates 01 – 08 · EV Air', 64, 380);
   }, 1024, 560), [0, -Math.PI / 2, 0]);
 
-  // Planters for life
-  for (const [x, z] of [[7.2, -6.5], [7.2, 2.0], [-6.9, -8.4]]) {
-    cylinder('Planter', 0.38, 0.32, 0.7, [x, 0.35, z], M.white, 24);
-    mesh(new THREE.IcosahedronGeometry(0.55, 1), material('#3f7a45', 0.8, 0), [x, 1.05, z], 'Plant');
+  // Planters: indoor olive-style trees in tall fibreglass planters. Each has a curving trunk that forks into
+  // branches, and its crown is built from a few thousand individual leaves (one instanced draw call per tree).
+  for (const [x, z, seed] of [[7.2, -6.5, 1], [7.2, 2.0, 2], [-6.9, -8.4, 3]]) {
+    pottedTree(x, z, seed);
     block(x - 0.42, x + 0.42, z - 0.42, z + 0.42);
   }
 }
@@ -2415,6 +2466,24 @@ function interactiveAncestor(obj) {
 }
 // First thing under the reticle (or mouse in keypad mode). Solid objects block the view.
 // Things carried in front of the camera (your boarding pass, hands) ride inside the aircraft after take-off: never aim at them
+// Held and inspected things (the boarding pass, close-up cards and notes) live on layer 1 and are drawn in their
+// own pass after the scene, on a cleared depth buffer, so nothing in the world (stickers, glass, decals) can ever
+// show through them, and ambient occlusion never shades them.
+const OVERLAY = 1;
+function toOverlay(o) { o.traverse(c => c.layers.set(OVERLAY)); }
+{
+  const amb = new THREE.AmbientLight('#ffffff', 1.4), key = new THREE.DirectionalLight('#fff4e6', 1.6);
+  key.position.set(0.5, 1, 0.6); amb.layers.set(OVERLAY); key.layers.set(OVERLAY); camera.add(amb, key, key.target);
+}
+function renderOverlay() {
+  if (!ticketGroup.visible && !inspectFace.visible) return;
+  toOverlay(ticketGroup); toOverlay(inspectFace); // cheap, and catches anything added to them since
+  const bg = scene.background, fog = scene.fog, env = scene.environment;
+  scene.background = null; scene.fog = null;
+  camera.layers.set(OVERLAY); renderer.autoClear = false; renderer.clearDepth();
+  renderer.render(scene, camera);
+  camera.layers.set(0); renderer.autoClear = true; scene.background = bg; scene.fog = fog; scene.environment = env;
+}
 function underCamera(o) { while (o) { if (o === camera) return true; o = o.parent; } return false; }
 function rayTarget(usePointer) {
   raycaster.setFromCamera(usePointer ? pointer : new THREE.Vector2(0, 0), camera);
@@ -2907,7 +2976,7 @@ function tick() {
     l.position.x = THREE.MathUtils.damp(l.position.x, -1.75, 2.4, dt);
     r.position.x = THREE.MathUtils.damp(r.position.x, 1.75, 2.4, dt);
   }
-  updateLightZone(); quality.tick(dt, controls.isLocked); composer.render();
+  updateLightZone(); quality.tick(dt, controls.isLocked); composer.render(); renderOverlay();
 }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
