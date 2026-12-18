@@ -7,6 +7,7 @@ import { ANSWER, CABINS, AGENT_LINES, checkSeat, isTaken, allSolutions } from '.
 import { PICTURES, DIALS, WINDOWS, TAB_COLOURS, RAMP_ORDER, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
 import { createIFE, TRAINING_CHANNEL } from './ife.js';
 import { SURFACES, boxUV, dress } from './surfaces.js';
+import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -71,6 +72,16 @@ const M = {
   glass: new THREE.MeshPhysicalMaterial({ color: '#dff0f8', roughness: 0.05, metalness: 0, transmission: 0, transparent: true, opacity: 0.08, depthWrite: false }),
 };
 
+// Realistic luggage models (see luggage.js), shared by the gate, the cabin bin and the apron
+const LUG = createLuggage(renderer);
+// One bag in a pose ('upright' | 'back' | 'side'), resting on `pos`, turned by rotY. Variety comes from `i`.
+function luggagePiece(parent, i, pos, rotY = 0, pose = 'back', opts = {}) {
+  const kinds = [['spinner', { w: 0.46, h: 0.6, d: 0.27 }], ['soft', { w: 0.44, h: 0.58, d: 0.28 }], ['spinner', {}], ['duffel', {}], ['soft', {}]];
+  const [type, size] = opts.type ? [opts.type, {}] : kinds[i % kinds.length];
+  const b = LUG.posed(type, { name: 'Bag', color: LUGGAGE_COLOURS[(i * 7 + 3) % LUGGAGE_COLOURS.length], ...size, ...opts }, type === 'duffel' ? 'upright' : pose);
+  b.position.set(...pos); b.rotation.y = rotY; parent.add(b);
+  return b;
+}
 function mesh(geometry, mat, pos, name, parent = world) {
   const m = new THREE.Mesh(geometry, mat);
   m.name = name; m.position.set(...pos); m.castShadow = true; m.receiveShadow = true;
@@ -644,8 +655,9 @@ function baggageDolly(x, z, rotY, i, mat, covered = true) {
   if (covered) for (const sx of [-0.72, 0.72]) box('Dolly rail', [0.06, 0.9, 2.1], [sx, 1.05, 0], mat, { parent: g });
   if (covered) box('Dolly roof', [1.55, 0.06, 2.15], [0, 1.52, 0], mat, { parent: g });
   for (const [wx, wz] of [[-0.6, -0.8], [0.6, -0.8], [-0.6, 0.8], [0.6, 0.8]]) cylinder('Dolly wheel', 0.2, 0.2, 0.12, [wx, 0.2, wz], M.black, 12, g).rotation.z = Math.PI / 2;
-  rbox('Bag', [0.5, 0.35, 0.7], [-0.3, 0.8, -0.4], i % 2 ? M.suitcaseRed : M.suitcaseNavy, 0.05, g);
-  rbox('Bag', [0.45, 0.3, 0.6], [0.25, 0.78, 0.45], i % 2 ? M.suitcaseNavy : M.suitcaseRed, 0.05, g);
+  luggagePiece(g, i * 2, [-0.33, 0.61, -0.45], 0.08);
+  luggagePiece(g, i * 2 + 1, [0.32, 0.61, 0.42], Math.PI / 2 - 0.1);
+  LUG.bake(g);
   return g;
 }
 function vehicleCab(g, x, colourMat) {
@@ -693,12 +705,16 @@ function makeApronVehicles() {
       box('Tug roof', [1.2, 0.06, 1.5], [2.7, 2.6, 0], M.black, { parent: g });
       for (const dz of [-0.7, 0.7]) box('Tug roof post', [0.06, 1.1, 0.06], [2.2, 2.05, dz], M.black, { parent: g });
       vehicleWheels(g, [2.5, 3.4], 0.35);
-      const bagMats = [M.suitcaseRed, M.suitcaseNavy, material('#2f9a55', 0.35, 0.05), material('#e3b11b', 0.35, 0.05), material('#8a4fd1', 0.35, 0.05)];
       [0.9, -1.5, -3.9].forEach((x, i) => {
         const d = baggageDolly(0, 0, Math.PI / 2, i, material('#9aa3a8', 0.5, 0.3), false); world.remove(d); d.position.set(x, 0, 0); g.add(d);
-        for (let b = 0; b < 6; b++) rbox('Suitcase', [0.55, 0.42 + (b % 3) * 0.05, 0.38], [x - 0.6 + (b % 3) * 0.6, 0.85 + Math.floor(b / 3) * 0.46, (b % 2 ? 0.25 : -0.25)], bagMats[(b + i) % 5], 0.06, g);
+        // Checked bags laid flat across the cart, a second layer stacked on top
+        let layer = 0;
+        for (let b = 0; b < 3; b++) layer = Math.max(layer, luggagePiece(g, i * 5 + b, [x - 0.6 + b * 0.6, 0.61, (b % 2 ? 0.06 : -0.05)], (b - 1) * 0.06).userData.size.y);
+        luggagePiece(g, i * 5 + 3, [x - 0.3, 0.61 + layer, 0.1], Math.PI / 2 + 0.15);
+        luggagePiece(g, i * 5 + 4, [x + 0.35, 0.61 + layer, -0.05], -0.2);
         box('Tow bar', [0.9, 0.06, 0.06], [x + 1.25, 0.35, 0], M.darkSteel, { parent: g });
       });
+      LUG.bake(g);
     } else if (w.view === 'stair truck') {
       // Platform raised to the cabin door sill, so it sits right at your eye line through the window
       const white = material('#f1f1ee', 0.5, 0.1), blue = material('#13294f', 0.5, 0.1);
@@ -740,8 +756,12 @@ function makeApronVehicles() {
       for (let i = 1; i < 9; i++) { const t = i / 9; const cl = box('Belt cleat', [0.06, 0.06, 0.8], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.22, 0], M.darkSteel, { parent: g }); cl.rotation.z = ang; }
       for (const dz of [-0.5, 0.5]) { const r = box('Belt side rail', [len, 0.25, 0.05], [(x0 + x1) / 2, (y0 + y1) / 2 + 0.3, dz], yel, { parent: g }); r.rotation.z = ang; }
       box('Conveyor strut', [0.15, 2.4, 0.15], [1.6, 2.0, 0], M.darkSteel, { parent: g }).rotation.z = -0.35;
-      rbox('Suitcase', [0.6, 0.35, 0.45], [0.6, 2.75, 0], M.suitcaseRed, 0.05, g).rotation.z = ang;
-      rbox('Suitcase', [0.55, 0.4, 0.4], [2.3, 3.75, 0], M.suitcaseNavy, 0.05, g).rotation.z = ang;
+      // Bags riding up the belt, lying flat, length along the belt
+      [[0.6, 2], [2.3, 0]].forEach(([bx, k]) => {
+        const ride = new THREE.Group(); ride.position.set(bx, y0 + (y1 - y0) * (bx - x0) / (x1 - x0) + 0.22, 0); ride.rotation.z = ang; g.add(ride);
+        luggagePiece(ride, k, [0, 0, 0], Math.PI / 2);
+      });
+      LUG.bake(g);
     } else if (w.view === 'catering truck') {
       // Box lifted on its scissor lift to the cabin door, so it is right at window height
       const white = material('#f4f4f1', 0.45, 0.05), orange = material('#ef7a1f', 0.5, 0.05), lift = 3.9;
@@ -1796,7 +1816,11 @@ function makeBinLock(faceX, zc, placardTex) {
   const enter = plane('Bin lock enter', [-0.02, -0.3, 0.38], [0.14, 0.1], binEnterTexture(), [0, -Math.PI / 2, 0], hinge);
   enter.material.side = THREE.FrontSide; enter.userData.kind = 'binEnter'; enter.userData.label = 'Press ENTER on the bin lock';
   // The bag, hidden in the bin until it opens
-  const bag = rbox('Your bag in the bin', [0.5, 0.32, 0.7], [faceX + 0.45, BIN.y0 + 0.2, zc], M.suitcaseNavy, 0.05);
+  // Your navy carry-on spinner (the one tagged M. VALE at the gate), lying on its back, wheels first into the bin
+  const bag = new THREE.Group(); bag.name = 'Your bag in the bin'; world.add(bag);
+  const carryOn = LUG.posed('spinner', { name: 'Your bag', color: '#' + M.suitcaseNavy.color.getHexString() }, 'back');
+  carryOn.rotation.y = Math.PI / 2; carryOn.position.y = -carryOn.userData.size.y / 2; bag.add(carryOn);
+  bag.position.set(faceX + 0.45, BIN.y0 + 0.035 + carryOn.userData.size.y / 2, zc);
   bag.visible = false;
   scene.userData.binLock = { hinge, plate, dials, bag, enter };
 }
@@ -2279,36 +2303,20 @@ function seatBank(x0, z, count, name) {
   return g;
 }
 
-// Hard-shell spinner suitcase. Front (with sticker) faces +z of the group.
-function suitcase(name, pos, rotY, shellMat, w = 0.48, h = 0.66, d = 0.28) {
-  const g = new THREE.Group(); g.position.set(...pos); g.rotation.y = rotY; g.name = name; world.add(g);
-  const y0 = 0.12 + h / 2;
-  rbox(`${name} shell`, [w, h, d], [0, y0, 0], shellMat, 0.05, g);
-  // Horizontal ribs on front and back
-  for (let i = 0; i < 7; i++) {
-    const y = 0.12 + 0.08 + i * (h - 0.16) / 6;
-    for (const s of [1, -1]) rbox(`${name} rib`, [w - 0.06, 0.035, 0.02], [0, y, s * (d / 2 + 0.004)], shellMat, 0.01, g);
-  }
-  // Zip seam around the middle
-  rbox(`${name} seam`, [w + 0.008, h + 0.008, 0.02], [0, y0, -0.02], M.rubber, 0.05, g);
-  // Telescoping handle and top carry handle
-  for (const x of [-0.12, 0.12]) cylinder(`${name} handle tube`, 0.012, 0.012, 0.4, [x, 0.12 + h + 0.2, -d / 2 + 0.035], M.chrome, 10, g);
-  rbox(`${name} handle grip`, [0.3, 0.05, 0.05], [0, 0.12 + h + 0.41, -d / 2 + 0.035], M.rubber, 0.02, g);
-  rbox(`${name} carry handle`, [0.18, 0.03, 0.04], [0, 0.12 + h + 0.02, 0.02], M.rubber, 0.012, g);
-  // Four double spinner wheels
-  for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) for (const z of [-d / 2 + 0.05, d / 2 - 0.05]) {
-    rbox(`${name} caster`, [0.06, 0.05, 0.06], [x, 0.1, z], M.rubber, 0.01, g);
-    for (const dx of [-0.018, 0.018]) cylinder(`${name} wheel`, 0.035, 0.035, 0.022, [x + dx, 0.038, z], M.rubber, 14, g).rotation.z = Math.PI / 2;
-  }
+// Hard-shell spinner suitcase (luggage.js), handle pulled up as if its owner just let go. Front faces +z.
+// Defaults are an IATA-size carry-on (55 x 40 x 23 cm overall).
+function suitcase(name, pos, rotY, shellMat, w = 0.37, h = 0.47, d = 0.23) {
+  const g = LUG.make('spinner', { name, color: '#' + shellMat.color.getHexString(), w, h, d, up: true });
+  g.position.set(...pos); g.rotation.y = rotY; world.add(g);
   return g;
 }
-// Hanging luggage tag on the handle
-function luggageTag(parent, text, y, z) {
+// Leather luggage tag hanging from the top handle
+function luggageTag(parent, text) {
   const tex = canvasTexture((g, w, h) => {
     g.fillStyle = '#f4efe3'; g.fillRect(0, 0, w, h); g.fillStyle = '#132c5a'; g.font = '700 54px "Segoe UI", Arial, sans-serif'; g.fillText(text, 24, 90);
     g.font = '36px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312', 24, 150);
   }, 420, 200);
-  plane('Luggage tag', [0.17, y, z], [0.13, 0.062], tex, [0, 0, -0.15], parent);
+  return LUG.tag(parent, tex);
 }
 
 function makeSeating() {
@@ -2319,8 +2327,8 @@ function makeSeating() {
 
   // WINDOW clue: M. Vale's navy spinner suitcase next to bank B
   const vale = suitcase('M. Vale suitcase', [3.65, 0, -2.6], -0.35, M.suitcaseNavy);
-  plane('Window sticker', [0, 0.44, 0.162], [0.3, 0.3], windowStickerTexture, [0, 0, 0], vale);
-  luggageTag(vale, 'M. VALE', 0.95, 0.16);
+  plane('Window sticker', [0.01, 0.3, vale.userData.luggage.front + 0.002], [0.22, 0.22], windowStickerTexture, [0, 0, 0.05], vale).material.transparent = true;
+  luggageTag(vale, 'M. VALE');
   const valeCard = canvasTexture((g, w, h) => {
     g.fillStyle = '#20304f'; g.fillRect(0, 0, w, h);
     g.drawImage(windowStickerTexture.image, 60, 60, 560, 560);
@@ -2333,15 +2341,15 @@ function makeSeating() {
   block(3.35, 3.95, -2.85, -2.35);
 
   // RED HERRING: someone else's red suitcase with a beach sticker
-  const okafor = suitcase('R. Okafor suitcase', [-1.55, 0, 1.2], 0.5, M.suitcaseRed, 0.44, 0.6, 0.26);
+  const okafor = suitcase('R. Okafor suitcase', [-1.55, 0, 1.2], 0.5, M.suitcaseRed, 0.44, 0.6, 0.27);
   const beach = canvasTexture((g, w, h) => {
     g.fillStyle = '#fff6df'; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 10, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#f3b234'; g.beginPath(); g.arc(w / 2, h / 2 - 40, 110, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#2f8de0'; g.fillRect(40, h / 2 + 40, w - 80, 120);
     g.fillStyle = '#c03a2b'; g.font = '700 70px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('SUN CLUB', w / 2, h - 70);
   }, 512, 512);
-  plane('Beach sticker', [0.04, 0.42, 0.145], [0.2, 0.2], beach, [0, 0, 0], okafor);
-  luggageTag(okafor, 'R. OKAFOR', 0.89, 0.15);
+  plane('Beach sticker', [0.06, 0.42, okafor.userData.luggage.front + 0.002], [0.2, 0.2], beach, [0, 0, -0.08], okafor).material.transparent = true;
+  luggageTag(okafor, 'R. OKAFOR');
   const okaforCard = canvasTexture((g, w, h) => {
     g.fillStyle = '#4a1d1a'; g.fillRect(0, 0, w, h);
     g.drawImage(beach.image, 60, 80, 520, 520);
