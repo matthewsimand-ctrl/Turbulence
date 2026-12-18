@@ -8,13 +8,14 @@ export const FLIGHT = { altitude: 35000, heading: 78, speed: 488, temp: -54, loc
 export const TRAINING_CHANNEL = String(FLIGHT.heading + FLIGHT.altitude / 1000); // '113'
 
 const W = 640, H = 360;
+const LIGHT_BTN = { x: 298, y: 10, w: 222, h: 34 };
 
-export function createIFE({ onTrainingStart } = {}) {
+export function createIFE({ onTrainingStart, onLight } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const state = {
     on: false, channel: 1, typed: '', mapFixed: false, tiles: null, blank: 8, trainingSeen: false,
-    t0: performance.now(), chT0: performance.now(), flash: '',
+    t0: performance.now(), chT0: performance.now(), flash: '', lightOn: false,
   };
 
   // --- the flight map, drawn once to its own canvas so it can be cut into tiles ---
@@ -54,6 +55,7 @@ export function createIFE({ onTrainingStart } = {}) {
     const ch = state.channel;
     if (ch === 1) guide();
     else if (ch === 2) state.mapFixed ? liveMap(t) : puzzle();
+    else if (ch === 3) { header('Movies', 'Not available on this flight. We\'re sorry.'); }
     else if (String(ch) === TRAINING_CHANNEL) training(t);
     else staticNoise(now, ch === 7);
     // channel badge
@@ -78,7 +80,7 @@ export function createIFE({ onTrainingStart } = {}) {
     if (sub) { g.fillStyle = '#b9c7dc'; g.font = '16px "Segoe UI", Arial, sans-serif'; g.fillText(sub, 24, 94); }
   }
   function guide() {
-    header('Channel guide', 'Type a channel number, or use CH − / CH +');
+    header('Channel guide', 'Tap a channel, type its number, or use CH − / CH +');
     const rows = [['01', 'Channel guide', ''], ['02', 'Live flight map', state.mapFixed ? 'live' : 'feed scrambled · tap tiles to fix'], ['03', 'Movies', 'not available on this flight'],
       ['04 – 09', 'No signal', ''], ['', 'Crew channels are not listed.', '']];
     rows.forEach(([n, name, note], i) => {
@@ -114,13 +116,21 @@ export function createIFE({ onTrainingStart } = {}) {
     for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 200; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
     const tmp = staticNoise.c || (staticNoise.c = Object.assign(document.createElement('canvas'), { width: W / 4, height: H / 4 }));
     tmp.getContext('2d').putImageData(img, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, W, H); g.imageSmoothingEnabled = true;
-    // CH 07: a crew slide breaks through the static for about a second every few seconds
-    const cyc = (now / 1000) % 4.2;
-    if (crewNote && cyc > 2.8) {
-      g.fillStyle = 'rgba(12,29,61,.92)'; g.fillRect(60, 110, W - 120, 140);
-      g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText('EV AIR CREW · INTERNAL', 84, 142);
-      g.fillStyle = '#ffffff'; g.font = '600 22px "Segoe UI", Arial, sans-serif'; g.fillText('Module 4 training reel is on', 84, 180);
-      g.fillText('CH = HDG + ALT (thousands of ft)', 84, 214);
+    // CH 07: a crew notice keeps breaking through the static, readable for about six seconds in every nine
+    const cyc = (now / 1000) % 9, vis = crewNote ? Math.max(0, Math.min(1, (cyc - 2.4) / 0.5, (9 - cyc) / 0.4)) : 0;
+    if (vis > 0) {
+      g.globalAlpha = vis * (0.88 + Math.random() * 0.12);
+      g.fillStyle = 'rgba(12,29,61,.96)'; g.fillRect(36, 60, W - 72, 250);
+      g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText('EV AIR · CABIN CREW NOTICE', 60, 92);
+      g.fillStyle = '#ffffff'; g.font = '600 21px "Segoe UI", Arial, sans-serif';
+      g.fillText('Tonight\'s Module 4 training reel is on a crew channel.', 60, 128);
+      g.fillText('To find it, take our heading and add our cruising', 60, 162);
+      g.fillText('altitude in thousands of feet.', 60, 190);
+      g.fillStyle = '#9fb1c8'; g.font = 'italic 18px "Segoe UI", Arial, sans-serif';
+      g.fillText('Example: heading 120°, cruising at 30,000 ft → channel 150.', 60, 232);
+      g.fillText('Both numbers are on the live flight map.', 60, 260);
+      g.globalAlpha = 1;
+      if (Math.random() < 0.12) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, Math.random() * H, W, 6 + Math.random() * 14); } // a rolling glitch line
     } else {
       g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W / 2 - 80, H / 2 - 22, 160, 40);
       g.fillStyle = '#ffffff'; g.font = '700 20px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText('NO SIGNAL', W / 2, H / 2 + 6); g.textAlign = 'left';
@@ -146,6 +156,12 @@ export function createIFE({ onTrainingStart } = {}) {
     g.fillStyle = '#c9d4e3'; g.font = '19px "Segoe UI", Arial, sans-serif'; g.fillText(b, 22, 330);
     g.globalAlpha = 1;
     g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * ((t % 24) / 24), 4);
+    // the reel's call-light demo: try it on your own reading light
+    const on = state.lightOn;
+    g.fillStyle = on ? 'rgba(255,207,77,.95)' : 'rgba(19,44,90,.95)'; g.fillRect(LIGHT_BTN.x, LIGHT_BTN.y, LIGHT_BTN.w, LIGHT_BTN.h);
+    g.strokeStyle = '#ffcf4d'; g.lineWidth = 2; g.strokeRect(LIGHT_BTN.x + 1, LIGHT_BTN.y + 1, LIGHT_BTN.w - 2, LIGHT_BTN.h - 2);
+    g.fillStyle = on ? '#13294f' : '#ffcf4d'; g.font = '700 14px "DM Mono", monospace';
+    g.fillText(on ? 'LIGHT ON · ROW 05' : 'TURN ON YOUR LIGHT (L)', LIGHT_BTN.x + 12, LIGHT_BTN.y + 23);
   }
 
   // --- controls (from the HTML panel or keys) ---
@@ -157,9 +173,13 @@ export function createIFE({ onTrainingStart } = {}) {
     if (k === 'UP') return tune(state.channel >= 9 ? 1 : state.channel + 1);
     if (k === 'DOWN') return tune(state.channel <= 1 ? 9 : state.channel - 1);
     if (k === 'BACK') { state.typed = state.typed.slice(0, -1); }
+    if (k === 'LIGHT' && String(state.channel) === TRAINING_CHANNEL && !state.lightOn) { state.lightOn = true; onLight?.(); }
   }
   function clickAt(u, v) { // u, v in 0..1 over the picture
     if (state.on && state.channel === 2 && !state.mapFixed) { const i = Math.min(2, Math.floor(v * 3)) * 3 + Math.min(2, Math.floor(u * 3)); return slide(i); }
+    const x = u * W, y = v * H;
+    if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < 4 && (y - 114) % 40 < 34) { tune([1, 2, 3, 4][i]); return true; } }
+    if (state.on && String(state.channel) === TRAINING_CHANNEL && x > LIGHT_BTN.x && x < LIGHT_BTN.x + LIGHT_BTN.w && y > LIGHT_BTN.y && y < LIGHT_BTN.y + LIGHT_BTN.h) { press('LIGHT'); return true; }
     return false;
   }
   function arrow(dir) { // slide the tile next to the blank into it

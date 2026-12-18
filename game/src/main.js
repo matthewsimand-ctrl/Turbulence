@@ -1789,6 +1789,16 @@ function cabinSign(pos, rot, size = [0.36, 0.11]) {
 }
 function setSeatbeltSign(on) { for (const m of seatbeltSigns) { m.material.map = on ? SIGN_TEX.on : SIGN_TEX.off; m.material.needsUpdate = true; } }
 const AIRCRAFT_PARTS = [];
+const READING_LIGHTS = {};
+function setReadingLight(seat, on) {
+  const lens = READING_LIGHTS[seat]; if (!lens) return;
+  lens.material.emissiveIntensity = on ? 3 : 0;
+  if (on && !lens.userData.spot) { // a narrow warm cone onto the seat below
+    const s = new THREE.SpotLight('#ffe2a8', 6, 3, 0.42, 0.6, 1.6); s.position.copy(lens.position); s.target.position.set(lens.position.x, 0, lens.position.z + 0.15);
+    lens.parent.add(s, s.target); lens.userData.spot = s;
+  }
+  if (lens.userData.spot) lens.userData.spot.visible = on;
+}
 function makeCabin() {
   const cabinStart = world.children.length;
   const cx = AC.x, front = CABIN.front, back = CABIN.back, door = AC.doorZ, dh = AC.doorHalf, A = CABIN.aisle;
@@ -2041,6 +2051,16 @@ function makeCabin() {
   const ife = seatScreens['4D'];
   scene.userData.ife = ife;
 
+  // Reading lights: a small lens under the bins above every seat (switched by the seat-back screen, see puzzle 4)
+  {
+    const lensGeo = new THREE.CircleGeometry(0.035, 20), rimGeo = new THREE.RingGeometry(0.035, 0.05, 20), rimMat = material('#cfd3d8', 0.35, 0.6);
+    for (const cabin of CABINS) for (const row of cabin.rows) for (const [L, x] of Object.entries(cabin.name === 'Business' ? CABIN.business : CABIN.economy)) {
+      const z = CABIN.rowZ(row) - 0.12, y = BIN.y0 - 0.008;
+      const lens = new THREE.Mesh(lensGeo, material('#e9e4d6', 0.3, 0, '#ffe3a0', 0)); lens.rotation.x = Math.PI / 2; lens.position.set(cx + x * 0.92, y, z); lens.name = `Reading light ${row}${L}`; world.add(lens);
+      const rim = new THREE.Mesh(rimGeo, rimMat); rim.rotation.x = Math.PI / 2; rim.position.set(cx + x * 0.92, y + 0.001, z); world.add(rim);
+      READING_LIGHTS[`${row}${L}`] = lens;
+    }
+  }
   // NO SMOKING / FASTEN SEAT BELT signs: under the bins above every row, and on the Business bulkhead
   for (const cabin of CABINS) for (const row of cabin.rows) for (const x of [-2.95, 0, 2.95]) cabinSign([cx + x, BIN.y0 - 0.006, CABIN.rowZ(row) - 0.35], [Math.PI / 2, 0, 0]);
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
@@ -2445,7 +2465,7 @@ function updatePrompt() {
   if (!gameStarted) return setPrompt('');
   if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
   if (doorReveal) return setPrompt('');
-  if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Esc</kbd> look up');
+  if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>Esc</kbd> look up');
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
@@ -2849,7 +2869,10 @@ function updateService(now) {
 // the same picture is shown on the 3D screen.
 // ---------------------------------------------------------------------------
 let ifeActive = false;
-const skyscreen = createIFE({ onTrainingStart: () => showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500) });
+const skyscreen = createIFE({
+  onTrainingStart: () => showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500),
+  onLight: () => { setReadingLight('5D', true); playTone([660], 0.12, 0.1); showCaption('Seat 5D', 'Click. Your reading light comes on, and somewhere forward a soft chime answers.', 5000); },
+});
 const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = THREE.SRGBColorSpace;
 {
   const scr = seatScreens['4D']; scr.material.map = skyTex; scr.material.needsUpdate = true;
@@ -2892,7 +2915,8 @@ function openIFE() {
 function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
 function ifeKey(e) {
   if (e.key === 'Escape') { closeIFE(); return; }
-  if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
+  if (e.key.toLowerCase() === 'l') skyscreen.press('LIGHT');
+  else if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
   else if (e.key === 'Enter') skyscreen.press('GO');
   else if (e.key === 'Backspace' || e.key === 'Delete') skyscreen.press('BACK');
   else if (e.key.startsWith('Arrow')) {
