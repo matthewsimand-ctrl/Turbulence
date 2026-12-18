@@ -255,7 +255,7 @@ const CABIN = {
   front: -31, back: 6, cockpitWall: -27.5, upperFront: -27,
   rowZ(row) { return row <= 7 ? WIN_Z0 + 0.1 + (row - 1) * 2 * WIN_PITCH : WIN_Z0 + 0.1 + (18 + row - 10) * WIN_PITCH; },
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
-  business: { A: -3.2, B: -2.2, C: 2.2, D: 3.2 },
+  business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
   economy: { A: -3.25, B: -2.72, C: -0.27, D: 0.27, E: 2.72, F: 3.25 },
   aisle: 1.85, // half-width of the aisle (edge of the seat blocks and overhead bins)
   // staircase to the upper deck, on the port side behind the cockpit (x relative to the centreline)
@@ -340,7 +340,7 @@ function sweptPlan(points, depth, mat, name) {
 // The barrel is built as a grid over (angle around the fuselage, z) that leaves out every window and the boarding door,
 // so you can see out of the cabin and into it from outside. Angle 0 is the starboard (+x) side, PI the port side.
 // ---------------------------------------------------------------------------
-const WIN = { w: 0.3, h: 0.42, holeW: 0.34, holeH: 0.46, mainY: 1.2, upperY: AC.upperY + 1.2, rMid: AC.r - 0.05 };
+const WIN = { w: 0.34, h: 0.5, holeW: 0.38, holeH: 0.54, mainY: 1.4, upperY: AC.upperY + 1.2, rMid: AC.r - 0.05 };
 const DOORS_Z = [AC.doorZ, -3.7]; // door positions on both decks and sides; windows skip them
 // A seat's key window is the one just ahead of its row, so it faces the gap you can step into and you look straight out of it.
 const keyWindowZ = seat => CABIN.rowZ(+seat.slice(0, -1)) - 0.9;
@@ -422,6 +422,83 @@ function hullConforming(shapeGeo, r, side, yc, zc) {
   return g;
 }
 
+// ---------------------------------------------------------------------------
+// Airliner nose: a blunt, rounded nose whose underside stays nearly level while the top curves down to the tip,
+// like a real airliner. Built in local space: centre of the barrel at the origin, nose pointing -z.
+// ---------------------------------------------------------------------------
+function noseShape(R, SY, NL, opts = {}) {
+  const p = opts.p ?? 1.8, q = opts.q ?? 0.55, k = opts.droop ?? 0.68;
+  const f = t => Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, t), p)), q);
+  const r = d => R * f(d / NL), droop = d => -k * SY * R * (1 - f(d / NL));
+  const at = (d, phi) => new THREE.Vector3(r(d) * Math.sin(phi), SY * r(d) * Math.cos(phi) + droop(d), -d);
+  // Frontmost surface point seen head-on at (x, y), and its outward normal
+  const front = (x, y) => {
+    const g = d => r(d) ** 2 - x * x - ((y - droop(d)) / SY) ** 2;
+    let lo = 0, hi = NL;
+    for (let d = NL; d >= 0; d -= NL / 60) if (g(d) >= 0) { lo = d; hi = Math.min(NL, d + NL / 60); break; }
+    for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (g(m) >= 0) lo = m; else hi = m; }
+    const d = lo, rr = Math.max(1e-4, r(d)), phi = Math.atan2(x / rr, (y - droop(d)) / (SY * rr));
+    const e = 0.01, a = at(d, phi), n = new THREE.Vector3().subVectors(at(d, phi + e), a).cross(new THREE.Vector3().subVectors(at(Math.max(0, d - e), phi), a)).normalize();
+    if (n.dot(new THREE.Vector3(a.x, a.y - droop(d), -1)) < 0) n.negate();
+    return { p: a, n };
+  };
+  const geometry = () => {
+    const N = 40, M = 64, pos = [], idx = [];
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) { const v = at(NL * Math.pow(i / N, 0.85), (j / M) * Math.PI * 2); pos.push(v.x, v.y, v.z); }
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = i * (M + 1) + j, b = a + M + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    return geo;
+  };
+  // A flat-looking patch laid onto the nose: corners given head-on (x, y), pushed out by `lift`
+  const decal = (corners, lift = 0.02, nx = 6, ny = 4) => {
+    const pos = [], idx = [], [c0, c1, c2, c3] = corners; // bottom-left, bottom-right, top-right, top-left
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+      const u = i / nx, v = j / ny;
+      const x = (c0[0] * (1 - u) + c1[0] * u) * (1 - v) + (c3[0] * (1 - u) + c2[0] * u) * v;
+      const y = (c0[1] * (1 - u) + c1[1] * u) * (1 - v) + (c3[1] * (1 - u) + c2[1] * u) * v;
+      const s = front(x, y); s.p.addScaledVector(s.n, lift); pos.push(s.p.x, s.p.y, s.p.z);
+    }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + nx + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    return geo;
+  };
+  // The wraparound windscreen: six panes (two front, two side, two rear-side), slim frames, a gentle smile underneath
+  const windscreen = (y0, h, half, group, glassMat, frameMat) => {
+    glassMat.side = THREE.DoubleSide; frameMat.side = THREE.DoubleSide;
+    const yb = x => y0 + 0.11 * h * (x / half) ** 2, yt = x => y0 + h - 0.28 * h * (x / half) ** 2;
+    const post = 0.035 * half, edges = [0, 0.37, 0.7, 1].map(e => e * half);
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
+      const xa = edges[k] + post, xb = edges[k + 1] - post;
+      const quad = (gx, gy) => [[s * (xa - gx), yb(xa) - gy], [s * (xb + gx), yb(xb) - gy], [s * (xb + gx), yt(xb) + gy], [s * (xa - gx), yt(xa) + gy]].map(c => s < 0 ? c : c);
+      const order = c => s < 0 ? [c[1], c[0], c[3], c[2]] : c;
+      const fr = new THREE.Mesh(decal(order(quad(post * 0.45, post * 0.45)), 0.012), frameMat); fr.name = 'Windscreen frame'; group.add(fr);
+      const gl = new THREE.Mesh(decal(order(quad(0, 0)), 0.024), glassMat); gl.name = 'Windscreen pane'; group.add(gl);
+    }
+  };
+  // Thin seam where the radar cone meets the fuselage
+  const seam = (t, mat, group, radius = 0.015) => {
+    const pts = []; for (let j = 0; j < 64; j++) { const v = at(NL * t, (j / 64) * Math.PI * 2); const n = v.clone().setZ(0).normalize(); pts.push(v.addScaledVector(n, 0.006)); }
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, radius, 5, true), mat); m.name = 'Radome seam'; group.add(m);
+  };
+  return { r, droop, at, front, geometry, decal, windscreen, seam };
+}
+
+// Turbofan front: recessed dark fan with a spinner and blades, behind a polished inlet lip. Faces -z.
+function fanFace(parent, x, y, z, rFan, lipR) {
+  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(lipR, lipR * 0.09, 10, 48), material('#d7dbde', 0.18, 0.9)); lip.name = 'Inlet lip'; g.add(lip);
+  const tunnel = cylinder('Inlet tunnel', rFan * 1.02, rFan * 1.02, rFan * 0.5, [0, 0, rFan * 0.25], material('#3a3f44', 0.5, 0.6), 40, g); tunnel.rotation.x = Math.PI / 2; tunnel.material.side = THREE.BackSide;
+  const disc = cylinder('Fan disc', rFan, rFan, 0.02, [0, 0, rFan * 0.45], material('#24282c', 0.45, 0.6), 40, g); disc.rotation.x = Math.PI / 2;
+  const bladeMat = material('#6f777e', 0.3, 0.85);
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2, b = new THREE.Mesh(new THREE.BoxGeometry(rFan * 0.16, rFan * 0.78, 0.02), bladeMat);
+    b.position.set(Math.cos(a) * rFan * 0.55, Math.sin(a) * rFan * 0.55, rFan * 0.42); b.rotation.z = a - Math.PI / 2; b.rotateY(0.55); g.add(b);
+  }
+  const spinner = new THREE.Mesh(new THREE.ConeGeometry(rFan * 0.24, rFan * 0.5, 24), material('#c9cdd1', 0.25, 0.8)); spinner.rotation.x = -Math.PI / 2; spinner.position.z = rFan * 0.2; g.add(spinner);
+  const swirl = new THREE.Mesh(new THREE.TorusGeometry(rFan * 0.12, 0.012, 4, 20, Math.PI * 1.2), material('#ffffff', 0.4, 0)); swirl.position.z = rFan * 0.12; g.add(swirl);
+  return g;
+}
+
 function makeAircraftExterior() {
   const ax = AC.x, ay = AC.cy, R = AC.r, SY = AC.sy;
   const paint = liveryMaterial();
@@ -442,23 +519,14 @@ function makeAircraftExterior() {
   mergedMesh('Window glass', windowPaneGeo, panes, glassOut);
   mergedMesh('Painted windows', windowPaneGeo, fakePanes, material('#14243c', 0.2, 0.5));
 
-  // Nose: smooth taper with a slight droop; cockpit windows wrapping the upper nose
-  const NL = 9, nose = [];
-  for (let i = 0; i <= 28; i++) { const t = i / 28; nose.push([R * Math.pow(1 - Math.pow(t, 1.7), 0.58), t * NL]); }
-  const droop = t => -1.1 * t * t;
-  fuselageLathe('Nose', nose, AC.noseZ, -1, paint, droop);
-  const glass = material('#0f1a2c', 0.15, 0.6);
-  const noseR = d => R * Math.pow(1 - Math.pow(d / NL, 1.7), 0.58);
-  const noseAt = (d, phi) => new THREE.Vector3(ax + noseR(d) * Math.sin(phi), ay + SY * noseR(d) * Math.cos(phi) + droop(d / NL), AC.noseZ - d);
-  const paneGeo = new THREE.ShapeGeometry(roundedRectShape(0.78, 0.52, 0.12), 4);
-  for (const phi of [-1.2, -0.72, -0.24, 0.24, 0.72, 1.2]) {
-    const d = NL * 0.8, p = noseAt(d, phi);
-    const n = new THREE.Vector3().subVectors(noseAt(d, phi + 0.01), p).cross(new THREE.Vector3().subVectors(noseAt(d + 0.01, phi), p)).normalize();
-    if (n.dot(new THREE.Vector3().subVectors(p, new THREE.Vector3(ax, ay - 0.6, AC.noseZ - d))) < 0) n.negate();
-    const pane = new THREE.Mesh(paneGeo, glass); pane.name = 'Cockpit window';
-    pane.position.copy(p).addScaledVector(n, 0.03); pane.lookAt(pane.position.clone().add(n));
-    pane.rotateZ(-phi * 0.15); world.add(pane);
-  }
+  // Nose: a blunt, rounded airliner nose with a level underside, a wraparound six-pane windscreen and a radome seam
+  const NL = 8.2, NS = noseShape(R, SY, NL, { p: 1.75, q: 0.55, droop: 0.62 });
+  const noseGroup = new THREE.Group(); noseGroup.position.set(ax, ay, AC.noseZ); noseGroup.name = 'Nose'; world.add(noseGroup);
+  const noseMesh = new THREE.Mesh(NS.geometry(), paint); noseMesh.castShadow = true; noseMesh.receiveShadow = true; noseMesh.name = 'Nose skin'; noseGroup.add(noseMesh);
+  const glass = new THREE.MeshStandardMaterial({ color: '#0b1522', roughness: 0.06, metalness: 0.75, envMapIntensity: 1.2 });
+  NS.windscreen(-1.75, 0.72, 2.35, noseGroup, glass, material('#5b636b', 0.4, 0.4));
+  NS.seam(0.86, material('#c4c9ce', 0.5, 0.2), noseGroup, 0.018);
+  const droop = t => NS.droop(t * NL);
 
   // Tail cone with upsweep
   const TL = 13, tail = [];
@@ -478,17 +546,18 @@ function makeAircraftExterior() {
   mesh(mergeGeometries(doorRings), doorRingMat, [0, 0, 0], 'Door outlines').castShadow = false;
 
   // Swept wings with winglets, engines on pylons. The wing sits mid-fuselage, aft of the Business cabin.
-  const wingMat = material('#e9ecee', 0.35, 0.25), WY = -1.2, WZ = 4, tipX = 13.5;
+  const wingMat = material('#d3d8dc', 0.35, 0.3), WY = -1.2, WZ = 4, tipX = 13.5;
   for (const side of [-1, 1]) {
     const wing = sweptPlan([[0, -12.5], [side * 3.1, -13.1], [side * tipX, -0.6], [side * tipX, 2.75], [side * 3.1, 3.1], [0, 3.1]], 0.4, wingMat, 'Wing');
     wing.rotation.x = Math.PI / 2; wing.position.set(ax, WY, WZ);
     const winglet = box('Winglet', [0.2, 2.6, 2.4], [ax + side * tipX, WY + 1.2, WZ + 1.3], M.tail); winglet.rotation.z = -side * 0.2;
     for (const ex of [6.0, 10.0]) {
       const ez = WZ + -13.1 + (ex - 3.1) / 10.4 * 12.5 + 0.9;
-      const nacelleProfile = [[0.001, -0.2], [1.08, 0], [1.35, 0.9], [1.35, 3.0], [1.0, 4.5], [0.7, 4.9], [0.001, 4.95]];
+      const nacelleProfile = [[1.06, 0], [1.22, 0.12], [1.36, 0.7], [1.38, 2.2], [1.22, 3.8], [0.8, 4.7], [0.001, 4.95]];
       const nac = mesh(new THREE.LatheGeometry(nacelleProfile.map(([r, d]) => new THREE.Vector2(r, d)), 40), material('#dfe3e6', 0.3, 0.4), [ax + side * ex, WY - 1.5, ez - 2.0], 'Engine');
       nac.rotation.x = Math.PI / 2;
-      const intake = cylinder('Engine intake', 1.05, 1.05, 0.02, [ax + side * ex, WY - 1.5, ez - 2.0 + 0.02], M.black, 32); intake.rotation.x = Math.PI / 2;
+      fanFace(world, ax + side * ex, WY - 1.5, ez - 2.0, 1.0, 1.08);
+      cylinder('Exhaust cone', 0.05, 0.45, 1.2, [ax + side * ex, WY - 1.5, ez - 2.0 + 5.4], material('#8d949a', 0.4, 0.7), 20).rotation.x = Math.PI / 2;
       box('Engine pylon', [0.36, 1.0, 4.0], [ax + side * ex, WY - 0.55, ez], wingMat);
     }
   }
@@ -572,74 +641,102 @@ function vehicleLabel(g, text, x, y, halfWidth, size, colours = {}) {
   const tex = signTexture(text, { size: 120, w: 640, h: 180, ...colours });
   for (const s of [-1, 1]) plane('Vehicle lettering', [x, y, s * (halfWidth + 0.01)], size, tex, [0, s < 0 ? Math.PI : 0, 0], g).material.side = THREE.FrontSide;
 }
+const KEY_VIEWS = [];
 function makeApronVehicles() {
   for (const w of WINDOWS) {
-    // Parked straight out from its key window and side-on to it, so you see the same profile as the dial picture
-    const g = new THREE.Group(), dist = w.view === 'aircraft' ? 11 : 9.5;
-    g.position.set(AC.x + w.side * dist, APRON_Y, keyWindowZ(w.seat) + (w.view === 'fuel truck' ? 0.3 : 0));
+    // Straight out from its key window, side-on, sized and placed to sit near eye level through that window
+    const spec = {
+      'catering truck': { dist: 9.5, scale: 1, dz: 1.0, h: 3.6 }, 'stair truck': { dist: 12, scale: 1.2, dz: 0.8, h: 2.4 }, 'traffic cone': { dist: 15, scale: 2.8, h: 0.5 },
+      'fuel truck': { dist: 13, scale: 1.3, h: 1.8 }, 'belt loader': { dist: 11, scale: 1.25, h: 2.0 }, 'baggage cart': { dist: 11, scale: 1.3, h: 1.0 },
+    }[w.view];
+    const g = new THREE.Group();
+    g.position.set(AC.x + w.side * spec.dist, APRON_Y, keyWindowZ(w.seat) + (spec.dz || 0)); g.scale.setScalar(spec.scale);
     g.rotation.y = Math.PI / 2; g.name = `Apron ${w.view}`; world.add(g);
+    // Where the 'look outside' view aims for this window: the middle of the vehicle
+    KEY_VIEWS.push({ side: w.side, z: keyWindowZ(w.seat), at: new THREE.Vector3(g.position.x, APRON_Y + spec.h * spec.scale, g.position.z) });
+    // local +z faces the aircraft on the port side; flip on the starboard side so lettering faces the windows
+    if (w.side > 0) g.rotation.y = -Math.PI / 2;
     if (w.view === 'fuel truck') {
-      const red = material('#c8432e', 0.5, 0.1), white = material('#eef1f3', 0.3, 0.5);
-      box('Truck chassis', [4.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
-      vehicleCab(g, 1.4, red);
-      const tank = cylinder('Fuel tank', 0.9, 0.9, 2.9, [-0.75, 1.85, 0], white, 28, g); tank.rotation.z = Math.PI / 2;
-      for (const x of [-2.0, 0.5]) { const band = cylinder('Tank band', 0.92, 0.92, 0.18, [x, 1.85, 0], red, 28, g); band.rotation.z = Math.PI / 2; }
-      vehicleLabel(g, 'JET A-1', -0.75, 1.85, 0.9, [1.7, 0.48], { bg: '#eef1f3', color: '#c8432e' });
-      vehicleWheels(g, [-1.6, -0.6, 1.4]);
+      const red = material('#c8432e', 0.45, 0.1), white = material('#f2f4f5', 0.3, 0.45);
+      box('Truck chassis', [5.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
+      vehicleCab(g, 1.9, red);
+      const tank = cylinder('Fuel tank', 0.95, 0.95, 3.6, [-0.9, 1.95, 0], white, 32, g); tank.rotation.z = Math.PI / 2;
+      for (const x of [-2.7, 0.9]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 12), white); cap.scale.set(0.25, 1, 1); cap.position.set(x, 1.95, 0); g.add(cap); }
+      for (const x of [-2.2, 0.4]) { const band = cylinder('Tank band', 0.97, 0.97, 0.14, [x, 1.95, 0], red, 32, g); band.rotation.z = Math.PI / 2; }
+      box('Catwalk rail', [3.2, 0.05, 0.05], [-0.9, 3.15, 0.5], M.steel, { parent: g });
+      const reel = cylinder('Hose reel', 0.42, 0.42, 0.5, [-3.0, 1.2, 0.55], M.darkSteel, 18, g); reel.rotation.x = Math.PI / 2;
+      vehicleLabel(g, 'JET A-1 FUEL', -0.9, 1.95, 0.97, [2.8, 0.62], { bg: '#f2f4f5', color: '#c8432e' });
+      vehicleWheels(g, [-2.1, -1.0, 1.9]);
     } else if (w.view === 'baggage cart') {
-      rbox('Baggage tug', [1.6, 1.0, 1.5], [2.3, 0.9, 0], material('#3d6fb6', 0.5, 0.1), 0.12, g);
-      box('Tug seat back', [0.1, 0.6, 1.0], [1.9, 1.7, 0], M.black, { parent: g });
-      vehicleWheels(g, [1.9, 2.7], 0.35);
-      const bagMats = [M.suitcaseRed, M.suitcaseNavy, material('#2f9a55', 0.35, 0.05), material('#e3b11b', 0.35, 0.05)];
-      [0.3, -2.0].forEach((x, i) => {
+      rbox('Baggage tug', [1.8, 1.1, 1.6], [3.0, 0.95, 0], material('#e3b11b', 0.5, 0.1), 0.14, g);
+      box('Tug seat back', [0.1, 0.6, 1.0], [2.5, 1.8, 0], M.black, { parent: g });
+      box('Tug roof', [1.2, 0.06, 1.5], [2.7, 2.6, 0], M.black, { parent: g });
+      for (const dz of [-0.7, 0.7]) box('Tug roof post', [0.06, 1.1, 0.06], [2.2, 2.05, dz], M.black, { parent: g });
+      vehicleWheels(g, [2.5, 3.4], 0.35);
+      const bagMats = [M.suitcaseRed, M.suitcaseNavy, material('#2f9a55', 0.35, 0.05), material('#e3b11b', 0.35, 0.05), material('#8a4fd1', 0.35, 0.05)];
+      [0.9, -1.5, -3.9].forEach((x, i) => {
         const d = baggageDolly(0, 0, Math.PI / 2, i, material('#9aa3a8', 0.5, 0.3), false); world.remove(d); d.position.set(x, 0, 0); g.add(d);
-        for (let b = 0; b < 4; b++) rbox('Bag', [0.62, 0.42, 0.44], [x - 0.6 + (b % 2) * 1.1, 0.83 + Math.floor(b / 2) * 0.43, (b % 2 ? 0.3 : -0.3)], bagMats[(b + i) % 4], 0.06, g);
+        for (let b = 0; b < 6; b++) rbox('Suitcase', [0.55, 0.42 + (b % 3) * 0.05, 0.38], [x - 0.6 + (b % 3) * 0.6, 0.85 + Math.floor(b / 3) * 0.46, (b % 2 ? 0.25 : -0.25)], bagMats[(b + i) % 5], 0.06, g);
+        box('Tow bar', [0.9, 0.06, 0.06], [x + 1.25, 0.35, 0], M.darkSteel, { parent: g });
       });
     } else if (w.view === 'stair truck') {
-      const white = material('#f1f1ee', 0.5, 0.1);
-      box('Truck chassis', [4.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
-      vehicleCab(g, 1.5, material('#2f9a55', 0.5, 0.1));
-      vehicleWheels(g, [-1.5, 1.5]);
-      const x0 = 0.6, x1 = -1.6, y0 = 1.0, y1 = 4.2, len = Math.hypot(x0 - x1, y1 - y0), ang = Math.atan2(y1 - y0, x0 - x1);
-      const ramp = box('Stair ramp', [len, 0.2, 1.4], [(x0 + x1) / 2, (y0 + y1) / 2, 0], white, { parent: g }); ramp.rotation.z = -ang;
-      for (let i = 0; i <= 12; i++) { const t = i / 12; box('Stair tread', [0.32, 0.06, 1.4], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.14, 0], M.darkSteel, { parent: g, cast: false }); }
-      for (const dz of [-0.72, 0.72]) {
-        const r = box('Stair rail', [len, 0.06, 0.06], [(x0 + x1) / 2, (y0 + y1) / 2 + 0.95, dz], white, { parent: g }); r.rotation.z = -ang;
-        for (const t of [0.1, 0.5, 0.9]) box('Rail post', [0.05, 0.95, 0.05], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.5, dz], white, { parent: g });
+      // Platform raised to the cabin door sill, so it sits right at your eye line through the window
+      const white = material('#f1f1ee', 0.5, 0.1), blue = material('#13294f', 0.5, 0.1);
+      box('Truck chassis', [5.6, 0.35, 2.2], [0, 0.75, 0], M.darkSteel, { parent: g });
+      vehicleCab(g, 2.0, blue);
+      vehicleWheels(g, [-1.9, 2.0]);
+      const x0 = 1.0, x1 = -2.6, y0 = 1.0, y1 = 4.5, len = Math.hypot(x0 - x1, y1 - y0), ang = Math.atan2(y1 - y0, x0 - x1);
+      const side = box('Stair stringer', [len, 0.45, 1.5], [(x0 + x1) / 2, (y0 + y1) / 2 - 0.1, 0], white, { parent: g }); side.rotation.z = -ang;
+      for (let i = 0; i <= 14; i++) { const t = i / 14; box('Stair tread', [0.3, 0.06, 1.4], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.18, 0], M.darkSteel, { parent: g, cast: false }); }
+      for (const dz of [-0.75, 0.75]) {
+        const r = box('Stair rail', [len, 0.07, 0.07], [(x0 + x1) / 2, (y0 + y1) / 2 + 1.05, dz], white, { parent: g }); r.rotation.z = -ang;
+        for (const t of [0.05, 0.35, 0.65, 0.95]) box('Rail post', [0.06, 1.0, 0.06], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.6, dz], white, { parent: g });
       }
-      box('Stair platform', [1.2, 0.18, 1.6], [x1 - 0.5, y1, 0], white, { parent: g });
-      for (const dz of [-0.78, 0.78]) box('Platform rail', [1.2, 0.06, 0.05], [x1 - 0.5, y1 + 0.95, dz], white, { parent: g });
-      box('Platform legs', [0.15, y1 - 0.9, 0.15], [x1 - 0.5, (y1 + 0.9) / 2, 0], M.darkSteel, { parent: g });
+      box('Stair platform', [1.5, 0.2, 1.8], [x1 - 0.7, y1, 0], white, { parent: g });
+      for (const dz of [-0.88, 0.88]) box('Platform rail', [1.5, 0.07, 0.06], [x1 - 0.7, y1 + 1.05, dz], white, { parent: g });
+      box('Platform canopy', [1.7, 0.08, 2.0], [x1 - 0.7, y1 + 2.3, 0], blue, { parent: g });
+      for (const dz of [-0.9, 0.9]) box('Canopy post', [0.06, 2.2, 0.06], [x1 - 0.05, y1 + 1.2, dz], white, { parent: g });
+      box('Platform legs', [0.2, y1 - 0.9, 0.2], [x1 - 0.7, (y1 + 0.9) / 2, 0], M.darkSteel, { parent: g });
+      vehicleLabel(g, 'EV AIR', (x0 + x1) / 2 - 0.2, (y0 + y1) / 2 - 0.1, 0.76, [1.8, 0.5], { bg: '#f1f1ee', color: '#13294f' });
     } else if (w.view === 'traffic cone') {
       const orange = material('#ff6a1a', 0.5, 0), stripe = material('#f6f6f2', 0.4, 0);
       for (let i = 0; i < 5; i++) {
-        const x = -2 + i, s = 1.4;
-        cylinder('Traffic cone', 0.05 * s, 0.3 * s, 0.9 * s, [x, 0.05 + 0.45 * s, 0], orange, 18, g);
-        cylinder('Cone stripe', 0.14 * s, 0.19 * s, 0.14 * s, [x, 0.05 + 0.5 * s, 0], stripe, 18, g);
-        box('Cone base', [0.7 * s, 0.07, 0.7 * s], [x, 0.035, 0], orange, { parent: g });
+        const x = -2.2 + i * 1.1;
+        cylinder('Traffic cone', 0.05, 0.3, 0.9, [x, 0.5, 0], orange, 20, g);
+        cylinder('Cone stripe', 0.14, 0.19, 0.14, [x, 0.55, 0], stripe, 20, g);
+        cylinder('Cone stripe', 0.22, 0.25, 0.1, [x, 0.27, 0], stripe, 20, g);
+        box('Cone base', [0.7, 0.07, 0.7], [x, 0.035, 0], orange, { parent: g });
       }
+    } else if (w.view === 'belt loader') {
+      // Low yellow vehicle with a long conveyor angled up toward a cargo door
+      const yel = material('#e8b21c', 0.5, 0.1), belt = material('#2a2c30', 0.85, 0);
+      box('Loader chassis', [6.0, 0.5, 1.8], [0, 0.75, 0], yel, { parent: g });
+      rbox('Loader cab', [1.3, 1.3, 1.6], [-2.4, 1.6, 0], yel, 0.1, g);
+      box('Loader windscreen', [0.04, 0.6, 1.4], [-1.74, 1.85, 0], M.screenBlack, { parent: g });
+      vehicleWheels(g, [-2.2, 2.0], 0.4);
+      const x0 = -1.4, x1 = 3.4, y0 = 1.2, y1 = 4.2, len = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(y1 - y0, x1 - x0);
+      const frame = box('Conveyor frame', [len, 0.3, 1.0], [(x0 + x1) / 2, (y0 + y1) / 2, 0], yel, { parent: g }); frame.rotation.z = ang;
+      const b = box('Conveyor belt', [len, 0.05, 0.8], [(x0 + x1) / 2, (y0 + y1) / 2 + 0.17, 0], belt, { parent: g }); b.rotation.z = ang;
+      for (let i = 1; i < 9; i++) { const t = i / 9; const cl = box('Belt cleat', [0.06, 0.06, 0.8], [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.22, 0], M.darkSteel, { parent: g }); cl.rotation.z = ang; }
+      for (const dz of [-0.5, 0.5]) { const r = box('Belt side rail', [len, 0.25, 0.05], [(x0 + x1) / 2, (y0 + y1) / 2 + 0.3, dz], yel, { parent: g }); r.rotation.z = ang; }
+      box('Conveyor strut', [0.15, 2.4, 0.15], [1.6, 2.0, 0], M.darkSteel, { parent: g }).rotation.z = -0.35;
+      rbox('Suitcase', [0.6, 0.35, 0.45], [0.6, 2.75, 0], M.suitcaseRed, 0.05, g).rotation.z = ang;
+      rbox('Suitcase', [0.55, 0.4, 0.4], [2.3, 3.75, 0], M.suitcaseNavy, 0.05, g).rotation.z = ang;
     } else if (w.view === 'catering truck') {
-      const white = material('#f4f4f1', 0.45, 0.05), orange = material('#ef7a1f', 0.5, 0.05);
-      box('Truck chassis', [4.4, 0.35, 2.0], [0, 0.75, 0], M.darkSteel, { parent: g });
-      vehicleCab(g, 1.5, white);
-      vehicleWheels(g, [-1.5, 1.5]);
-      rbox('Catering box', [3.0, 1.7, 2.1], [-0.6, 3.15, 0], white, 0.06, g);
-      box('Catering stripe', [3.02, 0.25, 2.12], [-0.6, 2.75, 0], orange, { parent: g });
-      vehicleLabel(g, 'CATERING', -0.6, 3.45, 1.05, [2.2, 0.6], { bg: '#f4f4f1', color: '#ef7a1f' });
-      for (const dz of [-0.9, 0.9]) for (const r of [0.52, -0.52]) { const leg = box('Scissor lift', [2.4, 0.08, 0.08], [-0.6, 1.8, dz], M.darkSteel, { parent: g }); leg.rotation.z = r; }
-    } else if (w.view === 'aircraft') {
-      // A small business jet parked across the apron
-      const white = material('#f4f6f7', 0.35, 0.2), red = material('#c8432e', 0.45, 0.1);
-      const body = cylinder('Jet fuselage', 0.7, 0.7, 6.0, [0, 1.6, 0], white, 24, g); body.rotation.z = Math.PI / 2;
-      const nose = cylinder('Jet nose', 0.05, 0.7, 1.4, [3.7, 1.55, 0], white, 24, g); nose.rotation.z = -Math.PI / 2;
-      const tail = cylinder('Jet tail cone', 0.7, 0.2, 1.6, [-3.8, 1.75, 0], white, 24, g); tail.rotation.z = -Math.PI / 2;
-      box('Jet wing', [1.5, 0.1, 7.5], [0.2, 1.15, 0], white, { parent: g });
-      box('Jet fin', [1.2, 1.6, 0.1], [-4.0, 2.8, 0], red, { parent: g });
-      box('Jet tailplane', [0.8, 0.08, 2.8], [-4.3, 3.6, 0], red, { parent: g });
-      for (const dz of [-0.95, 0.95]) { const e = cylinder('Jet engine', 0.32, 0.32, 1.3, [-2.6, 2.0, dz], material('#c3c7c8', 0.4, 0.4), 16, g); e.rotation.z = Math.PI / 2; }
-      for (let i = 0; i < 6; i++) for (const s of [-1, 1]) box('Jet window', [0.22, 0.18, 0.02], [1.8 - i * 0.6, 1.8, s * 0.69], M.screenBlack, { parent: g, cast: false });
-      box('Jet cheatline', [6.0, 0.12, 1.42], [0, 1.45, 0], red, { parent: g });
-      for (const x of [2.8, -0.4]) { cylinder('Jet gear', 0.05, 0.05, 1.0, [x, 0.5, 0], M.darkSteel, 8, g); const wh = cylinder('Jet wheel', 0.25, 0.25, 0.2, [x, 0.25, 0], M.black, 12, g); wh.rotation.x = Math.PI / 2; }
+      // Box lifted on its scissor lift to the cabin door, so it is right at window height
+      const white = material('#f4f4f1', 0.45, 0.05), orange = material('#ef7a1f', 0.5, 0.05), lift = 3.9;
+      box('Truck chassis', [5.6, 0.35, 2.2], [0, 0.75, 0], M.darkSteel, { parent: g });
+      vehicleCab(g, 2.0, white);
+      vehicleWheels(g, [-1.9, 2.0]);
+      rbox('Catering box', [3.6, 2.2, 2.3], [-0.8, lift + 1.1, 0], white, 0.06, g);
+      box('Catering stripe', [3.62, 0.3, 2.32], [-0.8, lift + 0.4, 0], orange, { parent: g });
+      box('Catering platform', [0.8, 0.12, 2.3], [-3.0, lift, 0], M.steel, { parent: g });
+      vehicleLabel(g, 'CATERING', -0.8, lift + 1.35, 1.16, [2.8, 0.75], { bg: '#f4f4f1', color: '#ef7a1f' });
+      // Scissor arms from the chassis up to the box
+      const n = 3, h = (lift - 1.0) / n, span = 3.0, al = Math.hypot(span, h), a = Math.atan2(h, span);
+      for (const dz of [-1.0, 1.0]) for (let k = 0; k < n; k++) for (const sgn of [-1, 1]) {
+        const arm = box('Scissor arm', [al, 0.1, 0.08], [-0.8, 1.0 + h * (k + 0.5), dz], M.darkSteel, { parent: g }); arm.rotation.z = sgn * a;
+      }
     }
   }
 }
@@ -663,16 +760,50 @@ function makeOutside() {
 // A simple airliner for the other gates and the far apron (nose points -z before rotation)
 function distantJet(x, z, rotY, tail = '#2f6fd6', scale = 1) {
   const g = new THREE.Group(); g.position.set(x, APRON_Y, z); g.rotation.y = rotY; g.scale.setScalar(scale); g.name = 'Parked airliner'; world.add(g);
-  const white = material('#f2f4f6', 0.4, 0.15), grey = material('#c3c8cc', 0.45, 0.3), fin = material(tail, 0.45, 0.1);
-  const body = cylinder('Airliner fuselage', 2.0, 2.0, 30, [0, 4.2, 0], white, 20, g); body.rotation.x = Math.PI / 2;
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(2.0, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), white); nose.rotation.x = -Math.PI / 2; nose.position.set(0, 4.2, -15); nose.scale.set(1, 1.6, 1); g.add(nose);
-  const tailCone = cylinder('Airliner tail cone', 2.0, 0.4, 6, [0, 4.6, 18], white, 20, g); tailCone.rotation.x = Math.PI / 2;
-  box('Airliner wing', [32, 0.4, 5], [0, 3.4, 1], grey, { parent: g });
-  box('Airliner tailplane', [11, 0.3, 2.6], [0, 5.2, 19], grey, { parent: g });
-  const f = box('Airliner fin', [0.4, 6.5, 4.2], [0, 8.6, 19.2], fin, { parent: g }); f.rotation.x = -0.35;
-  for (const s of [-1, 1]) { const e = cylinder('Airliner engine', 1.1, 1.0, 3.6, [s * 6.5, 2.4, -0.8], grey, 16, g); e.rotation.x = Math.PI / 2; }
-  box('Airliner cheatline', [4.06, 0.3, 26], [0, 4.3, 0], fin, { parent: g, cast: false });
-  for (const [gx, gz] of [[0, -11], [-2.6, 2], [2.6, 2]]) cylinder('Airliner gear', 0.15, 0.15, 2.4, [gx, 1.2, gz], M.darkSteel, 8, g);
+  const white = material('#f3f5f7', 0.32, 0.12), grey = material('#cfd4d8', 0.4, 0.35), belly = material('#b9bfc5', 0.45, 0.3), fin = material(tail, 0.4, 0.1);
+  const R = 2.0, cy = 4.4, L = 28, z0 = -12; // barrel from z0 to z0 + L
+  const body = cylinder('Airliner fuselage', R, R, L, [0, cy, z0 + L / 2], white, 40, g); body.rotation.x = Math.PI / 2;
+  // Rounded nose with a wraparound windscreen
+  const NS = noseShape(R, 1, 4.4, { p: 1.75, q: 0.55, droop: 0.62 });
+  const nose = new THREE.Group(); nose.position.set(0, cy, z0); g.add(nose);
+  const nm = new THREE.Mesh(NS.geometry(), white); nm.castShadow = true; nose.add(nm);
+  NS.windscreen(-0.62, 0.36, 1.12, nose, new THREE.MeshStandardMaterial({ color: '#0b1522', roughness: 0.06, metalness: 0.75 }), material('#5b636b', 0.4, 0.4));
+  NS.seam(0.84, material('#c4c9ce', 0.5, 0.2), nose, 0.01);
+  // Cabin windows and a cheatline in the tail colour
+  const winGeo = new THREE.CircleGeometry(0.1, 10), winMat = material('#1b2431', 0.2, 0.5);
+  for (const s of [-1, 1]) {
+    for (let wz = z0 + 3; wz < z0 + L - 1; wz += 0.75) { const w = new THREE.Mesh(winGeo, winMat); w.scale.y = 1.35; w.position.set(s * (R + 0.005), cy + 0.55, wz); w.rotation.y = s * Math.PI / 2; g.add(w); }
+    box('Cheatline', [0.02, 0.18, L - 2], [s * (R - 0.02), cy - 0.05, z0 + L / 2 + 1], fin, { parent: g, cast: false });
+    box('Forward door', [0.02, 1.7, 0.85], [s * (R + 0.004), cy + 0.2, z0 + 1.6], material('#d8dcdf', 0.4, 0.2), { parent: g, cast: false });
+  }
+  // Tail cone sweeping up to the APU exhaust
+  const tc = new THREE.Mesh(new THREE.CylinderGeometry(0.3, R, 7, 40, 1, true), white); tc.rotation.x = Math.PI / 2; tc.position.set(0, cy + 0.6, z0 + L + 3.5); tc.scale.y = 1; g.add(tc);
+  // Low swept wings with dihedral and upturned tips
+  for (const s of [-1, 1]) {
+    const wingRoot = new THREE.Group(); wingRoot.position.set(0, cy - 1.3, z0 + 10.5); wingRoot.rotation.z = s * 0.09; g.add(wingRoot); // dihedral
+    const wing = sweptPlan([[0, -2.2], [s * 1.6, -2.4], [s * 16.5, 5.2], [s * 16.5, 6.8], [s * 1.6, 4.8], [0, 4.8]], 0.28, grey, 'Airliner wing');
+    world.remove(wing); wing.rotation.x = Math.PI / 2; wingRoot.add(wing);
+    const tip = box('Winglet', [0.14, 1.9, 1.4], [s * 16.55, 0.85, 6.1], fin, { parent: wingRoot }); tip.rotation.z = -s * 0.25;
+    // Engine on a pylon, with a real fan face
+    const ex = s * 5.8, ey = cy - 2.6, ez = z0 + 9.2;
+    const nac = new THREE.Mesh(new THREE.LatheGeometry([[0.98, 0], [1.1, 0.1], [1.2, 0.6], [1.2, 2.0], [1.0, 3.2], [0.55, 3.9], [0.001, 4.0]].map(([r, d]) => new THREE.Vector2(r, d)), 36), white);
+    nac.rotation.x = Math.PI / 2; nac.position.set(ex, ey, ez); nac.castShadow = true; g.add(nac);
+    fanFace(g, ex, ey, ez, 0.92, 0.99);
+    box('Pylon', [0.3, 1.1, 3.2], [ex, ey + 1.05, ez + 2.0], grey, { parent: g });
+  }
+  // Tailplane and fin
+  for (const s of [-1, 1]) { const st = sweptPlan([[0, 0], [s * 6.4, 2.6], [s * 6.4, 3.9], [0, 4.6]], 0.2, grey, 'Tailplane'); st.rotation.x = Math.PI / 2; st.position.set(0, cy + 1.0, z0 + L + 1.2); g.add(st); }
+  const finM = sweptPlan([[0, 0], [5.4, 0], [8.6, 7.2], [6.4, 7.2]], 0.3, fin, 'Airliner fin'); finM.rotation.y = -Math.PI / 2; finM.position.set(0.15, cy + 1.6, z0 + L - 1.5); g.add(finM);
+  // Landing gear: twin nose wheels with a taxi light, and main gear under the wing roots
+  const tyre = material('#1d1f22', 0.85, 0), hub = material('#9aa1a7', 0.4, 0.6);
+  const wheel = (wx, wz, r) => { const w = cylinder('Wheel', r, r, 0.3, [wx, r, wz], tyre, 20, g); w.rotation.z = Math.PI / 2; const h = cylinder('Hub', r * 0.5, r * 0.5, 0.32, [wx, r, wz], hub, 14, g); h.rotation.z = Math.PI / 2; };
+  cylinder('Nose gear strut', 0.08, 0.08, cy - R - 0.2, [0, (cy - R) / 2 + 0.25, z0 + 1.4], M.darkSteel, 10, g);
+  wheel(-0.22, z0 + 1.4, 0.38); wheel(0.22, z0 + 1.4, 0.38);
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), material('#ffffff', 0.2, 0, '#fff6d8', 2)); light.position.set(0, 1.4, z0 + 1.25); g.add(light);
+  for (const s of [-1, 1]) {
+    cylinder('Main gear strut', 0.12, 0.12, cy - R - 0.3, [s * 2.9, (cy - R) / 2 + 0.3, z0 + 13.2], M.darkSteel, 10, g);
+    for (const dz of [-0.45, 0.45]) wheel(s * 2.9, z0 + 13.2 + dz, 0.55);
+  }
   return g;
 }
 
@@ -897,6 +1028,56 @@ function hangingSign(name, pos, size, tex, rotY = 0, ceilingY = null, backTex = 
   }
   return g;
 }
+// Business pod (1-2-1): tall grey privacy shell with a blue top trim, dark blue seat, grey headrest, seatbelt,
+// a side console with a lamp and a little side table, and an ottoman in front. Faces -z; window pods angle
+// slightly toward their window. Returns the pod group (its position is the seat centre on the floor).
+const podMat = {
+  shell: material('#c6cacf', 0.55, 0.05), shellDark: material('#9aa0a7', 0.5, 0.1), trim: material('#2b4fc4', 0.4, 0.15),
+  cushion: material('#22346f', 0.85, 0), head: material('#8e959c', 0.7, 0), belt: material('#1c1e22', 0.6, 0.2),
+  console: material('#5c636b', 0.45, 0.25), table: material('#d9dcdf', 0.35, 0.1), lamp: material('#fff3d6', 0.3, 0, '#ffe6b0', 1.2),
+};
+function cabinPod(x, z, letter, name) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.name = name; world.add(g);
+  const win = letter === 'A' || letter === 'D', dir = letter === 'A' || letter === 'B' ? -1 : 1; // -1 port, +1 starboard
+  if (win) g.rotation.y = -dir * 0.22; // angle toward the window
+  const so = win ? dir * 0.16 : dir * 0.08; // seat offset toward the window (or toward the aisle-side wall for the centre pair)
+  const inner = new THREE.Group(); g.add(inner);
+  // Shell: back and the aisle-side wall full height, each with the blue trim along the top
+  const W = 1.04, D = 1.2, H = 1.18;
+  rbox(`${name} shell back`, [W, H, 0.07], [0, H / 2, 0.6], podMat.shell, 0.03, inner);
+  box(`${name} shell trim`, [W + 0.02, 0.045, 0.1], [0, H + 0.01, 0.6], podMat.trim, { parent: inner });
+  const aisleSide = win ? -dir : dir; // side of the pod that faces the aisle
+  rbox(`${name} shell side`, [0.06, H - 0.08, D], [aisleSide * W / 2, (H - 0.08) / 2, 0.02], podMat.shell, 0.025, inner);
+  box(`${name} shell side trim`, [0.08, 0.045, D], [aisleSide * W / 2, H - 0.06, 0.02], podMat.trim, { parent: inner });
+  // Low wall on the other side (window side, or the shared divider for the centre pair)
+  rbox(`${name} low wall`, [0.05, 0.72, D - 0.1], [-aisleSide * W / 2, 0.36, 0.02], podMat.shellDark, 0.02, inner);
+  // Side console with a reading lamp and a slide-out table, on the aisle side of window pods
+  if (win) {
+    rbox(`${name} console`, [0.26, 0.68, 0.9], [aisleSide * 0.34, 0.34, -0.05], podMat.console, 0.03, inner);
+    box(`${name} side table`, [0.3, 0.03, 0.42], [aisleSide * 0.34, 0.7, -0.25], podMat.table, { parent: inner });
+    cylinder(`${name} lamp`, 0.05, 0.06, 0.12, [aisleSide * 0.34, 0.78, 0.25], podMat.lamp, 14, inner);
+  }
+  // The seat itself
+  rbox(`${name} seat base`, [0.56, 0.32, 0.6], [so, 0.18, 0.02], M.darkSteel, 0.03, inner);
+  rbox(`${name} cushion`, [0.6, 0.16, 0.66], [so, 0.42, 0], podMat.cushion, 0.06, inner);
+  const back = rbox(`${name} seat back`, [0.6, 0.78, 0.16], [so, 0.86, 0.4], podMat.cushion, 0.07, inner); back.rotation.x = 0.16;
+  rbox(`${name} headrest`, [0.5, 0.24, 0.12], [so, 1.33, 0.46], podMat.head, 0.05, inner);
+  for (const s of [-1, 1]) box(`${name} seatbelt`, [0.06, 0.012, 0.5], [so + s * 0.12, 0.51, -0.05], podMat.belt, { parent: inner, cast: false });
+  box(`${name} buckle`, [0.08, 0.02, 0.05], [so, 0.515, -0.28], M.chrome, { parent: inner, cast: false });
+  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.08, 0.06, 0.55], [so + s * 0.34, 0.62, 0], podMat.head, 0.025, inner);
+  // Ottoman / footwell in front
+  rbox(`${name} ottoman`, [0.5, 0.36, 0.34], [so, 0.18, -0.72], podMat.shellDark, 0.04, inner);
+  return g;
+}
+// Shared console between the centre pair, with a raised privacy divider
+function centrePairConsole(x, z) {
+  rbox('Centre console', [0.28, 0.66, 0.95], [x, 0.33, z - 0.05], podMat.console, 0.03);
+  box('Centre side table', [0.32, 0.03, 0.4], [x, 0.68, z - 0.3], podMat.table);
+  rbox('Privacy divider', [0.04, 0.5, 0.9], [x, 0.98, z - 0.02], podMat.shell, 0.015);
+  box('Privacy divider trim', [0.06, 0.035, 0.9], [x, 1.24, z - 0.02], podMat.trim);
+  for (const dx of [-0.08, 0.08]) cylinder('Console lamp', 0.04, 0.05, 0.1, [x + dx, 0.75, z + 0.3], podMat.lamp, 12);
+}
+
 function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
   const g = new THREE.Group(); g.position.set(x, y0, z); g.name = name; world.add(g);
   const d = business ? { w: 0.72, depth: 0.8, backH: 1.0, backZ: 0.36, head: 1.5 } : { w: 0.46, depth: 0.5, backH: 0.75, backZ: 0.22, head: 1.22 };
@@ -1052,7 +1233,7 @@ function sideWallWithDoor(x, z0, z1, dz0, dz1, y0, h, mat, level, name = 'Bathro
 // opts.lock: id of a lock that keeps the door shut until it is opened.
 function bathroom(side, z0, z1, y0, opts = {}) {
   const cx = AC.x, level = y0 > 1 ? UPPER : MAIN, h = opts.height || (y0 > 1 ? 2.3 : MAIN_CEIL - 0.02);
-  const inner = cx + side * CABIN.aisle, outer = cx + side * (Math.min(skinX(y0), skinX(y0 + h)) - 0.06);
+  const inner = cx + side * (opts.inner || CABIN.aisle), outer = cx + side * (Math.min(skinX(y0), skinX(y0 + h)) - 0.06);
   const lo = Math.min(inner, outer), hi = Math.max(inner, outer), mid = (z0 + z1) / 2;
   sideWallWithDoor(inner, z0, z1, mid - 0.4, mid + 0.4, y0, h, cabinMat.lavWall, level);
   crossWall(z0, lo, hi, y0, h, cabinMat.lavWall, level);
@@ -1274,9 +1455,23 @@ function cabinWindow(side, z, open, tabHex) {
 function updateShade(s) {
   const k = 1 - 0.88 * s.t;
   s.shade.scale.y = k; s.tab.position.y = SHADE_H / 2 - SHADE_H * k + 0.02;
-  s.group.userData.label = s.open ? 'Lower the shade' : 'Raise the shade';
+  s.group.userData.label = s.open ? 'Look outside' : 'Raise the shade';
 }
 function toggleShade(s) { s.open = !s.open; updateShade(s); }
+// Looking out of a window: the view moves right up to the glass (mouse still looks around), so whatever is
+// parked outside is in plain sight. E, Esc or a movement key steps back to where you were.
+let peering = null;
+function startPeer(s) {
+  const p = s.group.position, out = Math.sign(p.x - AC.x);
+  peering = { shade: s, pos: camera.position.clone(), quat: camera.quaternion.clone() };
+  camera.position.set(p.x - out * 0.18, p.y + 0.03, p.z);
+  const key = KEY_VIEWS.find(k => k.side === s.side && Math.abs(k.z - s.z) < 0.05);
+  if (key) camera.lookAt(key.at); else camera.lookAt(p.x + out * 10, p.y - 2.6, p.z);
+}
+function endPeer() {
+  if (!peering) return;
+  camera.position.copy(peering.pos); camera.quaternion.copy(peering.quat); peering = null;
+}
 function animateShades(dt) {
   for (const s of shades) {
     const goal = s.open ? 1 : 0;
@@ -1305,20 +1500,22 @@ function binPlateTexture(open) {
   }, 512, 220);
 }
 const BIN = { y0: 1.95, y1: 2.45 }; // overhead bin bottom and top
-function makeBinLock(faceX, zc) {
+function makeBinLock(faceX, zc, placardTex) {
   // Hinged door on the bin face; it swings up when the dials are right.
   const hinge = new THREE.Group(); hinge.position.set(faceX - 0.02, BIN.y1 - 0.01, zc); world.add(hinge);
-  box('Bin door 5CD', [0.03, 0.47, 1.0], [0, -0.235, 0], cabinMat.bin, { parent: hinge });
+  box('Bin door 5D', [0.03, 0.47, 1.0], [0, -0.235, 0], cabinMat.bin, { parent: hinge });
+  // The row placard rides on the door, right above seat 5D like every other row's
+  if (placardTex) { const pl = wallSign('Row placard', [0, 0, 0], [0.26, 0.09], placardTex, -Math.PI / 2); world.remove(pl); hinge.add(pl); pl.position.set(-0.02, -0.06, 0); }
   const plate = wallSign('Bin lock plate', [0, 0, 0], [0.3, 0.1], binPlateTexture(false), -Math.PI / 2);
-  world.remove(plate); hinge.add(plate); plate.position.set(-0.02, -0.08, 0);
-  const card = paperTexture('Overhead bin · Row 5 C D', [
+  world.remove(plate); hinge.add(plate); plate.position.set(-0.02, -0.16, 0);
+  const card = paperTexture('Overhead bin · Row 5 D', [
     { text: 'Four dials, numbered 1 to 4.', size: 44, bold: true },
     { text: 'Crew: set them in ramp service order.', size: 38 },
     { text: 'Please stow all bags before departure.', size: 38 },
   ], { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
   clue(plate, card, 'Read the bin lock');
   const dials = DIALS.map((d, i) => {
-    const m = plane(`Bin dial ${d.label}`, [-0.02, -0.29, -0.3 + i * 0.2], [0.17, 0.17], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
+    const m = plane(`Bin dial ${d.label}`, [-0.02, -0.3, -0.3 + i * 0.2], [0.16, 0.16], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
     m.material.side = THREE.FrontSide;
     m.userData.kind = 'dial'; m.userData.index = i; m.userData.label = `Turn dial ${d.label}`;
     return m;
@@ -1365,7 +1562,12 @@ function makeCabin() {
     disc.rotation.y = ry; disc.scale.y = AC.sy;
   }
   box('Cabin floor', [2 * skinX(0), 0.1, back - front], [cx, -0.05, (front + back) / 2], cabinMat.carpet);
-  box('Aisle runner', [1.4, 0.012, back - CABIN.cockpitWall - 1], [cx, 0.006, (back + CABIN.cockpitWall) / 2], material('#3d4f78', 0.95, 0), { cast: false });
+  const runnerMat = material('#2e3a5c', 0.95, 0), stripMat = material('#cfe2c0', 0.4, 0, '#d8f0c0', 0.6);
+  box('Aisle runner', [1.4, 0.012, -17 - CABIN.cockpitWall], [cx, 0.006, (-17 + CABIN.cockpitWall) / 2], runnerMat, { cast: false });
+  for (const s of [-1, 1]) {
+    box('Aisle runner', [1.1, 0.012, back - 17 - 0.5], [cx + s * 1.85, 0.006, (back - 17) / 2], runnerMat, { cast: false });
+    for (const e of [-0.52, 0.52]) box('Aisle light strip', [0.025, 0.014, back - 17 - 0.5], [cx + s * 1.85 + e, 0.008, (back - 17) / 2], stripMat, { cast: false });
+  }
 
   makeCockpit();
   makeStairs();
@@ -1390,82 +1592,148 @@ function makeCabin() {
     }
   });
 
-  // Overhead bins: Business has one run per side; Economy's two aisles get side bins plus a centre bin
-  const ECO_EDGE = 2.49;
+  // Overhead bins: side bins over the window seats and a centre bin over the middle seats, in both cabins
+  const ECO_EDGE = 2.5, BIZ_MID = 1.25;
   const bin = (x0, x1, z0, z1) => {
     rbox('Overhead bin', [x1 - x0, BIN.y1 - BIN.y0, z1 - z0], [(x0 + x1) / 2, (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
     for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) box('Overhead bin lip', [0.04, 0.05, z1 - z0], [x + (x === x0 ? 0.02 : -0.02), BIN.y0 - 0.02, (z0 + z1) / 2], M.darkSteel, { cast: false });
   };
   const wallX = skinX(BIN.y1) - 0.12;
   for (const s of [-1, 1]) {
-    bin(s < 0 ? cx - wallX : cx + A, s < 0 ? cx - A : cx + wallX, -17.0, -5.6);
+    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -17.0, -5.6);
     bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -2.2, 2.4);
     box('Side ledge', [0.12, 0.05, 23], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.0], cabinMat.wall, { cast: false });
   }
+  bin(cx - BIZ_MID, cx + BIZ_MID, -17.0, -5.6);
   bin(cx - 0.5, cx + 0.5, -2.2, 2.4);
 
   // Seats, passengers and row placards, straight from the seat map data
   let seed = 0;
+  const binEdge = { A: [null, -ECO_EDGE], BC: [-BIZ_MID, BIZ_MID], D: [ECO_EDGE, null] }; // Business placard faces
   for (const cabin of CABINS) {
     const business = cabin.name === 'Business';
-    const xs = business ? CABIN.business : CABIN.economy, half = business ? 0.36 : 0.23;
-    // Seat blocks between the aisles: Business A B | C D, Economy A B | C D | E F
+    const xs = business ? CABIN.business : CABIN.economy, half = 0.23;
+    // Seat blocks between the aisles: Business A | B C | D, Economy A B | C D | E F
     const sections = []; let cur = '';
     for (const L of cabin.letters) { cur += L; if (cabin.aisleAfter.includes(L)) { sections.push(cur); cur = ''; } }
     sections.push(cur);
     for (const row of cabin.rows) {
       const z = CABIN.rowZ(row);
+      if (business) centrePairConsole(cx, z);
       for (const L of cabin.letters) {
-        const seat = cabinSeat(cx + xs[L], z, business, `Seat ${row}${L}`, 0, null, business && (L === 'A' || L === 'C'));
-        if (isTaken(cabin, row, L)) seatedPassenger(cx + xs[L], z, business, seed++ * 7 + row);
-        // 5D is the player's seat; the empty 5C beside it sits between 5D and the aisle, so it also leads there.
-        if (`${row}${L}` === ANSWER) scene.userData.mySeat = seat;
-        if (`${row}${L}` === ANSWER || `${row}${L}` === '5C') { seat.userData.kind = 'seat'; seat.userData.label = 'Take your seat, 5D'; }
-        // Business seats block one at a time, so you can step between the rows to a window
-        if (business) block(cx + xs[L] - 0.41, cx + xs[L] + 0.41, z - 0.42, z + 0.44, ...MAIN);
+        const seat = business ? cabinPod(cx + xs[L], z, L, `Seat ${row}${L}`) : cabinSeat(cx + xs[L], z, false, `Seat ${row}${L}`);
+        if (isTaken(cabin, row, L)) {
+          const p = seatedPassenger(cx + xs[L], z, business, seed++ * 7 + row);
+          if (business) { // sit them in the pod's seat, turned with the pod
+            world.remove(p); seat.add(p); p.position.set((L === 'A' || L === 'D' ? 0.16 : 0.08) * (L === 'A' || L === 'B' ? -1 : 1), -0.02, 0.1); p.rotation.y = Math.PI;
+          }
+        }
+        if (`${row}${L}` === ANSWER) { scene.userData.mySeat = seat; seat.userData.kind = 'seat'; seat.userData.label = `Take your seat, ${ANSWER}`; }
+        // Each pod blocks on its own
+        if (business) block(cx + xs[L] - 0.56, cx + xs[L] + 0.56, z - 0.92, z + 0.66, ...MAIN);
       }
       sections.forEach((sec, si) => {
+        const label = signTexture(`${row}  ${sec.split('').join(' ')}`, { size: 96 });
+        if (business) {
+          const [lo, hi] = binEdge[sec];
+          // Row 5 D's placard is part of the locked bin door (see makeBinLock)
+          if (row === 5 && sec === 'D') { scene.userData.row5Placard = label; return; }
+          if (lo !== null) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
+          if (hi !== null) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
+          return;
+        }
         const sx = sec.split('').map(L => xs[L]), lo = Math.min(...sx) - half, hi = Math.max(...sx) + half;
-        const label = signTexture(`${row}  ${sec.split('').join(' ')}`, { size: 96 }), pz = z + (business ? 0.68 : 0);
-        // placards on the aisle faces of the bins above this block
-        if (si > 0) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, pz], [0.34, 0.13], label, -Math.PI / 2);
-        if (si < sections.length - 1) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, pz], [0.34, 0.13], label, Math.PI / 2);
-        if (!business) block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.33, z + 0.33, ...MAIN);
+        if (si > 0) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
+        if (si < sections.length - 1) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
+        block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.33, z + 0.33, ...MAIN);
       });
     }
   }
 
-  // ROOM 02: the bin above 5D is locked with four colour-framed picture dials (see binLock.js).
-  makeBinLock(cx + A, CABIN.rowZ(5));
+  // ROOM 02: the bin above 5D is locked with four numbered picture dials (see binLock.js).
+  makeBinLock(cx + ECO_EDGE, CABIN.rowZ(5), scene.userData.row5Placard);
 
   // Full-size bathrooms where the seat map puts the lavatories. All locked for now.
   bathroom(-1, -20.6, -17.8, 0, { lock: 'lavForward' });
-  bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort' }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard' });
+  bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort', inner: 2.5 }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard', inner: 2.5 });
   bathroom(-1, 2.6, 5.4, 0, { lock: 'lavAftPort' }); bathroom(1, 2.6, 5.4, 0, { lock: 'lavAftStarboard' });
-  // Economy is behind a drawn curtain for now
+  // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains on rails over both aisles,
+  // tied back with sashes against the bins. Economy is roped off with belt barriers for now.
   const curtainZ = -2.42;
-  cylinder('Curtain rail', 0.02, 0.02, 2 * A, [cx, MAIN_CEIL - 0.08, curtainZ], M.chrome, 8).rotation.z = Math.PI / 2;
-  const curtain = new THREE.Group(); world.add(curtain);
-  for (let i = 0; i < 14; i++) {
-    const w = 2 * A / 14;
-    box('Cabin curtain', [w + 0.02, MAIN_CEIL - 0.12, 0.03], [cx - A + w * (i + 0.5), (MAIN_CEIL - 0.1) / 2, curtainZ + (i % 2 ? 0.025 : -0.025)], cabinMat.curtain, { parent: curtain });
+  const goldMat = material('#c9a23a', 0.75, 0.05), sashMat = material('#8a6a1c', 0.6, 0.1);
+  rbox('Divider bulkhead', [2 * ECO_EDGE + 0.1, 0.34, 0.16], [cx, MAIN_CEIL - 0.19, curtainZ], cabinMat.bin, 0.03);
+  const exitTex = canvasTexture((g, w, h) => {
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ff3b2f'; g.font = '800 84px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w / 2, h / 2 + 4);
+  }, 256, 112);
+  for (const f of [-1, 1]) {
+    const ex = plane('EXIT sign', [cx, MAIN_CEIL - 0.19, curtainZ + f * 0.085], [0.42, 0.18], exitTex, [0, f < 0 ? Math.PI : 0, 0]);
+    ex.material.toneMapped = false;
   }
-  const curtainCard = lockedCard('Economy', ['The curtain is drawn and pinned shut.', 'Economy is closed off while', 'Business boards.']);
-  for (const c of curtain.children) clue(c, curtainCard, 'Look at the curtain');
-  lockable('economy', cx - A, cx + A, curtainZ - 0.05, curtainZ + 0.05, MAIN, () => { curtain.visible = false; });
-  hangingSign('Economy sign', [cx, 2.0, curtainZ - 0.12], [1.0, 0.24], signTexture('ECONOMY  10 – 14', { size: 70 }), Math.PI, null, signTexture('BUSINESS  1 – 7', { size: 70 }));
+  const barriers = new THREE.Group(); world.add(barriers);
+  const beltTex = canvasTexture((g, w, h) => {
+    g.fillStyle = '#1d2a44'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff'; g.font = '700 40px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ECONOMY CLOSED', w / 2, h / 2 + 2);
+  }, 512, 64);
+  const curtainCard = lockedCard('Economy', ['A belt barrier ropes off Economy.', 'Economy is closed while', 'Business boards.']);
+  for (const s of [-1, 1]) {
+    const ac = cx + s * 1.5, e0 = ac - 0.95, e1 = ac + 0.95; // the Economy aisle, between the seat blocks
+    cylinder('Curtain rail', 0.015, 0.015, e1 - e0, [ac, MAIN_CEIL - 0.38, curtainZ], M.chrome, 8).rotation.z = Math.PI / 2;
+    for (const [ex, inward] of [[e0, 1], [e1, -1]]) {
+      // A gathered panel: a few deep folds, pinched by a sash at waist height and flaring out below
+      for (let f = 0; f < 6; f++) {
+        const fx = ex + inward * (0.04 + f * 0.03), fz = curtainZ + (f % 2 ? 0.035 : -0.035);
+        cylinder('Gold curtain fold', 0.05, 0.035, MAIN_CEIL - 1.38, [fx + inward * f * 0.01, 1.0 + (MAIN_CEIL - 1.38) / 2, fz], goldMat, 8);
+        const low = cylinder('Gold curtain fold', 0.035, 0.075, 0.98, [fx + inward * 0.03, 0.5, fz], goldMat, 8); low.rotation.z = -inward * 0.06;
+      }
+      const sash = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 8, 20), sashMat);
+      sash.position.set(ex + inward * 0.12, 1.0, curtainZ); sash.rotation.x = Math.PI / 2; sash.name = 'Curtain sash'; world.add(sash);
+      box('Sash tail', [0.05, 0.3, 0.012], [ex + inward * 0.16, 0.86, curtainZ - 0.09], sashMat, { cast: false });
+    }
+    // Belt barrier across the aisle, just aft of the curtains
+    for (const px of [e0 + 0.12, e1 - 0.12]) {
+      cylinder('Barrier post', 0.03, 0.03, 0.95, [px, 0.475, curtainZ + 0.25], M.chrome, 12, barriers);
+      cylinder('Barrier base', 0.13, 0.15, 0.04, [px, 0.02, curtainZ + 0.25], M.darkSteel, 18, barriers);
+    }
+    const belt = plane('Barrier belt', [ac, 0.88, curtainZ + 0.25], [e1 - e0 - 0.24, 0.07], beltTex, [0, Math.PI, 0], barriers);
+    clue(belt, curtainCard, 'Look at the barrier');
+  }
+  lockable('economy', cx - 4.2, cx + 4.2, curtainZ + 0.2, curtainZ + 0.3, MAIN, () => { barriers.visible = false; });
+  hangingSign('Economy sign', [cx, 2.0, curtainZ - 0.7], [1.0, 0.24], signTexture('ECONOMY  10 – 14', { size: 70 }), Math.PI, null, signTexture('BUSINESS  1 – 7', { size: 70 }));
   hangingSign('Business sign', [cx, 2.35, -17.6], [1.1, 0.26], signTexture('BUSINESS  1 – 7', { size: 70 }), Math.PI, MAIN_CEIL, signTexture('EXIT  ·  FLIGHT DECK', { size: 62 }));
   crossWall(back, cx - 4.1, cx + 4.1, 0, MAIN_CEIL, cabinMat.wall, MAIN, 'Main deck aft wall');
 
-  // Entry: door frame, crew closet, galley, flight attendant
-  box('Door frame top', [0.12, 0.12, 2 * dh], [cx + skinX(2.3) - 0.06, 2.36, door], M.darkSteel);
-  for (const dz of [-dh, dh]) box('Door frame side', [0.12, 2.36, 0.08], [cx + skinX(1.0) - 0.06, 1.18, door + dz], M.darkSteel);
+  // Entry: a deep cream door lining with blue latch fittings and an assist handle, like a real boarding door
+  const liningMat = material('#ece6d6', 0.6, 0.05), latchMat = material('#2f6fd0', 0.4, 0.3);
+  const jx = cx + skinX(1.2) - 0.16;
+  box('Door lining top', [0.34, 0.16, 2 * dh + 0.24], [jx, 2.38, door], liningMat);
+  for (const dz of [-dh - 0.06, dh + 0.06]) {
+    box('Door lining side', [0.34, 2.38, 0.12], [jx, 1.19, door + dz], liningMat);
+    for (const y of [0.55, 1.25, 1.95]) box('Door latch fitting', [0.12, 0.09, 0.05], [jx - 0.08, y, door + dz - Math.sign(dz) * 0.07], latchMat, { cast: false });
+  }
+  box('Door sill', [0.4, 0.04, 2 * dh + 0.2], [jx, 0.02, door], M.steel, { cast: false });
+  cylinder('Assist handle', 0.018, 0.018, 0.7, [jx - 0.22, 1.35, door + dh + 0.04], M.chrome, 10);
+  for (const y of [1.0, 1.7]) box('Assist handle mount', [0.06, 0.03, 0.03], [jx - 0.19, y, door + dh + 0.04], M.chrome, { cast: false });
+  // Ceiling light panels over the entry
+  for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], material('#ffffff', 0.3, 0, '#fff6e6', 1.1), { cast: false });
   rbox('Crew closet', [1.3, MAIN_CEIL - 0.05, 0.9], [cx + 2.6, (MAIN_CEIL - 0.05) / 2, CABIN.cockpitWall + 0.5], cabinMat.wall, 0.04);
   block(cx + 1.9, cx + 4.1, CABIN.cockpitWall, CABIN.cockpitWall + 0.95, ...MAIN);
   rbox('Galley counter', [0.7, 1.0, 3.6], [cx + 3.0, 0.5, -24.3], cabinMat.wall, 0.03);
   box('Galley worktop', [0.74, 0.04, 3.64], [cx + 3.0, 1.02, -24.3], M.steel);
   rbox('Galley cabinets', [0.45, 0.6, 3.6], [cx + 3.35, 1.95, -24.3], cabinMat.bin, 0.03);
-  for (let z = -25.8; z < -22.6; z += 0.6) box('Galley drawer', [0.02, 0.12, 0.5], [cx + 2.64, 0.75, z], M.chrome, { cast: false });
+  // Stainless trolley carts stowed under the worktop, with red latches, and an interphone by the door
+  for (let i = 0; i < 4; i++) {
+    const z = -25.65 + i * 0.9;
+    box('Galley cart', [0.04, 0.88, 0.8], [cx + 2.64, 0.46, z], M.steel);
+    box('Cart handle', [0.03, 0.04, 0.5], [cx + 2.61, 0.82, z], M.darkSteel, { cast: false });
+    box('Cart latch', [0.03, 0.08, 0.05], [cx + 2.61, 0.62, z + 0.32], material('#c8312a', 0.5, 0.1), { cast: false });
+    box('Cart vent', [0.02, 0.18, 0.5], [cx + 2.615, 0.4, z], M.darkSteel, { cast: false });
+  }
+  rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.55, -22.35], liningMat, 0.02);
+  rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.56, -22.35], material('#d9d4c4', 0.5, 0), 0.02);
+  const crew2 = humanFigure({ skin: '#8d5a3b', hair: '#140e0a', hairStyle: 'bun', female: true, top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4' });
+  crew2.position.set(cx + 1.9, 0, door - 1.5); crew2.rotation.y = Math.PI * 0.25; world.add(crew2);
+  block(cx + 1.65, cx + 2.15, door - 1.75, door - 1.25, ...MAIN);
   // ROOM 02 clue: the crew's ramp service card, clipped to the galley cabinets. It lists shade-tab colours in order.
   const rampTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#f7f5ee'; g.fillRect(0, 0, w, h);
@@ -1497,10 +1765,9 @@ function makeCabin() {
   clue(fa, faCard, 'Talk to the flight attendant');
   block(cx + 1.35, cx + 1.85, door + 1.25, door + 1.75, ...MAIN);
 
-  // Seat-back screen in front of 5D (on the back of 4D)
-  const z4 = CABIN.rowZ(4);
-  const ife = wallSign('Seat-back screen 4D', [cx + CABIN.business.D, 1.08, z4 + 0.565], [0.36, 0.22], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
-  ife.rotation.x = 0.12;
+  // Seat-back screen in front of 5D, on the back of 4D's shell
+  const ife = wallSign('Seat-back screen 4D', [0, 0, 0], [0.4, 0.24], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
+  world.remove(ife); world.getObjectByName('Seat 4D').add(ife); ife.position.set(0.16, 1.0, 0.64);
   scene.userData.ife = ife;
 
   // Cabin lighting: main deck and upper deck
@@ -1886,6 +2153,8 @@ function updatePrompt() {
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
   if (seated) return setPrompt('<kbd>E</kbd> stand up');
+  if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
+  if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
   if (target) return setPrompt(`<kbd>E</kbd> ${target.userData.label}`);
   if (ticketGroup.visible) return setPrompt('<kbd>T</kbd> put away your boarding pass');
   setPrompt('');
@@ -1917,7 +2186,7 @@ function interact(obj) {
   if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
-  if (kind === 'window') toggleShade(obj.userData.shade);
+  if (kind === 'window') { const s = obj.userData.shade; if (s.open) startPeer(s); else toggleShade(s); }
   if (kind === 'seat') { if (binOpen) sitDown(); else showInspect(stowFirstCard); }
 }
 
@@ -1926,8 +2195,8 @@ let seated = false;
 function sitDown() {
   const seat = scene.userData.mySeat;
   seated = true; hideInspect(); ticketGroup.visible = false; target = null;
-  camera.position.set(seat.position.x, 1.18, seat.position.z + 0.05);
-  camera.lookAt(seat.position.x, 1.0, seat.position.z - 3);
+  camera.position.copy(seat.localToWorld(new THREE.Vector3(0.16, 1.2, 0.08)));
+  camera.lookAt(seat.localToWorld(new THREE.Vector3(0.16, 0.95, -3)));
   const ife = scene.userData.ife;
   ife.material.map = screenTexture('Welcome aboard, M. Vale', [{ text: 'Seat 5D · EV-312 to Halifax', color: '#7fe3d8', size: 40 }, { text: 'Bag stowed. Room 03 coming soon', size: 36 }], { titleSize: 54 });
   ife.material.needsUpdate = true;
@@ -1935,7 +2204,7 @@ function sitDown() {
 function standUp() {
   const seat = scene.userData.mySeat;
   seated = false;
-  feetY = 0; camera.position.set(AC.x, EYE, seat.position.z);
+  feetY = 0; camera.position.set(AC.x + 1.85, EYE, seat.position.z);
 }
 
 renderer.domElement.addEventListener('mousemove', updatePointer);
@@ -2011,6 +2280,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 't') { hideInspect(); ticketGroup.visible = !ticketGroup.visible; return; }
   if (e.key === 'Escape') { hideInspect(); ticketGroup.visible = false; return; }
+  if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
+  if (k === 'q' && target?.userData.kind === 'window' && target.userData.shade.open) { toggleShade(target.userData.shade); return; }
   if (k === 'e') { if (inspecting) hideInspect(); else if (seated) standUp(); else if (target) interact(target); return; }
   if (e.code === 'Space') { e.preventDefault(); if (!seated && jumpH === 0 && controls.isLocked) vy = 4.3; return; }
   keys.add(e.code);
@@ -2100,7 +2371,7 @@ function tick() {
     else if (remaining !== retrySecondsShown) { retrySecondsShown = remaining; renderMonitor(); }
   }
   if (!gameStarted || updateIntro(dt) || updateDoorReveal()) target = null;
-  else if (controls.isLocked && !terminalActive) { if (!seated) move(dt); target = inspecting || seated ? null : rayTarget(false); }
+  else if (controls.isLocked && !terminalActive) { if (!seated && !peering) move(dt); target = inspecting || seated || peering ? null : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   reticle.hidden = terminalActive || !!doorReveal || introT >= 0;
@@ -2123,7 +2394,7 @@ if (solutions.length !== 1 || solutions[0] !== ANSWER) console.error('Seat puzzl
 window.__gate = {
   skipIntro() { startNewGame(); finishIntro(); },
   checkSeat, allSolutions, camera, BIN_ANSWER, get binOpen() { return binOpen; }, dials: () => dialValues.map(v => PICTURES[v]),
-  LOCKS, shades, jump() { vy = 4.3; }, get jumpH() { return jumpH; }, step(dt) { move(dt); }, AC, CABIN,
+  LOCKS, shades, peer(s) { startPeer(s); }, endPeer, jump() { vy = 4.3; }, get jumpH() { return jumpH; }, step(dt) { move(dt); }, AC, CABIN,
   get checkedIn() { return checkedIn; },
   look(x, z, tx, ty, tz, feet = 0) { feetY = feet; camera.position.set(x, feet + EYE, z); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); },
   aimed() { const t = rayTarget(false); return t ? `${t.name || t.userData.kind} -> ${t.userData.label}` : null; },

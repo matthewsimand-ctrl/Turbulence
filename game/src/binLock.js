@@ -1,9 +1,9 @@
 // Room 02: the locked overhead bin above 5D.
 // Four picture dials, numbered 1 to 4. Six Business window shades, three on each side, have a coloured pull bar;
-// raise one and look down to see what is parked straight out from it. The crew's ramp card in the galley gives
+// raise one and look straight out to see what is parked there. The crew's ramp card in the galley gives
 // four of those colours in order: dial 1 is the first colour's vehicle, and so on. The other two colours are decoys.
 
-export const PICTURES = ['fuel truck', 'baggage cart', 'traffic cone', 'stair truck', 'catering truck', 'aircraft'];
+export const PICTURES = ['fuel truck', 'baggage cart', 'traffic cone', 'stair truck', 'catering truck', 'belt loader'];
 
 // Dials left to right as you face the bin from the aisle.
 export const DIALS = [{ label: '1' }, { label: '2' }, { label: '3' }, { label: '4' }];
@@ -11,13 +11,15 @@ export const DIALS = [{ label: '1' }, { label: '2' }, { label: '3' }, { label: '
 export const TAB_COLOURS = { red: '#d23a32', blue: '#2f6fd6', green: '#2f9a55', yellow: '#e8b21c', purple: '#8a4fd1', orange: '#ef7a1f' };
 
 // Key windows: the window just ahead of each listed seat's row. `side` is -1 for the port (A) side, +1 for starboard (D).
+// Everything is placed so it sits close to eye level when you look straight out: tall vehicles (raised catering box,
+// stair truck platform) right beside the aircraft, low vehicles further out on the open port-side apron.
 export const WINDOWS = [
-  { seat: '1D', side: 1, tab: 'blue', view: 'fuel truck' },
-  { seat: '4D', side: 1, tab: 'red', view: 'baggage cart' },
+  { seat: '1D', side: 1, tab: 'blue', view: 'catering truck' },
+  { seat: '4D', side: 1, tab: 'red', view: 'stair truck' },
   { seat: '7D', side: 1, tab: 'purple', view: 'traffic cone' },
-  { seat: '1A', side: -1, tab: 'green', view: 'stair truck' },
-  { seat: '4A', side: -1, tab: 'yellow', view: 'aircraft' },
-  { seat: '7A', side: -1, tab: 'orange', view: 'catering truck' },
+  { seat: '1A', side: -1, tab: 'green', view: 'fuel truck' },
+  { seat: '4A', side: -1, tab: 'yellow', view: 'belt loader' },
+  { seat: '7A', side: -1, tab: 'orange', view: 'baggage cart' },
 ];
 
 // The ramp card: the order the crew services the aircraft, as colours.
@@ -60,6 +62,14 @@ export function drawPicture(g, name, x, y, s, ink = '#13294f', accent = '#f3b234
     g.fillStyle = accent; g.fillRect(-38, -36, 50, 8); g.fillStyle = ink;
     g.lineWidth = 4; g.beginPath(); g.moveTo(-36, 8); g.lineTo(8, -16); g.moveTo(8, 8); g.lineTo(-36, -16); g.stroke();
     wheel(-30, 22); wheel(32, 22);
+  } else if (name === 'belt loader') {
+    // Side view: a low vehicle with a long conveyor belt angled up to the right
+    g.beginPath(); g.roundRect(-46, 6, 76, 12, 4); g.fill();
+    g.beginPath(); g.roundRect(-46, -10, 22, 18, 4); g.fill();
+    g.save(); g.translate(-30, 2); g.rotate(-0.42); g.beginPath(); g.roundRect(0, -7, 94, 12, 5); g.fill();
+    g.fillStyle = accent; for (let i = 0; i < 8; i++) g.fillRect(6 + i * 11, -5, 5, 8); g.restore();
+    g.fillStyle = ink; g.lineWidth = 5; g.beginPath(); g.moveTo(10, 8); g.lineTo(28, -20); g.stroke();
+    wheel(-32, 24); wheel(18, 24);
   } else if (name === 'aircraft') {
     // Side view of a small jet, nose to the right
     g.beginPath(); g.roundRect(-40, -8, 80, 18, 9); g.fill();

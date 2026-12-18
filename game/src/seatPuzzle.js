@@ -1,5 +1,5 @@
 // Seat data and rule checks for the Gate 03 seat puzzle.
-// Business rows 1-7 (A B | C D), Economy rows 10-14 (A B | C D | E F, two aisles).
+// Business rows 1-7 in enclosed pods, 1-2-1 (A | B C | D, two aisles); Economy rows 10-14 (A B | C D | E F).
 // aisleAfter lists the letters an aisle follows.
 // Lavatories: forward of row 1, between rows 7 and 10 (mid), aft of row 14.
 // The player's rules: Business, window, empty neighbour, third row from a lavatory.
@@ -8,9 +8,9 @@ export const ANSWER = '5D';
 
 export const CABINS = [
   {
-    name: 'Business', rows: [1, 2, 3, 4, 5, 6, 7], letters: 'ABCD', aisleAfter: 'B', windows: 'AD',
-    neighbour: { A: 'B', D: 'C' },
-    taken: { 1: 'A', 2: 'CD', 3: 'BD', 4: 'AC', 5: 'A', 6: 'C', 7: 'B' },
+    name: 'Business', rows: [1, 2, 3, 4, 5, 6, 7], letters: 'ABCD', aisleAfter: 'AC', windows: 'AD',
+    neighbour: { B: 'C', C: 'B' }, // window pods stand alone; only the centre pair sit side by side
+    taken: { 1: 'AC', 2: 'BD', 3: 'AD', 4: 'AB', 5: 'AC', 6: 'BD', 7: 'C' },
     lavBefore: true, lavAfter: true,
   },
   {
@@ -44,7 +44,7 @@ export function checkSeat(input) {
   if (isTaken(cabin, row, letter)) return { ok: false, reason: 'taken', seat };
   if (cabin.name !== 'Business') return { ok: false, reason: 'economy', seat };
   if (!cabin.windows.includes(letter)) return { ok: false, reason: 'window', seat };
-  if (isTaken(cabin, row, cabin.neighbour[letter])) return { ok: false, reason: 'neighbour', seat };
+  if (cabin.neighbour[letter] && isTaken(cabin, row, cabin.neighbour[letter])) return { ok: false, reason: 'neighbour', seat };
   if (!rowsFromLavatories(row).includes(3)) return { ok: false, reason: 'lavatory', seat };
   return { ok: true, reason: 'correct', seat };
 }
