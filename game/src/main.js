@@ -500,6 +500,7 @@ function fanFace(parent, x, y, z, rFan, lipR) {
 }
 
 function makeAircraftExterior() {
+  const acStart = world.children.length; // everything up to the apron details belongs to the aircraft (it moves at take-off)
   const ax = AC.x, ay = AC.cy, R = AC.r, SY = AC.sy;
   const paint = liveryMaterial();
   const skinXOut = y => R * Math.sqrt(Math.max(0, 1 - ((ay - y) / (R * SY)) ** 2));
@@ -599,6 +600,7 @@ function makeAircraftExterior() {
     for (const dz of [-1.5, 0, 1.5]) wheel(ax + dx, WZ - 1.5 + dz);
   }
 
+  AIRCRAFT_PARTS.push(...world.children.slice(acStart));
   // Apron: lead-in line, stop bar, gate sign on a pole, baggage dollies and a belt loader
   for (let z = AC.noseZ - 30; z < 45; z += 0.8) box('Lead-in line', [0.22, 0.01, 0.55], [ax, APRON_Y + 0.02, z], M.amber, { cast: false });
   box('Stop bar', [5, 0.01, 0.3], [ax, APRON_Y + 0.02, AC.noseZ - NL + 0.3], M.amber, { cast: false });
@@ -1567,7 +1569,7 @@ function startPeer(s) {
   camera.fov = 40; camera.updateProjectionMatrix(); // a narrower view frames just the vehicle parked outside this window
   camera.position.set(p.x - out * 0.18, p.y + 0.03, p.z);
   const key = KEY_VIEWS.find(k => k.side === s.side && Math.abs(k.z - s.z) < 0.05);
-  if (key) camera.lookAt(key.at); else camera.lookAt(p.x + out * 10, p.y - 2.6, p.z);
+  if (key && !flight) camera.lookAt(key.at); else camera.lookAt(toWorldFromCabin(new THREE.Vector3(p.x + out * 10, p.y - (flight ? 1.2 : 2.6), p.z)));
 }
 function endPeer() {
   if (!peering) return;
@@ -1628,13 +1630,35 @@ function paintDialSnapshots() {
     t.needsUpdate = true;
   }));
 }
-function binPlateTexture(open) {
+function binEnterTexture() {
+  return canvasTexture((g, w, h) => {
+    g.fillStyle = '#2b3446'; g.beginPath(); g.roundRect(0, 0, w, h, 26); g.fill();
+    g.fillStyle = '#f3b234'; g.beginPath(); g.roundRect(14, 14, w - 28, h - 28, 18); g.fill();
+    g.fillStyle = '#13294f'; g.font = '800 56px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ENTER', w / 2, h / 2 + 3);
+  }, 256, 180);
+}
+// Short synthesized tones: the cabin ding and button beeps
+let audioCtx = null;
+function playTone(freqs, dur = 0.6, gain = 0.18) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    freqs.forEach((f, i) => {
+      const o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t0 = audioCtx.currentTime + i * dur * 0.55;
+      o.type = 'sine'; o.frequency.value = f; o.connect(gn); gn.connect(audioCtx.destination);
+      gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(gain, t0 + 0.02); gn.gain.exponentialRampToValueAtTime(0.0005, t0 + dur * 1.6);
+      o.start(t0); o.stop(t0 + dur * 1.7);
+    });
+  } catch (e) { /* audio not available */ }
+}
+const ding = () => playTone([1175, 880], 0.7, 0.2);
+function binPlateTexture(open, text) {
   return canvasTexture((g, w, h) => {
     g.fillStyle = '#1d2a44'; g.fillRect(0, 0, w, h);
+    if (text) g.fillStyle = '#7a1414', g.fillRect(0, 0, w, h);
     g.strokeStyle = open ? '#7fe3d8' : '#f3b234'; g.lineWidth = 14;
     g.beginPath(); g.arc(open ? 140 : 110, 85, 40, Math.PI, open ? -0.4 : 0); g.stroke();
     g.fillStyle = open ? '#7fe3d8' : '#f3b234'; g.beginPath(); g.roundRect(55, 90, 110, 85, 12); g.fill();
-    g.fillStyle = '#ffffff'; g.font = '700 74px "Segoe UI", Arial, sans-serif'; g.fillText(open ? 'OPEN' : 'LOCKED', 200, 160);
+    g.fillStyle = '#ffffff'; g.font = `700 ${text ? 60 : 74}px "Segoe UI", Arial, sans-serif`; g.fillText(text || (open ? 'OPEN' : 'LOCKED'), 200, 160);
   }, 512, 220);
 }
 const BIN = { y0: 1.95, y1: 2.45 }; // overhead bin bottom and top
@@ -1653,26 +1677,37 @@ function makeBinLock(faceX, zc, placardTex) {
   ], { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
   clue(plate, card, 'Read the bin lock');
   const dials = DIALS.map((d, i) => {
-    const m = plane(`Bin dial ${d.label}`, [-0.02, -0.3, -0.3 + i * 0.2], [0.16, 0.16], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
+    const m = plane(`Bin dial ${d.label}`, [-0.02, -0.3, -0.37 + i * 0.18], [0.15, 0.15], dialTextures[i][dialValues[i]], [0, -Math.PI / 2, 0], hinge);
     m.material.side = THREE.FrontSide;
     m.userData.kind = 'dial'; m.userData.index = i; m.userData.label = `Turn dial ${d.label}`;
     return m;
   });
+  // Enter button: locks in the guess
+  const enter = plane('Bin lock enter', [-0.02, -0.3, 0.38], [0.14, 0.1], binEnterTexture(), [0, -Math.PI / 2, 0], hinge);
+  enter.material.side = THREE.FrontSide; enter.userData.kind = 'binEnter'; enter.userData.label = 'Press ENTER on the bin lock';
   // The bag, hidden in the bin until it opens
   const bag = rbox('Your bag in the bin', [0.5, 0.32, 0.7], [faceX + 0.45, BIN.y0 + 0.2, zc], M.suitcaseNavy, 0.05);
   bag.visible = false;
-  scene.userData.binLock = { hinge, plate, dials, bag };
+  scene.userData.binLock = { hinge, plate, dials, bag, enter };
 }
 function turnDial(obj) {
   if (binOpen) return;
   const i = obj.userData.index;
   dialValues[i] = (dialValues[i] + 1) % PICTURES.length;
   obj.material.map = dialTextures[i][dialValues[i]]; obj.material.needsUpdate = true;
-  if (checkDials(dialValues)) openBin();
+}
+function pressBinEnter() {
+  if (binOpen || stowAnim) return;
+  if (checkDials(dialValues)) return openBin();
+  // Wrong: the plate flashes TRY AGAIN for a moment
+  const { plate } = scene.userData.binLock;
+  plate.material.map = binPlateTexture(false, 'TRY AGAIN'); plate.material.needsUpdate = true;
+  playTone([220, 180], 0.18);
+  setTimeout(() => { if (!binOpen) { plate.material.map = binPlateTexture(false); plate.material.needsUpdate = true; } }, 1400);
 }
 const binOpenedCard = paperTexture('Click.', [
   { text: 'The bin swings open.', size: 44, bold: true },
-  { text: 'You lift your bag in and close it.', size: 40 },
+  { text: 'Your bag goes in and it shuts.', size: 40 },
   { text: 'Now take your seat, 5D.', size: 40 },
 ], { bg: '#13294f', border: '#7fe3d8', accent: '#7fe3d8', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
 const stowFirstCard = paperTexture('Not yet', [
@@ -1680,17 +1715,62 @@ const stowFirstCard = paperTexture('Not yet', [
   { text: 'The bin above 5D is locked.', size: 40 },
   { text: 'Stow your bag before you sit down.', size: 40 },
 ], { bg: '#f4f6f8', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' });
+let stowAnim = null;
 function openBin() {
   binOpen = true;
-  const { hinge, plate, dials, bag } = scene.userData.binLock;
-  hinge.rotation.z = -1.25;
+  const { plate, dials, enter, bag } = scene.userData.binLock;
   plate.material.map = binPlateTexture(true); plate.material.needsUpdate = true;
-  for (const d of dials) { d.userData.kind = null; }
-  bag.visible = true;
-  showInspect(binOpenedCard);
+  for (const d of dials) d.userData.kind = null;
+  enter.userData.kind = null;
+  playTone([660, 990], 0.25, 0.15);
+  // Animated: the door swings up, your bag rises from the aisle and slides into the bin, then the door closes
+  const inBin = bag.position.clone(), start = inBin.clone().add(new THREE.Vector3(-1.05, -1.05, 0));
+  bag.position.copy(start); bag.visible = true;
+  stowAnim = { t0: performance.now(), inBin, start };
+}
+function updateStow(now) {
+  if (!stowAnim) return;
+  const { hinge, bag } = scene.userData.binLock, k = (now - stowAnim.t0) / 1000;
+  const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  hinge.rotation.z = -1.25 * (sm(k / 0.7) - sm((k - 2.9) / 0.7));
+  const lift = sm((k - 0.6) / 1.0), slide = sm((k - 1.5) / 1.0);
+  bag.position.set(stowAnim.start.x + (stowAnim.inBin.x - stowAnim.start.x) * slide, stowAnim.start.y + (stowAnim.inBin.y - stowAnim.start.y) * lift + Math.sin(lift * Math.PI) * 0.12, stowAnim.inBin.z);
+  bag.rotation.z = (1 - lift) * 0.25;
+  if (k > 2.6 && !stowAnim.thud) { stowAnim.thud = true; playTone([140], 0.15, 0.25); }
+  if (k > 3.7) { stowAnim = null; showInspect(binOpenedCard); }
 }
 
+// Cabin signs: NO SMOKING (always lit) and FASTEN SEAT BELT (lit during take-off). On the bulkhead and above every row.
+const seatbeltSigns = [];
+function cabinSignTexture(beltOn) {
+  return canvasTexture((g, w, h) => {
+    g.fillStyle = '#1b1f26'; g.fillRect(0, 0, w, h);
+    const panel = (x, lit, draw) => {
+      g.fillStyle = lit ? '#f7f3e6' : '#3a3f48'; g.beginPath(); g.roundRect(x + 10, 10, w / 2 - 20, h - 20, 14); g.fill();
+      g.save(); g.translate(x + w / 4, h / 2); draw(lit ? '#1b1f26' : '#5a606a'); g.restore();
+    };
+    panel(0, true, ink => { // no smoking: cigarette with a red circle and slash
+      g.fillStyle = ink; g.fillRect(-46, -8, 70, 16); g.fillStyle = '#c8312a'; g.fillRect(24, -8, 14, 16);
+      g.strokeStyle = '#d23a32'; g.lineWidth = 9; g.beginPath(); g.arc(0, 0, 50, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(-35, -35); g.lineTo(35, 35); g.stroke();
+    });
+    panel(w / 2, beltOn, ink => { // seat belt: two straps and a buckle
+      g.strokeStyle = ink; g.lineWidth = 12; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(-52, -20); g.lineTo(-14, 8); g.stroke(); g.beginPath(); g.moveTo(52, -20); g.lineTo(14, 8); g.stroke();
+      g.fillStyle = ink; g.beginPath(); g.roundRect(-20, -2, 40, 26, 6); g.fill();
+      g.fillStyle = beltOn ? '#f7f3e6' : '#3a3f48'; g.fillRect(-10, 6, 20, 10);
+    });
+  }, 512, 160);
+}
+const SIGN_TEX = { on: cabinSignTexture(true), off: cabinSignTexture(false) };
+function cabinSign(pos, rot, size = [0.36, 0.11]) {
+  const m = plane('Cabin sign: no smoking / seat belt', pos, size, SIGN_TEX.off, rot);
+  m.material.side = THREE.FrontSide; seatbeltSigns.push(m); return m;
+}
+function setSeatbeltSign(on) { for (const m of seatbeltSigns) { m.material.map = on ? SIGN_TEX.on : SIGN_TEX.off; m.material.needsUpdate = true; } }
+const AIRCRAFT_PARTS = [];
 function makeCabin() {
+  const cabinStart = world.children.length;
   const cx = AC.x, front = CABIN.front, back = CABIN.back, door = AC.doorZ, dh = AC.doorHalf, A = CABIN.aisle;
   // Cabin wall: the inside of the hull, with the window openings, and the reveals joining it to the outer skin
   const wall = mesh(hullGeometry(AC.r - 0.1, front, back, true), cabinMat.shell, [0, 0, 0], 'Cabin wall'); wall.castShadow = false; wall.raycast = () => {};
@@ -1925,14 +2005,18 @@ function makeCabin() {
   clue(fa, faCard, 'Talk to the flight attendant');
   block(cx + 0.9, cx + 1.4, door + 0.75, door + 1.25, ...MAIN);
 
-  // Seat-back screen in front of 5D, on the back of 4D's shell
-  const ife = wallSign('Seat-back screen 4D', [0, 0, 0], [0.4, 0.24], screenTexture('EV-312 · HALIFAX', [{ text: 'Welcome aboard', size: 44 }], { titleSize: 54 }));
-  world.remove(ife); world.getObjectByName('Seat 4D').add(ife); ife.position.set(0.16, 1.0, 0.64);
+  // The seat-back screen in front of 5D is 4D's own (one screen per seat)
+  const ife = seatScreens['4D'];
   scene.userData.ife = ife;
 
+  // NO SMOKING / FASTEN SEAT BELT signs: under the bins above every row, and on the Business bulkhead
+  for (const cabin of CABINS) for (const row of cabin.rows) for (const x of [-2.95, 0, 2.95]) cabinSign([cx + x, BIN.y0 - 0.006, CABIN.rowZ(row) - 0.35], [Math.PI / 2, 0, 0]);
+  cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
+  cabinSign([cx, 2.02, -2.42 - 0.07], [0, Math.PI, 0], [0.5, 0.156]);
   // Cabin lighting: main deck and upper deck
-  for (let z = -27; z < 6; z += 5.5) { const l = new THREE.PointLight('#fff1dc', 6, 10, 2); l.position.set(cx, 2.45, z); scene.add(l); }
-  for (let z = -25; z < 6; z += 6) { const l = new THREE.PointLight('#ffd7a3', 5, 9, 2); l.position.set(cx, AC.upperY + 2.1, z); scene.add(l); }
+  for (let z = -27; z < 6; z += 5.5) { const l = new THREE.PointLight('#fff1dc', 6, 10, 2); l.position.set(cx, 2.45, z); world.add(l); }
+  for (let z = -25; z < 6; z += 6) { const l = new THREE.PointLight('#ffd7a3', 5, 9, 2); l.position.set(cx, AC.upperY + 2.1, z); world.add(l); }
+  AIRCRAFT_PARTS.push(...world.children.slice(cabinStart));
 }
 
 function makePodium() {
@@ -2332,7 +2416,7 @@ function updatePrompt() {
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
-  if (seated) return setPrompt('<kbd>E</kbd> stand up');
+  if (seated && !target) return setPrompt(seatbeltOn ? 'Seat belt sign on &nbsp; <kbd>Mouse</kbd> look around, aim at the window to look out' : '<kbd>E</kbd> stand up');
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
   if (target) return setPrompt(`<kbd>E</kbd> ${target.userData.label}`);
@@ -2366,8 +2450,9 @@ function interact(obj) {
   if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
+  if (kind === 'binEnter') pressBinEnter();
   if (kind === 'window') { const s = obj.userData.shade; if (s.open) startPeer(s); else toggleShade(s); }
-  if (kind === 'seat') { if (binOpen) sitDown(); else showInspect(stowFirstCard); }
+  if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) showInspect(stowFirstCard); }
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -2375,13 +2460,15 @@ let seated = false;
 function sitDown() {
   const seat = scene.userData.mySeat;
   seated = true; hideInspect(); ticketGroup.visible = false; target = null;
-  camera.position.copy(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.2, 0.08)));
+  camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.2, 0.08))));
   camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 0.95, -3)));
   const ife = scene.userData.ife;
-  ife.material.map = screenTexture('Welcome aboard, M. Vale', [{ text: 'Seat 5D · EV-312 to Halifax', color: '#7fe3d8', size: 40 }, { text: 'Bag stowed. Room 03 coming soon', size: 36 }], { titleSize: 54 });
+  ife.material.map = screenTexture('Welcome aboard, M. Vale', [{ text: 'Seat 5D · EV-312 to Halifax', color: '#7fe3d8', size: 40 }, { text: flight ? 'Enjoy the flight' : 'Please fasten your seat belt', size: 36 }], { titleSize: 54 });
+  if (!flight) { seatbeltOn = true; setTimeout(startTakeoff, 1200); }
   ife.material.needsUpdate = true;
 }
 function standUp() {
+  if (seatbeltOn) { showCaption('Cabin', 'Please stay seated while the seat belt sign is on.', 2500); return; }
   const seat = scene.userData.mySeat;
   seated = false;
   feetY = 0; camera.position.set(AC.x + 1.85, EYE, seat.position.z);
@@ -2462,7 +2549,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') { hideInspect(); pocketTicket(); return; }
   if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
   if (k === 'q' && target?.userData.kind === 'window' && target.userData.shade.open) { toggleShade(target.userData.shade); return; }
-  if (k === 'e') { if (inspecting) hideInspect(); else if (seated) standUp(); else if (target) interact(target); return; }
+  if (k === 'e') { if (inspecting) hideInspect(); else if (seated && !target) standUp(); else if (target) interact(target); return; }
   if (e.code === 'Space') { e.preventDefault(); if (!seated && jumpH === 0 && controls.isLocked) vy = 4.3; return; }
   keys.add(e.code);
 });
@@ -2541,6 +2628,60 @@ function updateDoorReveal() {
   if (now >= doorReveal.end) doorReveal = null;
   return true;
 }
+// ---------------------------------------------------------------------------
+// Take-off: once your bag is stowed and you sit in 5D, EV-312 taxis, rolls down a runway and climbs out.
+// The aircraft's parts move together in one group; the camera rides along inside it, so the cabin keeps working.
+// ---------------------------------------------------------------------------
+let flight = null, seatbeltOn = false;
+const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)';
+function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
+function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
+function seatTarget() { const t = rayTarget(false); return t?.userData.kind === 'window' ? t : null; }
+function startTakeoff() {
+  if (flight) return;
+  world.add(planeGroup);
+  for (const o of AIRCRAFT_PARTS) planeGroup.add(o);
+  planeGroup.add(camera);
+  // A long runway and open country ahead, and some clouds to climb past
+  const run = new THREE.Mesh(new THREE.PlaneGeometry(46, 4200), material('#4a4f55', 0.95, 0)); run.rotation.x = -Math.PI / 2; run.position.set(AC.x, APRON_Y + 0.015, -2150); world.add(run);
+  for (let z = -120; z > -4200; z -= 30) box('Runway centreline', [0.9, 0.01, 14], [AC.x, APRON_Y + 0.025, z], M.white, { cast: false });
+  for (const s of [-1, 1]) box('Runway edge', [0.6, 0.01, 4100], [AC.x + s * 21, APRON_Y + 0.025, -2150], M.white, { cast: false });
+  const land = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), material('#6f8f55', 1, 0)); land.rotation.x = -Math.PI / 2; land.position.set(AC.x, APRON_Y - 0.05, -3000); world.add(land);
+  const cloudMat = material('#ffffff', 1, 0);
+  for (let i = 0; i < 40; i++) {
+    const c = new THREE.Group(), x = AC.x + (Math.random() - 0.5) * 1600, y = 260 + Math.random() * 260, z = -600 - Math.random() * 3600;
+    for (let k = 0; k < 5; k++) { const p = new THREE.Mesh(new THREE.SphereGeometry(25 + Math.random() * 25, 10, 8), cloudMat); p.scale.y = 0.45; p.position.set((k - 2) * 30, Math.random() * 10, Math.random() * 20); c.add(p); }
+    c.position.set(x, y, z); world.add(c);
+  }
+  camera.far = 6000; camera.updateProjectionMatrix();
+  scene.fog.near = 300; scene.fog.far = 5000;
+  flight = { t0: performance.now() + 2500, v: 0, last: performance.now(), done: false };
+  seatbeltOn = true; setSeatbeltSign(true); ding();
+  showCaption('Captain', 'Good evening from the flight deck. Cabin crew, please take your seats for departure.', 6000);
+}
+function updateTakeoff(now) {
+  if (!flight || flight.done) return;
+  const dt = Math.min(0.05, (now - flight.last) / 1000); flight.last = now;
+  const t = (now - flight.t0) / 1000;
+  if (t < 0) return;
+  const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  // speed: a short taxi, a pause on the runway, then the take-off roll
+  const target = t < 4 ? 5 : t < 5.5 ? 0 : 82;
+  const accel = t < 5.5 ? 2.5 : 7.5;
+  flight.v += Math.sign(target - flight.v) * Math.min(Math.abs(target - flight.v), accel * dt);
+  const pitch = 0.17 * sm((t - 14) / 2.2) - 0.1 * sm((t - 24) / 3);
+  planeGroup.rotation.x = pitch;
+  planeGroup.position.z -= flight.v * Math.cos(pitch) * dt;
+  planeGroup.position.y += flight.v * Math.sin(pitch) * dt;
+  // a little rumble on the ground
+  const onGround = t < 15;
+  planeGroup.position.x = onGround ? (Math.random() - 0.5) * 0.004 * Math.min(1, flight.v / 30) : 0;
+  if (t > 15.3 && !flight.gearUp) { flight.gearUp = true; playTone([90, 70], 0.4, 0.12); }
+  if (t > 28) {
+    flight.done = true;
+    setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); }, 3000);
+  }
+}
 // People idle motion, the attendant's point, and the boarding greeting
 const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
 let captionUntil = 0, greeted = false;
@@ -2583,11 +2724,11 @@ function tick() {
     else if (remaining !== retrySecondsShown) { retrySecondsShown = remaining; renderMonitor(); }
   }
   if (!gameStarted || updateIntro(dt) || updateDoorReveal()) target = null;
-  else if (controls.isLocked && !terminalActive) { if (!seated && !peering) move(dt); target = inspecting || seated || peering ? null : rayTarget(false); }
+  else if (controls.isLocked && !terminalActive) { if (!seated && !peering) move(dt); target = inspecting || peering ? null : seated ? seatTarget() : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
   reticle.hidden = terminalActive || !!doorReveal || introT >= 0;
-  animatePeople(performance.now());
+  animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now());
   updatePrompt();
   animateShades(dt);
   if (doorsOpening) {
