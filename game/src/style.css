@@ -27,3 +27,14 @@
 #seatPad .pad-enter{background:#f3b234;color:#13294f;font-size:17px;box-shadow:0 3px 0 #b97d10}
 #seatPad .pad-enter:hover{background:#ffc54d}
 #seatPad .pad-hint{margin-top:10px;color:#9fb1b5;font:500 14px Manrope,sans-serif;text-align:center}
+#ifePanel{position:fixed;z-index:4;left:50%;top:47%;transform:translate(-50%,-50%);width:min(760px,92vw);padding:16px 18px 18px;border-radius:20px;background:#0b0e13;border:3px solid #23272e;box-shadow:0 18px 60px rgba(0,0,0,.55);color:#e7edf5;font:600 13px Manrope,sans-serif}
+#ifePanel[hidden]{display:none}
+#ifePanel .ife-top{display:flex;justify-content:space-between;margin-bottom:10px;font:700 12px 'DM Mono',monospace;letter-spacing:.1em;color:#f3b234}
+#ifePanel .ife-esc{color:#8a97a8;letter-spacing:.04em}
+#ifePanel .ife-screen canvas{display:block;width:100%;height:auto;border-radius:8px;cursor:pointer;background:#000}
+#ifePanel .ife-keys{display:grid;grid-template-columns:repeat(14,1fr);gap:6px;margin-top:12px}
+#ifePanel button{height:42px;border:0;border-radius:8px;background:#1f2a38;color:#f1f4f7;font:700 16px 'DM Mono',monospace;cursor:pointer;box-shadow:0 3px 0 #0f1822}
+#ifePanel button.wide{font-size:12px}
+#ifePanel button[data-k="GO"]{background:#f3b234;color:#13294f;box-shadow:0 3px 0 #b97d10}
+#ifePanel button:hover{filter:brightness(1.15)}
+#ifePanel button:active{transform:translateY(2px);box-shadow:0 1px 0 #0f1822}

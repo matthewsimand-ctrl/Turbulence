@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ANSWER, CABINS, AGENT_LINES, checkSeat, isTaken, allSolutions } from './seatPuzzle.js';
 import { PICTURES, DIALS, WINDOWS, TAB_COLOURS, RAMP_ORDER, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
+import { createIFE, TRAINING_CHANNEL } from './ife.js';
 
 // ---------------------------------------------------------------------------
 // Renderer, camera, controls
@@ -1340,10 +1341,7 @@ function vacancyTexture(state) {
     g.fillStyle = fg; g.font = '700 84px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(state, w / 2, h / 2 + 4);
   }, 400, 120);
 }
-const lavStuckCard = lockedCard('Lavatory · VACANT', ['It says vacant, but the door is stuck.', 'The latch plate has slipped: two screws', 'hold it crooked against the frame.', 'A screwdriver would free it.']);
-const lavFixedCard = lockedCard('Fixed', ['You back the two screws out,', 'straighten the latch plate', 'and the door swings open.']);
-const screwdriverCard = lockedCard('Screwdriver', ['A small flat-head screwdriver,', 'left behind in the empty pod.', 'Someone might be glad of this.']);
-let lavsStuck = false, hasScrewdriver = false;
+let hasHeadphones = false, hasSafetyCard = false;
 function setLavSigns(state) { const tex = vacancyTexture(state); for (const l of LAVS) if (!l.open) { l.vac.material.map = tex; l.ind.material.map = tex; l.vac.material.needsUpdate = l.ind.material.needsUpdate = true; } }
 function bathroom(side, z0, z1, y0, opts = {}) {
   const cx = AC.x, level = y0 > 1 ? UPPER : MAIN, h = opts.height || (y0 > 1 ? 2.3 : MAIN_CEIL - 0.02);
@@ -1727,8 +1725,10 @@ function pressBinEnter() {
 }
 const binOpenedCard = paperTexture('Click.', [
   { text: 'The bin swings open.', size: 44, bold: true },
-  { text: 'Your bag goes in and it shuts.', size: 40 },
-  { text: 'Now take your seat, 5D.', size: 40 },
+  { text: 'Inside: noise-cancelling headphones and a', size: 38 },
+  { text: 'safety card someone has marked in pen.', size: 38 },
+  { text: 'You take both and stow your bag.', size: 38 },
+  { text: 'C reads the card. Now take your seat, 5D.', size: 34 },
 ], { bg: '#13294f', border: '#7fe3d8', accent: '#7fe3d8', text: '#eef2ef', font: '"Segoe UI", Arial, sans-serif' });
 const stowFirstCard = paperTexture('Not yet', [
   { text: 'Your bag is still at your feet.', size: 44, bold: true },
@@ -1757,7 +1757,7 @@ function updateStow(now) {
   bag.position.set(stowAnim.start.x + (stowAnim.inBin.x - stowAnim.start.x) * slide, stowAnim.start.y + (stowAnim.inBin.y - stowAnim.start.y) * lift + Math.sin(lift * Math.PI) * 0.12, stowAnim.inBin.z);
   bag.rotation.z = (1 - lift) * 0.25;
   if (k > 2.6 && !stowAnim.thud) { stowAnim.thud = true; playTone([140], 0.15, 0.25); }
-  if (k > 3.7) { stowAnim = null; showInspect(binOpenedCard); }
+  if (k > 3.7) { stowAnim = null; hasHeadphones = hasSafetyCard = true; showInspect(binOpenedCard); }
 }
 
 // Cabin signs: NO SMOKING (always lit) and FASTEN SEAT BELT (lit during take-off). On the bulkhead and above every row.
@@ -2041,18 +2041,6 @@ function makeCabin() {
   const ife = seatScreens['4D'];
   scene.userData.ife = ife;
 
-  // A screwdriver left on the seat of the empty pod 6A (it frees the jammed lavatory doors after take-off)
-  {
-    const pod = world.getObjectByName('Seat 6A'), sd = new THREE.Group(); sd.name = 'Screwdriver';
-    cylinder('Screwdriver handle', 0.017, 0.015, 0.1, [0, 0.05, 0], material('#d8342b', 0.45, 0), 12, sd);
-    cylinder('Screwdriver grip', 0.0175, 0.0175, 0.03, [0, 0.03, 0], material('#1d1d1f', 0.6, 0), 12, sd);
-    cylinder('Screwdriver shaft', 0.004, 0.004, 0.12, [0, 0.16, 0], M.chrome, 8, sd);
-    box('Screwdriver tip', [0.008, 0.012, 0.002], [0, 0.225, 0], M.chrome, { parent: sd, cast: false });
-    sd.rotation.set(0, 0.7, Math.PI / 2); sd.position.set(pod.userData.seatX + 0.08, 0.522, -0.05); pod.add(sd);
-    const hitBox = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.32, 0.12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })); hitBox.position.y = 0.11; sd.add(hitBox); // easier to aim at
-    sd.traverse(o => { if (o.isMesh) { o.userData.kind = 'screwdriver'; o.userData.label = 'Pick up the screwdriver'; } });
-    scene.userData.screwdriver = sd;
-  }
   // NO SMOKING / FASTEN SEAT BELT signs: under the bins above every row, and on the Business bulkhead
   for (const cabin of CABINS) for (const row of cabin.rows) for (const x of [-2.95, 0, 2.95]) cabinSign([cx + x, BIN.y0 - 0.006, CABIN.rowZ(row) - 0.35], [Math.PI / 2, 0, 0]);
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
@@ -2457,6 +2445,7 @@ function updatePrompt() {
   if (!gameStarted) return setPrompt('');
   if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
   if (doorReveal) return setPrompt('');
+  if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Esc</kbd> look up');
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
@@ -2494,14 +2483,13 @@ function rayTarget(usePointer) {
 function interact(obj) {
   if (!obj) return;
   const kind = obj.userData.kind;
-  if (kind === 'screwdriver') { hasScrewdriver = true; scene.userData.screwdriver.visible = false; scene.userData.screwdriver.traverse(o => { o.userData.kind = null; }); if (lavsStuck) for (const l of LAVS) if (!l.open) l.door.userData.label = lavLabel(); showInspect(screwdriverCard); return; }
-  if (obj.userData.lav && lavsStuck && !obj.userData.lav.open && hasScrewdriver) { fixLav(obj.userData.lav); return; }
   if (kind === 'clue') { inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
   if (kind === 'binEnter') pressBinEnter();
   if (kind === 'window') { const s = obj.userData.shade; if (s.open) startPeer(s); else toggleShade(s); }
   if (kind === 'seat') { if (binOpen && !stowAnim) sitDown(); else if (!binOpen) showInspect(stowFirstCard); }
+  if (kind === 'ife') openIFE();
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -2511,10 +2499,7 @@ function sitDown() {
   seated = true; hideInspect(); ticketGroup.visible = false; target = null;
   camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.34, 0.08))));
   camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.1, -3)));
-  const ife = scene.userData.ife;
-  ife.material.map = screenTexture('Welcome aboard, M. Vale', [{ text: 'Seat 5D · EV-312 to Halifax', color: '#7fe3d8', size: 40 }, { text: flight ? 'Enjoy the flight' : 'Please fasten your seat belt', size: 36 }], { titleSize: 54 });
   if (!flight) { seatbeltOn = true; setTimeout(startTakeoff, 1200); }
-  ife.material.needsUpdate = true;
 }
 function standUp() {
   if (seatbeltOn) { showCaption('Cabin', 'Please stay seated while the seat belt sign is on.', 2500); return; }
@@ -2525,6 +2510,7 @@ function standUp() {
 
 renderer.domElement.addEventListener('mousemove', updatePointer);
 renderer.domElement.addEventListener('click', () => {
+  if (ifeActive) return;
   if (terminalActive) {
     const hit = rayTarget(true);
     if (hit) enterKey(hit.userData.value);
@@ -2580,12 +2566,13 @@ setIntroCamera(0);
 fadeEl.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => fadeEl.classList.add('clear')));
 setTimeout(() => { fadeEl.hidden = true; }, 1600);
 document.querySelector('#startButton').addEventListener('click', () => { startNewGame(); controls.lock(); });
-controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); });
+controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
 addEventListener('keydown', e => {
   if (!gameStarted) return;
   if (introT >= 0) { if (e.code === 'Space') finishIntro(); return; }
+  if (ifeActive) { ifeKey(e); return; }
   if (terminalActive) {
     if (e.key === 'Escape') { closeTerminal(); return; }
     if (e.key === 'Enter') { submitSeat(); return; }
@@ -2595,6 +2582,7 @@ addEventListener('keydown', e => {
   }
   const k = e.key.toLowerCase();
   if (k === 't') { hideInspect(); if (ticketGroup.visible) pocketTicket(); else ticketGroup.visible = true; return; }
+  if (k === 'c' && hasSafetyCard) { inspecting === safetyCardTex ? hideInspect() : showInspect(safetyCardTex); return; }
   if (e.key === 'Escape') { hideInspect(); pocketTicket(); return; }
   if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
   if (k === 'q' && target?.userData.kind === 'window' && target.userData.shade.open) { toggleShade(target.userData.shade); return; }
@@ -2685,7 +2673,7 @@ let flight = null, seatbeltOn = false;
 const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)';
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
-function seatTarget() { const t = rayTarget(false); return t?.userData.kind === 'window' ? t : null; }
+function seatTarget() { const t = rayTarget(false); return t?.userData.kind === 'window' || t?.userData.kind === 'ife' ? t : null; }
 // Everything outside the aircraft that its swept path (fuselage, wings and tail, from here to the end of the runway) would pass through
 function inTakeoffPath() {
   const pb = new THREE.Box3(); for (const o of AIRCRAFT_PARTS) pb.expandByObject(o);
@@ -2805,18 +2793,12 @@ function updateTakeoff(now) {
     setTimeout(() => { seatbeltOn = false; setSeatbeltSign(false); ding(); showCaption('Cabin', 'The seat belt sign is off. You are free to move about the cabin.', 5000); afterSeatbelt(); }, 3000);
   }
 }
-// After the seat belt sign goes off: the lavatories read VACANT but are jammed, and the crew start the trolley service
-function lavLabel() { return hasScrewdriver ? 'Use the screwdriver on the stuck door' : 'Try the lavatory door'; }
+// After the seat belt sign goes off: the lavatories open and the crew start the trolley service
 function afterSeatbelt() {
-  lavsStuck = true; setLavSigns('VACANT');
-  for (const l of LAVS) { l.door.userData.closeup = lavStuckCard; l.door.userData.label = lavLabel(); }
+  // The lavatories unlock once the seat belt sign is off
+  setLavSigns('VACANT');
+  for (const l of LAVS) { l.open = true; LOCKS[l.lock].open(); l.door.userData.kind = null; l.ind.visible = false; }
   startCabinService();
-}
-function fixLav(l) {
-  l.open = true; LOCKS[l.lock].open();
-  l.ind.visible = false; // it rode on the door frame, which has swung away
-  l.door.userData.kind = null;
-  playTone([520, 780], 0.2, 0.12); showInspect(lavFixedCard);
 }
 // Two attendants push trolleys up and down the Business aisles, stopping at each row and keeping out of your way
 const SERVICE = [];
@@ -2861,6 +2843,69 @@ function updateService(now) {
     Object.assign(s.col, { minX: s.x - 0.25, maxX: s.x + 0.25, minZ: z0, maxZ: z1 });
     for (const a of [-1, 1]) s.p.userData.arms[a].rotation.set(-0.95, 0, 0); // hands on the trolley handle
   }
+}
+// ---------------------------------------------------------------------------
+// Room 03: the seat-back screen at 5D (see ife.js). E on the screen brings it up close in an on-screen panel;
+// the same picture is shown on the 3D screen.
+// ---------------------------------------------------------------------------
+let ifeActive = false;
+const skyscreen = createIFE({ onTrainingStart: () => showCaption('Seat-back screen', 'Static, then a crew-only logo. A training reel starts playing.', 4500) });
+const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = THREE.SRGBColorSpace;
+{
+  const scr = seatScreens['4D']; scr.material.map = skyTex; scr.material.needsUpdate = true;
+  scr.userData.kind = 'ife'; scr.userData.label = 'Use the seat-back screen';
+  skyscreen.frame(performance.now()); skyTex.needsUpdate = true;
+}
+const ifePanel = document.createElement('div'); ifePanel.id = 'ifePanel'; ifePanel.hidden = true;
+ifePanel.innerHTML = `<div class="ife-top"><span>EV AIR · SKYSCREEN · SEAT 5D</span><span class="ife-esc">Esc to look up</span></div>
+  <div class="ife-screen"></div>
+  <div class="ife-keys">${['UP', 'DOWN', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'CLR', 'GO'].map(k => `<button data-k="${k}" class="${k.length > 1 ? 'wide' : ''}">${{ UP: 'CH +', DOWN: 'CH −', CLR: 'Clear', GO: 'Go' }[k] || k}</button>`).join('')}</div>`;
+document.body.appendChild(ifePanel);
+ifePanel.querySelector('.ife-screen').appendChild(skyscreen.canvas);
+ifePanel.addEventListener('mousedown', e => e.stopPropagation());
+ifePanel.addEventListener('click', e => {
+  e.stopPropagation();
+  const k = e.target.closest('button')?.dataset.k; if (k) { skyscreen.press(k); return; }
+  if (e.target === skyscreen.canvas) { const r = skyscreen.canvas.getBoundingClientRect(); if (skyscreen.clickAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)) playTone([900], 0.05, 0.05); }
+});
+const noHeadphonesCard = lockedCard('Seat-back screen', ['The screen is on mute.', 'There is a headphone jack in the armrest,', 'but you have no headphones.']);
+const safetyCardTex = canvasTexture((g, w, h) => {
+  g.fillStyle = '#f4efe2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d2a44'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
+  g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('EV AIR · Safety on board', 40, 74);
+  g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 14', 40, 112);
+  // a simple seat plan: rows 1-7 Business, 10-14 Economy
+  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14], marked = [2, 6, 11, 13];
+  rows.forEach((r, i) => {
+    const x = 60 + i * 74, y = 190;
+    g.fillStyle = r < 10 ? '#1f63d6' : '#7a8aa3'; for (let s = 0; s < (r < 10 ? 4 : 6); s++) g.fillRect(x + 6, y + s * 34, 40, 26);
+    g.fillStyle = '#1d2a44'; g.font = '700 24px "DM Mono", monospace'; g.fillText(String(r).padStart(2, '0'), x + 8, y - 16);
+    if (marked.includes(r)) { g.strokeStyle = '#1f3fb0'; g.lineWidth = 5; g.beginPath(); g.ellipse(x + 25, y - 24, 30, 22, -0.1, 0, Math.PI * 2); g.stroke(); }
+  });
+  g.fillStyle = '#4a5568'; g.font = '22px "Segoe UI", Arial, sans-serif'; g.fillText('Exits · brace position · oxygen masks · life vest under your seat', 40, 440);
+  g.fillStyle = '#1f3fb0'; g.font = 'italic 30px "Segoe Print", "Comic Sans MS", cursive'; g.fillText('lights on ✓', 620, 500);
+}, 1024, 540);
+function openIFE() {
+  if (!hasHeadphones) { showInspect(noHeadphonesCard); return; }
+  if (!skyscreen.state.on) { skyscreen.turnOn(); showCaption('Seat 5D', 'You plug the headphones into the armrest jack. The screen wakes up.', 3500); }
+  ifeActive = true; hideInspect(); ifePanel.hidden = false; controls.unlock(); renderer.domElement.style.cursor = 'default';
+}
+function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
+function ifeKey(e) {
+  if (e.key === 'Escape') { closeIFE(); return; }
+  if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
+  else if (e.key === 'Enter') skyscreen.press('GO');
+  else if (e.key === 'Backspace' || e.key === 'Delete') skyscreen.press('BACK');
+  else if (e.key.startsWith('Arrow')) {
+    const dir = e.key.slice(5).toLowerCase();
+    if (skyscreen.arrow(dir)) playTone([900], 0.05, 0.05);
+    else if (dir === 'up' || dir === 'right') skyscreen.press('UP'); else skyscreen.press('DOWN');
+  }
+  e.preventDefault();
+}
+let ifeLastDraw = 0;
+function updateIFE(now) {
+  if (!skyscreen.state.on || now - ifeLastDraw < 33) return; // about 30 frames a second is plenty for a seat-back screen
+  ifeLastDraw = now; skyscreen.frame(now); skyTex.needsUpdate = true;
 }
 // People idle motion, the attendant's point, and the boarding greeting
 const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
@@ -2907,8 +2952,8 @@ function tick() {
   else if (controls.isLocked && !terminalActive) { if (!seated && !peering) move(dt); target = inspecting || peering ? null : seated ? seatTarget() : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
-  reticle.hidden = terminalActive || !!doorReveal || introT >= 0;
-  animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now()); updateService(performance.now());
+  reticle.hidden = terminalActive || ifeActive || !!doorReveal || introT >= 0;
+  animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now()); updateService(performance.now()); updateIFE(performance.now());
   updatePrompt();
   animateShades(dt);
   if (doorsOpening) {
@@ -2934,6 +2979,7 @@ window.__gate = {
   aimed() { const t = rayTarget(false); return t ? `${t.name || t.userData.kind} -> ${t.userData.label}` : null; },
   use() { interact(rayTarget(false)); },
   walkable(x, z, feet = 0) { return !blocked(x, z, feet); }, floorAt, get feetY() { return feetY; },
+  get sky() { return skyscreen; },
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
 };
