@@ -6,6 +6,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ANSWER, CABINS, AGENT_LINES, checkSeat, isTaken, allSolutions } from './seatPuzzle.js';
 import { PICTURES, DIALS, WINDOWS, TAB_COLOURS, RAMP_ORDER, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
 import { createIFE, TRAINING_CHANNEL } from './ife.js';
+import { SURFACES, boxUV, dress } from './surfaces.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------------------------------------------------------------------------
 // Renderer, camera, controls
@@ -1038,7 +1043,40 @@ const podMat = {
   shell: material('#c6cacf', 0.55, 0.05), shellDark: material('#9aa0a7', 0.5, 0.1), trim: material('#2b4fc4', 0.4, 0.15),
   cushion: material('#22346f', 0.85, 0), head: material('#8e959c', 0.7, 0), belt: material('#1c1e22', 0.6, 0.2),
   console: material('#5c636b', 0.45, 0.25), table: material('#d9dcdf', 0.35, 0.1), lamp: material('#fff3d6', 0.3, 0, '#ffe6b0', 1.2),
+  veneer: material('#6b4a33', 0.45, 0.05),
 };
+// Sculpted geometry helpers for furniture: walls that follow a curved plan, and profiles extruded sideways.
+// A wall `t` thick following the centre line `pts` (plan view, [x, z] pairs), standing `h` tall, edges bevelled.
+function planWall(name, pts, t, h, mat, parent, y0 = 0, bevel = 0.012) {
+  const L = [], R = [];
+  pts.forEach((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    const nx = -dz / l * t / 2, nz = dx / l * t / 2;
+    L.push(new THREE.Vector2(p[0] + nx, -(p[1] + nz))); R.push(new THREE.Vector2(p[0] - nx, -(p[1] - nz)));
+  });
+  const shape = new THREE.Shape([...L, ...R.reverse()]);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: h - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: Math.min(bevel, t * 0.4), bevelSegments: 3, curveSegments: 6 });
+  geo.rotateX(-Math.PI / 2); geo.translate(0, y0 + bevel, 0); geo.computeVertexNormals();
+  return mesh(geo, mat, [0, 0, 0], name, parent);
+}
+// Rounded-corner centre line: straight runs joined by an arc of radius r at each inner corner
+function roundedPath(corners, r, seg = 8) {
+  const out = [corners[0]];
+  for (let i = 1; i < corners.length - 1; i++) {
+    const [p, c, n] = [corners[i - 1], corners[i], corners[i + 1]];
+    const d1 = [p[0] - c[0], p[1] - c[1]], d2 = [n[0] - c[0], n[1] - c[1]], l1 = Math.hypot(...d1), l2 = Math.hypot(...d2);
+    const a = [c[0] + d1[0] / l1 * r, c[1] + d1[1] / l1 * r], b = [c[0] + d2[0] / l2 * r, c[1] + d2[1] / l2 * r];
+    for (let k = 0; k <= seg; k++) { const t = k / seg, u = 1 - t; out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]); }
+  }
+  out.push(corners[corners.length - 1]); return out;
+}
+// A side profile ([z, y] pairs, closed) extruded `w` wide across x, centred on x = 0, with soft bevelled edges
+function profileSolid(name, prof, w, mat, parent, bevel = 0.025) {
+  const shape = new THREE.Shape(prof.map(([z, y]) => new THREE.Vector2(-z, y)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: w - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 12 });
+  geo.rotateY(Math.PI / 2); geo.translate(-w / 2 + bevel, 0, 0); geo.computeVertexNormals();
+  return mesh(geo, mat, [0, 0, 0], name, parent);
+}
 function cabinPod(x, z, letter, name) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.name = name; world.add(g);
   const win = letter === 'A' || letter === 'D', dir = letter === 'A' || letter === 'B' ? -1 : 1; // -1 port, +1 starboard
@@ -1047,26 +1085,43 @@ function cabinPod(x, z, letter, name) {
   g.userData.seatX = so;
   const inner = new THREE.Group(); g.add(inner);
   // Compact shell (local z -0.5 to 0.55) so there is a walkway between one pod's back and the next pod's ottoman
-  const W = 1.04, H = 1.18, zb = 0.52, zf = -0.48, D = zb - zf;
-  rbox(`${name} shell back`, [W, H, 0.06], [0, H / 2, zb], podMat.shell, 0.03, inner);
-  box(`${name} shell trim`, [W + 0.02, 0.045, 0.09], [0, H + 0.01, zb], podMat.trim, { parent: inner });
+  const W = 1.04, H = 1.18, zb = 0.52, zf = -0.48;
   const aisleSide = win ? -dir : dir; // side of the pod that faces the aisle
-  rbox(`${name} shell side`, [0.06, H - 0.08, D], [aisleSide * W / 2, (H - 0.08) / 2, (zb + zf) / 2], podMat.shell, 0.025, inner);
-  box(`${name} shell side trim`, [0.08, 0.045, D], [aisleSide * W / 2, H - 0.06, (zb + zf) / 2], podMat.trim, { parent: inner });
-  rbox(`${name} low wall`, [0.05, 0.72, D - 0.06], [-aisleSide * W / 2, 0.36, (zb + zf) / 2], podMat.shellDark, 0.02, inner);
+  // Privacy shell: one moulded wall wrapping from the far side, across the back, round a soft corner and down the aisle side
+  const path = roundedPath([[-aisleSide * W / 2, zb], [aisleSide * W / 2, zb], [aisleSide * W / 2, zf]], 0.22);
+  planWall(`${name} shell`, path, 0.06, H, podMat.shell, inner);
+  planWall(`${name} shell trim`, path, 0.085, 0.04, podMat.trim, inner, H - 0.005, 0.015);
+  // Lower wall on the window side, with a wood-veneer cap
+  planWall(`${name} low wall`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.05, 0.7, podMat.shellDark, inner);
+  planWall(`${name} low wall cap`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.07, 0.03, podMat.veneer, inner, 0.7, 0.01);
   if (win) {
-    rbox(`${name} console`, [0.2, 0.66, 0.7], [aisleSide * 0.36, 0.33, -0.08], podMat.console, 0.03, inner);
-    box(`${name} side table`, [0.24, 0.03, 0.36], [aisleSide * 0.36, 0.68, -0.2], podMat.table, { parent: inner });
-    cylinder(`${name} lamp`, 0.045, 0.055, 0.11, [aisleSide * 0.36, 0.76, 0.18], podMat.lamp, 14, inner);
+    // Side console: brushed body, veneer top, a seat-control panel and a reading lamp on a curved arm
+    rbox(`${name} console`, [0.2, 0.64, 0.7], [aisleSide * 0.36, 0.32, -0.08], podMat.console, 0.04, inner);
+    rbox(`${name} side table`, [0.25, 0.025, 0.72], [aisleSide * 0.36, 0.655, -0.08], podMat.veneer, 0.01, inner);
+    box(`${name} control panel`, [0.09, 0.006, 0.14], [aisleSide * 0.36, 0.67, 0.12], M.black, { parent: inner, cast: false });
+    for (let i = 0; i < 3; i++) cylinder(`${name} seat button`, 0.012, 0.012, 0.008, [aisleSide * 0.36, 0.675, 0.07 + i * 0.05], i === 0 ? podMat.lamp : M.chrome, 12, inner);
+    const arm = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.26, 0), new THREE.Vector3(-aisleSide * 0.12, 0.3, -0.05)), 12, 0.007, 6), M.chrome);
+    arm.position.set(aisleSide * 0.36, 0.66, 0.26); inner.add(arm);
+    const shade = cylinder(`${name} lamp`, 0.02, 0.045, 0.05, [aisleSide * 0.36 - aisleSide * 0.12, 0.94, 0.21], podMat.lamp, 16, inner); shade.rotation.x = 0.3;
   }
-  rbox(`${name} seat base`, [0.54, 0.32, 0.56], [so, 0.18, 0.06], M.darkSteel, 0.03, inner);
-  rbox(`${name} cushion`, [0.58, 0.16, 0.6], [so, 0.42, 0.02], podMat.cushion, 0.06, inner);
-  const back = rbox(`${name} seat back`, [0.58, 0.76, 0.14], [so, 0.86, 0.38], podMat.cushion, 0.07, inner); back.rotation.x = 0.14;
-  rbox(`${name} headrest`, [0.48, 0.24, 0.12], [so, 1.31, 0.42], podMat.head, 0.05, inner);
-  for (const s of [-1, 1]) box(`${name} seatbelt`, [0.06, 0.012, 0.46], [so + s * 0.12, 0.51, -0.02], podMat.belt, { parent: inner, cast: false });
-  box(`${name} buckle`, [0.08, 0.02, 0.05], [so, 0.515, -0.24], M.chrome, { parent: inner, cast: false });
-  for (const s of [-1, 1]) rbox(`${name} armrest`, [0.07, 0.06, 0.5], [so + s * 0.33, 0.62, 0.04], podMat.head, 0.025, inner);
-  rbox(`${name} ottoman`, [0.46, 0.34, 0.2], [so, 0.17, -0.38], podMat.shellDark, 0.04, inner);
+  // The seat: pedestal, a deep cushion with a piped front edge, a sculpted back with lumbar support, a winged headrest
+  rbox(`${name} seat base`, [0.5, 0.3, 0.5], [so, 0.17, 0.06], podMat.console, 0.05, inner);
+  const sg = new THREE.Group(); sg.position.x = so; inner.add(sg);
+  rbox(`${name} cushion`, [0.58, 0.15, 0.6], [0, 0.415, 0.02], podMat.cushion, 0.065, sg);
+  const pipe = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.52, 4, 8), podMat.head); pipe.rotation.z = Math.PI / 2; pipe.position.set(0, 0.47, -0.275); sg.add(pipe);
+  profileSolid(`${name} seat back`, [[0.25, 0.47], [0.33, 0.47], [0.4, 0.62], [0.42, 0.8], [0.47, 1.2], [0.33, 1.2], [0.29, 0.8], [0.26, 0.64]], 0.56, podMat.cushion, sg, 0.035);
+  for (const s of [-1, 1]) { const bol = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.5, 4, 10), podMat.cushion); bol.position.set(s * 0.25, 0.86, 0.34); bol.rotation.x = 0.16; sg.add(bol); }
+  rbox(`${name} headrest`, [0.42, 0.2, 0.12], [0, 1.3, 0.42], podMat.head, 0.055, sg);
+  for (const s of [-1, 1]) { const wing = rbox(`${name} headrest wing`, [0.09, 0.2, 0.11], [s * 0.24, 1.3, 0.4], podMat.head, 0.045, sg); wing.rotation.y = -s * 0.35; }
+  for (const s of [-1, 1]) box(`${name} seatbelt`, [0.06, 0.012, 0.46], [s * 0.12, 0.497, -0.02], podMat.belt, { parent: sg, cast: false });
+  rbox(`${name} buckle`, [0.08, 0.02, 0.05], [0, 0.5, -0.24], M.chrome, 0.008, sg);
+  for (const s of [-1, 1]) {
+    rbox(`${name} armrest`, [0.08, 0.07, 0.5], [s * 0.33, 0.62, 0.04], podMat.head, 0.03, sg);
+    rbox(`${name} armrest base`, [0.07, 0.15, 0.46], [s * 0.33, 0.52, 0.05], podMat.console, 0.025, sg);
+  }
+  // Ottoman: a leather-topped footrest on a brushed plinth
+  rbox(`${name} ottoman`, [0.46, 0.28, 0.2], [so, 0.14, -0.38], podMat.shellDark, 0.04, inner);
+  rbox(`${name} ottoman cushion`, [0.44, 0.06, 0.19], [so, 0.31, -0.38], podMat.cushion, 0.028, inner);
   // On the back of the shell, for whoever sits behind: a seat-back TV, a folded tray table and a seat pocket
   seatBackKit(inner, 0, zb + 0.035, 1.0, 0.36, name);
   return g;
@@ -1921,6 +1976,7 @@ function makeCabin() {
   // Economy stays closed until the curtains open.
   const curtainZ = -2.42;
   const goldMat = material('#c9a23a', 0.75, 0.05), panelMat2 = material('#d9dcd8', 0.6, 0.05);
+  dress(goldMat, SURFACES.fabric('#b8922f'), { normalScale: 0.8 }); goldMat.userData.tile = 0.2;
   rbox('Divider bulkhead', [2 * ECO_EDGE + 0.1, 0.34, 0.16], [cx, MAIN_CEIL - 0.19, curtainZ], cabinMat.bin, 0.03);
   const exitTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h);
@@ -2345,7 +2401,7 @@ makeTotems();
 scene.add(new THREE.HemisphereLight('#ffffff', '#b9bcb8', 1.4));
 const sun = new THREE.DirectionalLight('#fff1dc', 2.6);
 sun.position.set(-18, 14, 5); sun.target.position.set(0, 0, 0); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 });
 scene.add(sun, sun.target);
 for (const [x, z] of [[-3, -6], [3, -6], [-3, 0], [3, 0], [-3, 6], [3, 6]]) {
@@ -2985,9 +3041,9 @@ function tick() {
     l.position.x = THREE.MathUtils.damp(l.position.x, -1.75, 2.4, dt);
     r.position.x = THREE.MathUtils.damp(r.position.x, 1.75, 2.4, dt);
   }
-  renderer.render(scene, camera);
+  watchFrameRate(dt); composer.render();
 }
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
 renderMonitor();
 // Self-check: the puzzle must have exactly one answer.
@@ -3004,7 +3060,56 @@ window.__gate = {
   use() { interact(rayTarget(false)); },
   walkable(x, z, feet = 0) { return !blocked(x, z, feet); }, floorAt, get feetY() { return feetY; },
   get sky() { return skyscreen; },
+  get fx() { return { composer, gtao, renderer, scene, camera }; },
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
 };
+// ---------------------------------------------------------------------------
+// Look: real material detail on the main surfaces, then ambient occlusion and soft shadows in a post pass
+// ---------------------------------------------------------------------------
+function dressSurfaces() {
+  const set = (mat, s, tile, opts) => { dress(mat, s, opts); mat.userData.tile = tile; };
+  set(cabinMat.carpet, SURFACES.carpet('#22305a', '#31467d'), 0.9);
+  set(cabinMat.upperCarpet, SURFACES.carpet('#372b4c', '#4b3b66'), 0.9);
+  for (const k of ['shell', 'wall', 'bin', 'reveal', 'lavWall']) set(cabinMat[k], SURFACES.composite('#' + cabinMat[k].color.getHexString()), 1.2, { normalScale: 0.3 });
+  set(podMat.shell, SURFACES.composite('#c9cdd2'), 1.0, { normalScale: 0.25 });
+  set(podMat.shellDark, SURFACES.composite('#9da3aa'), 1.0, { normalScale: 0.25 });
+  set(podMat.cushion, SURFACES.leather('#22346f'), 0.32);
+  set(podMat.head, SURFACES.leather('#8e959c'), 0.32);
+  set(cabinMat.bizSeat, SURFACES.leather('#1d2a44'), 0.32);
+  set(cabinMat.pilotSeat, SURFACES.leather('#4a3424'), 0.32);
+  set(cabinMat.leather, SURFACES.leather('#7a4b2e'), 0.32);
+  set(cabinMat.ecoSeat, SURFACES.fabric('#3a5d8f'), 0.22);
+  set(cabinMat.curtain, SURFACES.fabric('#2b3a5e'), 0.22);
+  set(cabinMat.barWood, SURFACES.wood('#4f3221', '#6e4a31'), 0.9);
+  set(cabinMat.lavDoor, SURFACES.wood('#a98b63', '#c2a47a'), 0.9);
+  set(M.wood, SURFACES.wood('#8d6a48', '#a9835c'), 0.9);
+  set(cabinMat.marble, SURFACES.marble('#a59c8e', '#d6cfc2'), 1.0);
+  set(M.terrazzo, SURFACES.marble('#cfd1cc', '#e2e3df'), 1.6);
+  set(M.steel, SURFACES.brushed('#c9ced2'), 0.6); M.steel.metalness = 0.85;
+  set(podMat.console, SURFACES.brushed('#6a7179'), 0.5); podMat.console.metalness = 0.5;
+  set(podMat.veneer, SURFACES.wood('#5a3a26', '#7a5236'), 0.6);
+  set(kitMat.tray, SURFACES.composite('#80878f'), 0.6);
+  scene.traverse(o => { if (o.isMesh && o.material?.userData?.tiled) boxUV(o, o.material.userData.tile || 1); });
+}
+dressSurfaces();
+
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, innerWidth / 2, innerHeight / 2);
+{ const fullSize = gtao.setSize.bind(gtao); gtao.setSize = (w, h) => fullSize(Math.ceil(w / 2), Math.ceil(h / 2)); } // ambient occlusion at half resolution: soft anyway, and half the cost
+gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 8 });
+gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 8 });
+gtao.blendIntensity = 0.85;
+composer.addPass(gtao);
+composer.addPass(new OutputPass());
+// Keep the frame rate: if the first seconds of play run slow, ambient occlusion switches itself off. G toggles it.
+const perf = { frames: 0, time: 0, decided: false };
+function watchFrameRate(dt) {
+  if (perf.decided || !controls.isLocked) return;
+  perf.frames++; perf.time += dt;
+  if (perf.frames >= 180) { perf.decided = true; if (perf.time / perf.frames > 1 / 40) { gtao.enabled = false; console.info('Ambient occlusion off to keep the frame rate (press G to turn it back on).'); } }
+}
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive) { gtao.enabled = !gtao.enabled; perf.decided = true; showCaption('Graphics', `Ambient occlusion ${gtao.enabled ? 'on' : 'off'}`, 1500); } });
 tick();
