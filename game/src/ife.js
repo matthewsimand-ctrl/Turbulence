@@ -18,7 +18,7 @@ export const RECORDING_CHANNEL = 8;
 
 const W = 640, H = 360;
 const LIGHT_BTN = { x: 298, y: 10, w: 222, h: 34 };
-const GUIDE = [[1, 'Channel guide', ''], [2, 'Live flight map', ''], [3, 'Movies', 'not available on this flight'], [8, 'Headphone memory', '1 saved recording']];
+const GUIDE = [[1, 'Channel guide', ''], [2, 'Live flight map', ''], [3, 'Movies', 'not available on this flight'], [8, 'Headphone memory', '1 saved recording'], [9, 'Safety demonstration', 'replay']];
 
 export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
@@ -35,7 +35,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function scramble() {
     // 3 x 3 tiles, the last one blank; shuffled by legal moves so it is always solvable
     const tiles = [0, 1, 2, 3, 4, 5, 6, 7, 8]; let blank = 8, prev = -1;
-    for (let i = 0; i < 9; i++) { // a light shuffle: about nine moves to undo
+    for (let i = 0; i < 5; i++) { // a light shuffle: about five moves to undo
       const opts = neighbours(blank).filter(n => n !== prev);
       const n = opts[Math.floor(Math.random() * opts.length)];
       [tiles[blank], tiles[n]] = [tiles[n], tiles[blank]]; prev = blank; blank = n;
@@ -61,6 +61,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function tune(ch) {
     state.channel = ch; state.chT0 = performance.now(); state.typed = ''; state.recLine = -1;
     if (String(ch) === TRAINING_CHANNEL && !state.trainingSeen) { state.trainingSeen = true; onTrainingStart?.(); }
+    if (ch === 9) { state.demo = true; state.demoT0 = performance.now(); }
   }
 
   // --- drawing ---
@@ -108,6 +109,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     rows.forEach(([n, name, note], i) => {
       const y = 140 + i * 40;
       g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(24, y - 26, W - 48, 34);
+      if (n === '02' && !state.mapFixed) { g.strokeStyle = `rgba(243,178,52,${0.5 + 0.5 * Math.sin(performance.now() / 300)})`; g.lineWidth = 2; g.strokeRect(25, y - 25, W - 50, 32); }
       g.fillStyle = '#7fe3d8'; g.font = '700 18px "DM Mono", monospace'; g.fillText(n, 40, y - 3);
       g.fillStyle = n ? '#ffffff' : '#9fb1c8'; g.font = `${n ? 600 : 400} ${n ? 18 : 15}px "Segoe UI", Arial, sans-serif`; g.fillText(name, n ? 150 : 40, y - 3);
       g.fillStyle = note === 'live' ? '#7fe3a0' : '#9fb1c8'; g.font = '15px "Segoe UI", Arial, sans-serif'; g.fillText(note, 360, y - 3);
@@ -136,24 +138,21 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   // The safety demonstration: plays once when the headphones are first plugged in, then the channel guide opens.
   // Two quiet hints sit inside it: the screen slide mentions the live map on CH 02, and its picture shows a crew
   // member's screen reading 50° N / 30° W beside a remote set to CH 80 (latitude + longitude = the crew channel).
-  const DEMO = [
-    ['Safety demonstration', 'Welcome aboard EV-312, Lisbon to Halifax.', 'Please give us your full attention.'],
-    ['Seat belts', 'Fasten your belt low and tight across your lap.', 'Keep it fastened whenever the sign is on.'],
-    ['Exits', 'Find your nearest exit: it may be behind you.', 'Lights in the floor will lead you to it.'],
-    ['Oxygen', 'If cabin pressure drops, masks will fall from above.', 'Pull one toward you. Fit your own before helping others.'],
-    ['Life vests', 'Your life vest is under your seat.', 'Inflate it only as you leave the aircraft.'],
-    ['Brace', 'If told to brace, lean forward,', 'hands on your head, feet flat on the floor.'],
-    ['Your screen', 'Follow our journey live on channel 02.', 'Crew channels are not listed in the guide.'],
-    ['Thank you', 'Please read the safety card in your seat pocket.', 'Thank you for flying EV Air.'],
+  const DEMO = [ // [tag, line, sub-line, picture, seconds]
+    ['Safety demonstration', 'Welcome aboard EV-312. Fasten your belt low and tight.', 'Keep it fastened whenever the sign is lit.', 1, 4],
+    ['Exits and oxygen', 'Your nearest exit may be behind you.', 'If masks drop, fit your own first. Your life vest is under your seat.', 2, 4],
+    ['Your screen', 'Follow our journey live on channel 02, the flight map.', 'Crew training channels follow our position: latitude + longitude.', 6, 7.5],
+    ['Thank you', 'Please read the safety card in your seat pocket.', 'Thank you for flying EV Air.', 7, 3],
   ];
-  const DEMO_SLIDE = 5.2, DEMO_LENGTH = DEMO.length * DEMO_SLIDE;
+  const DEMO_LENGTH = DEMO.reduce((s, d) => s + d[4], 0);
   function demo(t) {
-    const i = Math.min(DEMO.length - 1, Math.floor(t / DEMO_SLIDE)), k = (t % DEMO_SLIDE) / DEMO_SLIDE, [tag, a, b] = DEMO[i];
+    let i = 0, t0 = 0; while (i < DEMO.length - 1 && t >= t0 + DEMO[i][4]) { t0 += DEMO[i][4]; i++; }
+    const [tag, a, b, art, len] = DEMO[i], k = Math.min(1, (t - t0) / len);
     const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#122a55');
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
     g.globalAlpha = Math.min(1, k * 7, (1 - k) * 7);
     g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.fillText(`EV AIR · ${tag.toUpperCase()}`, 22, 32);
-    g.save(); g.translate(320, 150); demoArt(i, k); g.restore();
+    g.save(); g.translate(320, 150); demoArt(art, k); g.restore();
     g.fillStyle = '#ffffff'; g.font = '600 21px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(a, W / 2, 292);
     g.fillStyle = '#b9c7dc'; g.font = '17px "Segoe UI", Arial, sans-serif'; g.fillText(b, W / 2, 320); g.textAlign = 'left';
     g.globalAlpha = 1;
