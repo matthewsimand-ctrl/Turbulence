@@ -2,7 +2,7 @@
 // Business rows 1-7 in enclosed pods, 1-2-1 (A | B C | D, two aisles); Economy rows 10-14 (A B | C D | E F).
 // aisleAfter lists the letters an aisle follows.
 // Lavatories: forward of row 1, between rows 7 and 10 (mid), aft of row 14.
-// The player's rules: Business, window, empty neighbour, third row from a lavatory.
+// The player's rules: Business, window, right-hand side (D or F), empty neighbour, third row from a lavatory.
 
 export const ANSWER = '5D';
 
@@ -10,12 +10,12 @@ export const CABINS = [
   {
     name: 'Business', rows: [1, 2, 3, 4, 5, 6, 7], letters: 'ABCD', aisleAfter: 'AC', windows: 'AD',
     neighbour: { B: 'C', C: 'B' }, // window pods stand alone; only the centre pair sit side by side
-    taken: { 1: 'AC', 2: 'BD', 3: 'AD', 4: 'AB', 5: 'AC', 6: 'BD', 7: 'C' },
+    taken: { 1: 'AC', 2: 'BD', 3: 'AD', 4: 'AB', 5: 'BC', 6: 'BD', 7: 'C' }, right: 'D',
     lavBefore: true, lavAfter: true,
   },
   {
     name: 'Economy', rows: [10, 11, 12, 13, 14], letters: 'ABCDEF', aisleAfter: 'BD', windows: 'AF',
-    neighbour: { A: 'B', F: 'E' },
+    neighbour: { A: 'B', F: 'E' }, right: 'F',
     taken: { 10: 'ABDF', 11: 'BCDEF', 12: 'ACD', 13: 'ABEF', 14: 'CDE' },
     lavBefore: false, lavAfter: true,
   },
@@ -33,7 +33,7 @@ export function isTaken(cabin, row, letter) {
 }
 
 // Returns { ok, reason, seat } where reason is one of:
-// format, unknown, taken, economy, window, neighbour, lavatory.
+// format, unknown, taken, economy, window, side, neighbour, lavatory.
 export function checkSeat(input) {
   const seat = String(input).replace(/\s/g, '').toUpperCase();
   const match = seat.match(/^(\d{1,2})([A-F])$/);
@@ -44,6 +44,7 @@ export function checkSeat(input) {
   if (isTaken(cabin, row, letter)) return { ok: false, reason: 'taken', seat };
   if (cabin.name !== 'Business') return { ok: false, reason: 'economy', seat };
   if (!cabin.windows.includes(letter)) return { ok: false, reason: 'window', seat };
+  if (letter !== cabin.right) return { ok: false, reason: 'side', seat };
   if (cabin.neighbour[letter] && isTaken(cabin, row, cabin.neighbour[letter])) return { ok: false, reason: 'neighbour', seat };
   if (!rowsFromLavatories(row).includes(3)) return { ok: false, reason: 'lavatory', seat };
   return { ok: true, reason: 'correct', seat };
@@ -56,6 +57,7 @@ export const AGENT_LINES = {
   taken: ["That seat's already taken.", "Someone else is booked there."],
   economy: ["That's back in Economy.", "Your fare was nicer than that."],
   window: ["That one has no window.", "Doesn't sound like you."],
+  side: ["That's on the left side.", "Wasn't the view the point?"],
   neighbour: ["Someone's already sitting", "right next to that one."],
   lavatory: ["Hmm. Check how far that is", "from the lavatory."],
   correct: ["5D. There you are.", "Reprinting your pass. Enjoy!"],

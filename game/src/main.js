@@ -219,7 +219,7 @@ function seatChartTexture() {
       if (cabin.lavAfter) lav(150, xEnd);
       y += 18;
     }
-    g.fillStyle = '#4a6064'; g.font = '22px "Segoe UI", Arial, sans-serif'; g.fillText('FRONT OF AIRCRAFT AT TOP', 52, h - 36);
+    g.fillStyle = '#4a6064'; g.font = '22px "Segoe UI", Arial, sans-serif'; g.fillText('FRONT OF AIRCRAFT AT TOP  ·  FACING FORWARD: A IS LEFT, D / F IS RIGHT', 52, h - 36);
   }, 1024, 1150);
 }
 
@@ -1966,7 +1966,7 @@ function makeBar() {
 }
 
 function makeKiosk() {
-  // NO-NEIGHBOUR clue: M. Vale's phone on a charging station
+  // RIGHT-SIDE clue: M. Vale's phone on a charging station
   rbox('Charging station', [0.6, 1.1, 0.4], [3.2, 0.55, 5.6], M.white, 0.05);
   rbox('Charging station top', [0.7, 0.04, 0.5], [3.2, 1.12, 5.6], M.steel, 0.015);
   plane('Charging station sign', [3.2, 0.78, 5.81], [0.46, 0.18], screenTexture('CHARGE', [], { titleSize: 120, border: false, bg: '#1f63d6', accent: '#ffffff', rule: '#1f63d6' }));
@@ -1977,7 +1977,7 @@ function makeKiosk() {
     g.fillStyle = '#e9eef0'; g.font = '600 44px "Segoe UI", sans-serif'; g.fillText('Jo', 40, 140);
     g.fillStyle = '#26363c'; g.beginPath(); g.roundRect(40, 190, w - 120, 260, 36); g.fill();
     g.fillStyle = '#e9eef0'; g.font = '40px "Segoe UI", sans-serif';
-    ['Have a good flight!!', 'And this time get a seat', 'with NOBODY next to you.', 'Remember the snorer? lol'].forEach((t, i) => g.fillText(t, 70, 255 + i * 54));
+    ['Have a good flight!!', 'Sit on the RIGHT side so', 'you see the harbour lights', 'coming into Halifax xx'].forEach((t, i) => g.fillText(t, 70, 255 + i * 54));
     g.fillStyle = '#7e9095'; g.font = '28px "Segoe UI", sans-serif'; g.fillText('Today 18:42', 40, 500);
     g.fillStyle = '#3a8fd6'; g.beginPath(); g.roundRect(w - 520, 540, 480, 120, 36); g.fill();
     g.fillStyle = '#ffffff'; g.font = '40px "Segoe UI", sans-serif'; g.fillText('Ha. Already on it.', w - 480, 615);
