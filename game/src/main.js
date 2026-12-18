@@ -1003,6 +1003,7 @@ const cabinMat = {
 };
 cabinMat.reveal.side = THREE.DoubleSide; cabinMat.bezel.side = THREE.DoubleSide;
 M.brass = cabinMat.brass;
+const serviceLightMat = material('#ffffff', 0.3, 0, '#e3edff', 1.2); // cooler light in crew and service areas
 const MAIN = [-1, 2.5], UPPER = [2.6, 6.5]; // collider height ranges per deck
 const MAIN_CEIL = AC.upperY - 0.3, UPPER_CEIL = AC.upperY + 2.38;
 function skinX(y) { const R = AC.r - 0.1, t = (AC.cy - y) / (R * AC.sy); return R * Math.sqrt(Math.max(0, 1 - t * t)); }
@@ -1896,9 +1897,10 @@ function makeCabin() {
   });
 
   // Overhead bins: side bins over the window seats and a centre bin over the middle seats, in both cabins
-  const ECO_EDGE = 2.5, BIZ_MID = 1.25;
+  const ECO_EDGE = 2.5, BIZ_MID = 1.25, binFaces = [];
   const bin = (x0, x1, z0, z1) => {
     rbox('Overhead bin', [x1 - x0, BIN.y1 - BIN.y0, z1 - z0], [(x0 + x1) / 2, (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
+    for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) binFaces.push({ x, dir: x === x0 ? -1 : 1, z0, z1 });
     for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) box('Overhead bin lip', [0.04, 0.05, z1 - z0], [x + (x === x0 ? 0.02 : -0.02), BIN.y0 - 0.02, (z0 + z1) / 2], M.darkSteel, { cast: false });
   };
   const wallX = skinX(BIN.y1) - 0.12;
@@ -1922,6 +1924,37 @@ function makeCabin() {
   bin(cx - BIZ_MID, cx + BIZ_MID, -17.0, -5.6);
   bin(cx - 0.5, cx + 0.5, -2.2, 2.4);
 
+  // Cabin architecture detail (merged, a few draw calls): bin doors with seams and latch handles, a warm
+  // indirect light cove along the ceiling edge, a wash light under the side bins, ceiling panel joints, and
+  // air-return grilles along the foot of the sidewalls.
+  {
+    const seams = [], latches = [], coves = [], joints = [], grilles = [], m4 = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
+    const unit = new THREE.BoxGeometry(1, 1, 1), handle = new RoundedBoxGeometry(1, 1, 1, 2, 0.3), yMid = (BIN.y0 + BIN.y1) / 2;
+    for (const f of binFaces) {
+      const len = f.z1 - f.z0, n = Math.max(1, Math.round(len / 1.6)), step = len / n, fx = f.x + f.dir * 0.002;
+      for (let i = 0; i <= n; i++) seams.push(m4(fx, yMid, f.z0 + i * step, 0.012, BIN.y1 - BIN.y0 - 0.06, 0.008));
+      for (let i = 0; i < n; i++) latches.push(m4(fx + f.dir * 0.008, BIN.y1 - 0.07, f.z0 + (i + 0.5) * step, 0.018, 0.032, 0.2));
+      seams.push(m4(fx, BIN.y1 - 0.13, (f.z0 + f.z1) / 2, 0.006, 0.004, len - 0.04)); // shut line along the door's hinge
+      coves.push(m4(f.x - f.dir * 0.05, MAIN_CEIL - 0.012, (f.z0 + f.z1) / 2, 0.05, 0.008, len)); // indirect cove on the ceiling, just behind the bin
+    }
+    const sideZ = [[-17.0, -5.6], [-2.2, 2.4]];
+    for (const s of [-1, 1]) for (const [z0, z1] of sideZ) {
+      const x = cx + s * (skinX(BIN.y0) - 0.2);
+      coves.push(m4(x, BIN.y0 - 0.012, (z0 + z1) / 2, 0.04, 0.008, z1 - z0)); // wash light down the sidewall from under the bin
+      const gx = cx + s * (skinX(0.12) - 0.03);
+      for (let z = z0; z < z1 - 0.3; z += 0.34) grilles.push(m4(gx, 0.12, z + 0.15, 0.03, 0.08, 0.28));
+    }
+    for (let z = -16.2; z < -5.6; z += 1.6) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
+    for (let z = -1.8; z < 2.4; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
+    const merged = (name, geo, list, mat) => { if (!list.length) return; const mm = mesh(mergeGeometries(list.map(m => geo.clone().applyMatrix4(m))), mat, [0, 0, 0], name); mm.castShadow = false; mm.raycast = () => {}; return mm; };
+    merged('Bin door seams', unit, seams, material('#8d939a', 0.6, 0.1));
+    merged('Bin latch handles', handle, latches, M.chrome);
+    merged('Cove lights', unit, coves, material('#ffffff', 0.4, 0, '#ffd9a6', 1.6));
+    merged('Ceiling panel joints', unit, joints, material('#c9ccc8', 0.7, 0));
+    merged('Air return grilles', unit, grilles, material('#3a3f46', 0.8, 0.2));
+    // Warm wash from the coves onto the ceiling and bins: two long, soft, shadowless lights per side
+    for (const s of [-1, 1]) for (const z of [-13.5, -8]) { const l = new THREE.PointLight('#ffd6a0', 2.2, 6, 2); l.position.set(cx + s * 2.3, MAIN_CEIL - 0.15, z); world.add(l); }
+  }
   // Seats, passengers and row placards, straight from the seat map data
   let seed = 0;
   const binEdge = { A: [null, -ECO_EDGE], BC: [-BIZ_MID, BIZ_MID], D: [ECO_EDGE, null] }; // Business placard faces
@@ -2020,7 +2053,8 @@ function makeCabin() {
   cylinder('Assist handle', 0.018, 0.018, 0.7, [jx - 0.22, 1.35, door + dh + 0.04], M.chrome, 10);
   for (const y of [1.0, 1.7]) box('Assist handle mount', [0.06, 0.03, 0.03], [jx - 0.19, y, door + dh + 0.04], M.chrome, { cast: false });
   // Ceiling light panels over the entry
-  for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], material('#ffffff', 0.3, 0, '#fff6e6', 1.1), { cast: false });
+  for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
+  for (const z of [-25.5, -21.5]) { const l = new THREE.PointLight('#dfe9ff', 5, 7, 2); l.position.set(cx + 0.6, MAIN_CEIL - 0.25, z); world.add(l); } // cool service light by the door and galley
   // Door vestibule: an enclosed bay at the door, with a forward partition (crew jumpseat and monitor) and the
   // Business bulkhead aft, so you step into a small lobby and not straight into the open cabin.
   const panelMat = material('#d9dcd8', 0.6, 0.05), leatherMat = material('#6e7378', 0.7, 0.05), bz = -17.7, fz = -21.3;
@@ -2122,7 +2156,7 @@ function makeCabin() {
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
   cabinSign([cx, 2.02, -2.42 - 0.07], [0, Math.PI, 0], [0.5, 0.156]);
   // Cabin lighting: main deck and upper deck
-  for (let z = -27; z < 6; z += 5.5) { const l = new THREE.PointLight('#fff1dc', 6, 10, 2); l.position.set(cx, 2.45, z); world.add(l); }
+  for (let z = -27; z < 6; z += 5.5) { const l = new THREE.PointLight('#ffe8cc', 6, 10, 2); l.position.set(cx, 2.45, z); world.add(l); }
   for (let z = -25; z < 6; z += 6) { const l = new THREE.PointLight('#ffd7a3', 5, 9, 2); l.position.set(cx, AC.upperY + 2.1, z); world.add(l); }
   AIRCRAFT_PARTS.push(...world.children.slice(cabinStart));
 }
