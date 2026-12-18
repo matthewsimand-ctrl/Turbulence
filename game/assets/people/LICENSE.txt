@@ -1,0 +1,4 @@
+Character models and animations: "Ultimate Modular Men" and "Ultimate Modular Women" by Quaternius (https://quaternius.com)
+License: CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/
+Converted to GLB for Turbulence: animations stripped from each character into one shared animations.glb
+(Idle, Idle_Neutral, Wave, Interact, Walk), the pistol removed from the suit model, quantised and meshopt-compressed.

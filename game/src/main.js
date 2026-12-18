@@ -11,6 +11,7 @@ import { SURFACES, boxUV, dress } from './surfaces.js';
 import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
 import { staticBatch, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
+import { createPerson, loadPeople, updatePeople } from './people.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -35,6 +36,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.85;
 host.appendChild(renderer.domElement);
 initAssets(renderer); // compressed GLB / KTX2 loading for high-detail models (see assets.js)
+loadPeople(); // start fetching the character models straight away
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.55;
@@ -1112,166 +1114,13 @@ function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
   }
   return g;
 }
-// A low-poly but properly proportioned person, facing +z, feet at y = 0 (standing) or hips on a seat at y = 0.55 (seated).
-// opts: { seated, skin, hair, hairStyle: 'short' | 'long' | 'bun' | 'bald', top, bottom, shoes, scarf, female, tall }
-const PEOPLE_ANIM = []; // every figure gets a little life: breathing, glances, a slight sway
-const humanMats = new Map();
-const hmat = (c, r = 0.7) => { const k = c + r; if (!humanMats.has(k)) humanMats.set(k, material(c, r, 0)); return humanMats.get(k); };
-const limbGeo = new Map();
-function limb(name, a, b, r, mat, parent) {
-  const len = a.distanceTo(b), key = `${r.toFixed(3)}_${len.toFixed(3)}`;
-  if (!limbGeo.has(key)) limbGeo.set(key, new THREE.CapsuleGeometry(r, Math.max(0.001, len), 4, 10));
-  const m = new THREE.Mesh(limbGeo.get(key), mat); m.name = name; m.castShadow = true;
-  m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  parent.add(m); return m;
-}
-// Tapered limb segment (a truncated cone between two points, with rounded joints), for natural-looking arms and legs
-function taper(name, a, b, r1, r2, mat, parent, joints = true) {
-  const len = a.distanceTo(b);
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, len, 14, 1), mat); m.name = name; m.castShadow = true;
-  m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  parent.add(m);
-  if (joints) { const j = new THREE.Mesh(new THREE.SphereGeometry(r1, 14, 10), mat); j.position.copy(a); parent.add(j); }
-  return m;
-}
-// Merge a group's meshes into one mesh per material, to keep draw calls low with many people on board
-function mergeByMaterial(group) {
-  group.updateMatrixWorld(true);
-  const inv = group.matrixWorld.clone().invert(), buckets = new Map();
-  group.traverse(o => {
-    if (!o.isMesh) return;
-    const geo = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-    const g2 = geo.index ? geo.toNonIndexed() : geo;
-    for (const k of Object.keys(g2.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g2.deleteAttribute(k);
-    if (!buckets.has(o.material)) buckets.set(o.material, []);
-    buckets.get(o.material).push(g2);
-  });
-  const out = new THREE.Group(); out.name = group.name;
-  for (const [mat, geos] of buckets) { const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = true; out.add(m); }
-  return out;
-}
-// A person built from shaped parts, facing +z, feet at y = 0 (standing) or hips on a seat at y = 0.56 (seated).
-// opts: { seated, skin, hair, hairStyle: 'short' | 'long' | 'bun' | 'bald', top, bottom, shoes, scarf, shirt, female, tall, beard, eyes }
-function humanFigure(opts = {}) {
-  const g = new THREE.Group(), V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const skin = hmat(opts.skin || '#c99a76', 0.55), hair = hmat(opts.hair || '#2a1d14', 0.75), top = hmat(opts.top || '#3b6e8c', 0.85);
-  const bottom = hmat(opts.bottom || '#2b2f38', 0.85), shoe = hmat(opts.shoes || '#1b1b1d', 0.35), lip = hmat(opts.female ? '#b0645c' : '#a8766a', 0.5);
-  const uniform = !!opts.shirt, f = !!opts.female, sc = opts.tall ? 1.04 : (f ? 0.97 : 1), seated = !!opts.seated;
-  const body = new THREE.Group(); g.add(body); // static parts, merged at the end
-  const hipY = seated ? 0.56 : 0.94 * sc, lean = seated ? 0.05 : 0;
-  const shW = (f ? 0.165 : 0.195) * sc, hipW = (f ? 0.105 : 0.095) * sc;
-  const chestY = hipY + 0.5 * sc, neckY = chestY + 0.06 * sc, headY = neckY + 0.15 * sc;
-  // Torso: a lathed profile from the hips to the base of the neck (waist, chest, shoulders), slightly flattened front to back
-  const P = (r, y) => new THREE.Vector2(r * sc, y * sc);
-  const prof = f
-    ? [P(0.001, -0.02), P(0.13, 0), P(0.14, 0.06), P(0.115, 0.2), P(0.13, 0.31), P(0.14, 0.38), P(0.145, 0.45), P(0.12, 0.5), P(0.06, 0.55), P(0.001, 0.56)]
-    : [P(0.001, -0.02), P(0.125, 0), P(0.13, 0.07), P(0.125, 0.2), P(0.14, 0.32), P(0.155, 0.42), P(0.15, 0.48), P(0.12, 0.52), P(0.06, 0.56), P(0.001, 0.57)];
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), top); torso.scale.z = 0.62; torso.castShadow = true;
-  torso.position.set(0, hipY, -lean); torso.rotation.x = seated ? -0.08 : 0; g.add(torso);
-  // Shoulders: rounded caps so the arms join smoothly
-  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.05 * sc, 14, 10), top); c.scale.set(1.1, 0.75, 0.9); c.position.set(s * (shW - 0.025), chestY - 0.035, -lean * 1.5); body.add(c); }
-  // Hips and seat of the trousers
-  const hips = new THREE.Mesh(new THREE.LatheGeometry([P(0.001, -0.1), P(0.11, -0.09), P(0.135, -0.03), P(0.132, 0.05), P(0.12, 0.09)], 24), bottom);
-  hips.scale.z = 0.7; hips.position.set(0, hipY, 0); body.add(hips);
-  box('Belt', [0.25 * sc, 0.03, 0.18 * sc], [0, hipY + 0.075 * sc, -lean * 0.3], hmat('#1c1a18', 0.4), { parent: body, cast: false });
-  if (uniform) {
-    // Uniform jacket front: white shirt V, lapels, buttons and a wings pin; a neck scarf
-    const front = 0.083 * sc - lean * 1.4;
-    const v = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.05, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0, -0.17)])), hmat(opts.shirt, 0.6));
-    v.position.set(0, chestY - 0.02, front + 0.012); body.add(v);
-    for (const s of [-1, 1]) { const l = box('Lapel', [0.035, 0.17, 0.008], [s * 0.036, chestY - 0.1, front + 0.014], hmat(opts.top, 0.6), { parent: body, cast: false }); l.rotation.z = -s * 0.32; }
-    for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 10), hmat('#d8b25a', 0.3)); b.rotation.x = Math.PI / 2; b.position.set(0.012, chestY - 0.22 - i * 0.07, front + 0.012); body.add(b); }
-    box('Wings pin', [0.05, 0.012, 0.006], [-0.075, chestY - 0.08, front + 0.004], hmat('#d8b25a', 0.3), { parent: body, cast: false });
-  }
-  if (opts.scarf) { const s = new THREE.Mesh(new THREE.TorusGeometry(0.058 * sc, 0.02, 8, 18), hmat(opts.scarf, 0.55)); s.rotation.x = Math.PI / 2 - 0.25; s.position.set(0, neckY - 0.03, -lean * 1.6 + 0.012); body.add(s);
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), hmat(opts.scarf, 0.55)); knot.position.set(0.02, neckY - 0.06, -lean * 1.6 + 0.06); body.add(knot); }
-  // Neck
-  taper('Neck', V(0, chestY - 0.03, -lean * 1.6), V(0, neckY + 0.05, -lean * 1.8), 0.05 * sc, 0.043 * sc, skin, body, false);
-  // Head: skull, jaw, cheeks, nose, lips, eyes with lids and brows, ears, hair
-  const head = new THREE.Group(); head.position.set(0, headY, -lean * 2); g.add(head);
-  const hd = new THREE.Group(); head.add(hd);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), skin); skull.scale.set(0.92, 1.14, 1.02); hd.add(skull);
-  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.072, 20, 14), skin); jaw.position.set(0, -0.06, 0.022); jaw.scale.set(f ? 0.92 : 1.02, 0.85, 1); hd.add(jaw);
-  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 12), skin); chin.position.set(0, -0.09, 0.052); chin.scale.set(1.3, 0.85, 0.9); hd.add(chin);
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.008, 6, 14), skin); ear.scale.set(0.55, 1.2, 1); ear.rotation.y = s * Math.PI / 2.4; ear.position.set(s * 0.088, -0.005, -0.008); hd.add(ear);
-    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.014, 14, 10), hmat('#f4f1ea', 0.25)); eyeW.position.set(s * 0.033, 0.016, 0.083); hd.add(eyeW);
-    const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0075, 16), hmat(opts.eyes || '#4a3424', 0.3)); iris.position.set(s * 0.033, 0.016, 0.0972); hd.add(iris);
-    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.0036, 12), hmat('#0d0b0a', 0.2)); pupil.position.set(s * 0.033, 0.016, 0.0974); hd.add(pupil);
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), skin); lid.position.copy(eyeW.position); lid.rotation.x = 0.35; hd.add(lid);
-    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.03, 3, 6), hair); brow.rotation.z = Math.PI / 2 + s * 0.15; brow.position.set(s * 0.035, 0.042, 0.09); hd.add(brow);
-  }
-  const bridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.035, 4, 8), skin); bridge.position.set(0, 0.0, 0.094); bridge.rotation.x = 0.35; hd.add(bridge);
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), skin); tip.position.set(0, -0.022, 0.104); tip.scale.set(1.15, 0.85, 1); hd.add(tip);
-  for (const s of [-1, 1]) { const al = new THREE.Mesh(new THREE.SphereGeometry(0.009, 10, 8), skin); al.position.set(s * 0.012, -0.026, 0.098); hd.add(al); }
-  const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.0038, 0.022, 3, 8), lip); upper.rotation.z = Math.PI / 2; upper.position.set(0, -0.046, 0.094); upper.scale.z = 0.7; hd.add(upper);
-  const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.018, 3, 8), lip); lower.rotation.z = Math.PI / 2; lower.position.set(0, -0.054, 0.092); lower.scale.z = 0.7; hd.add(lower);
-  const style = opts.hairStyle || 'short';
-  if (style !== 'bald') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.108, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), hair); cap.scale.set(0.95, 1.12, 1.05); cap.position.set(0, 0.012, -0.012); cap.rotation.x = -0.38; hd.add(cap);
-    for (const s of [-1, 1]) { const side = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), hair); side.scale.set(0.5, 1, 1.2); side.position.set(s * 0.082, 0.02, -0.025); hd.add(side); }
-    if (style === 'long') { const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.16, 6, 14), hair); back.scale.set(1.15, 1, 0.55); back.position.set(0, -0.08, -0.06); hd.add(back); }
-    if (style === 'bun') { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), hair); bun.position.set(0, 0.04, -0.115); hd.add(bun); }
-  } else { const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.101, 18, 8, Math.PI * 1.05, Math.PI * 0.9, Math.PI * 0.36, Math.PI * 0.16), hair); /* a band of short hair round the back of the head, above the ears */ fringe.scale.set(0.93, 1.12, 1.03); hd.add(fringe); }
-  if (opts.beard) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.074, 18, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), hair); b.position.set(0, -0.055, 0.024); b.scale.set(1.04, 0.95, 1.04); hd.add(b); }
-  const headMerged = mergeByMaterial(hd); head.remove(hd); head.add(headMerged);
-  // Arms: tapered upper arm and forearm with a hand (palm, fingers and thumb), hanging from a shoulder pivot so they can move
-  g.userData.arms = {};
-  const sleeve = opts.shortSleeves ? skin : top;
-  for (const s of [-1, 1]) {
-    const sh = V(s * (shW + 0.015), chestY - 0.05, -lean * 1.6);
-    const el = seated ? V(s * (shW + 0.05), hipY + 0.22, 0.05) : V(s * (shW + 0.045), chestY - 0.31 * sc, -0.02);
-    const wr = seated ? V(s * (hipW + 0.09), hipY + 0.13, 0.3) : V(s * (shW + 0.03), chestY - 0.56 * sc, 0.035);
-    const arm = new THREE.Group(); arm.position.copy(sh); g.add(arm);
-    const a = new THREE.Group();
-    const o = sh;
-    taper('Upper arm', sh.clone().sub(o), el.clone().sub(o), 0.046 * sc, 0.037 * sc, opts.shortSleeves ? top : top, a);
-    taper('Forearm', el.clone().sub(o), wr.clone().sub(o), 0.036 * sc, 0.027 * sc, sleeve, a);
-    if (opts.shortSleeves) taper('Upper arm skin', sh.clone().sub(o).lerp(el.clone().sub(o), 0.55), el.clone().sub(o), 0.039 * sc, 0.037 * sc, skin, a);
-    const hand = new THREE.Group(); hand.position.copy(wr.clone().sub(o));
-    hand.quaternion.setFromUnitVectors(V(0, -1, 0), wr.clone().sub(el).normalize());
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), skin); palm.scale.set(0.85, 1.05, 0.42); palm.position.y = -0.04; hand.add(palm);
-    for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.045 - Math.abs(i - 1.5) * 0.006, 3, 6), skin); fg.position.set((i - 1.5) * 0.017, -0.098, 0.004); fg.rotation.x = 0.25; hand.add(fg); }
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.035, 3, 6), skin); thumb.position.set(-s * 0.035, -0.055, 0.018); thumb.rotation.z = s * 0.6; hand.add(thumb);
-    a.add(hand);
-    arm.add(mergeByMaterial(a));
-    g.userData.arms[s] = arm;
-  }
-  // Legs: tapered thigh and shin with knee and calf shaping, then a shoe with a sole and a rounded toe
-  for (const s of [-1, 1]) {
-    const hp = V(s * hipW, hipY - 0.03, 0);
-    const up = seated && opts.feetUp; // Business: legs stretched out with the feet up on the ottoman
-    const kn = up ? V(s * (hipW + 0.005), hipY + 0.02, 0.36) : seated ? V(s * (hipW + 0.01), hipY + 0.01, 0.45) : V(s * hipW * 0.95, 0.5 * sc, 0.015);
-    const an = up ? V(s * (hipW - 0.005), 0.43, 0.6) : seated ? V(s * (hipW + 0.01), 0.09, 0.52) : V(s * hipW * 0.9, 0.085, 0);
-    taper('Thigh', hp, kn, 0.075 * sc, 0.052 * sc, bottom, body);
-    taper('Shin', kn, an, 0.052 * sc, 0.036 * sc, bottom, body);
-    const calf = new THREE.Mesh(new THREE.SphereGeometry(0.05 * sc, 12, 10), bottom); calf.scale.set(0.9, 1.6, 0.9); calf.position.copy(kn.clone().lerp(an, 0.3)).add(V(0, 0, seated ? 0.02 : -0.012)); body.add(calf);
-    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), shoe); toe.scale.set(0.85, 0.6, 1.9); toe.position.set(an.x, an.y - 0.035, an.z + 0.06); body.add(toe);
-    box('Shoe sole', [0.095, 0.022, 0.25], [an.x, an.y - 0.074, an.z + 0.06], hmat('#2a2622', 0.6), { parent: body, cast: false });
-  }
-  const merged = mergeByMaterial(body); g.remove(body); g.add(merged);
-  g.userData.head = head; g.userData.torso = torso; g.userData.phase = Math.random() * 10; g.userData.seated = seated; PEOPLE_ANIM.push(g);
-  return g;
-}
-const PEOPLE = {
-  skins: ['#f1c9a5', '#e0ac88', '#c68e64', '#9c6a45', '#6f4a31', '#4a3122'],
-  hairs: ['#1b1410', '#3b2716', '#6b4423', '#a8864f', '#d9c08a', '#8a8a8a', '#b04a2a'],
-  tops: ['#8c3b3b', '#3b6e8c', '#5f7d3a', '#c8a24a', '#5a3b8c', '#2f2f33', '#d6d1c4', '#3b8c7a', '#b5546e', '#e8e3da'],
-  bottoms: ['#2b2f38', '#3a4a66', '#4b3a2e', '#1f1f22', '#6b6f75'],
-  styles: ['short', 'long', 'short', 'bun', 'bald', 'long', 'short'],
-};
+// People: Quaternius CC0 rigged characters with Idle / Walk / Wave animation (see people.js)
+const PEOPLE_ANIM = []; // every person: skipped by static batching, animated in updatePeople
+function person(opts) { const p = createPerson(opts); p.userData.noBatch = true; PEOPLE_ANIM.push(p); return p; }
 function seatedPassenger(x, z, business, seed) {
-  const r = (n, k) => (seed * k + 3) % n;
-  const style = PEOPLE.styles[r(PEOPLE.styles.length, 5)];
-  const p = humanFigure({
-    seated: true, skin: PEOPLE.skins[r(PEOPLE.skins.length, 7)], hair: PEOPLE.hairs[r(PEOPLE.hairs.length, 3)], hairStyle: style,
-    top: PEOPLE.tops[r(PEOPLE.tops.length, 11)], bottom: PEOPLE.bottoms[r(PEOPLE.bottoms.length, 13)], female: style === 'long' || style === 'bun',
-    shortSleeves: seed % 3 === 0, feetUp: business,
-  });
+  const p = person({ role: 'passenger', seated: true, feetUp: business, seed });
   // Facing forward (-z), hips on the cushion
-  p.rotation.y = Math.PI; p.position.set(x, business ? -0.02 : -0.08, z + (business ? 0.12 : 0.04)); p.name = 'Passenger';
+  p.rotation.y = Math.PI; p.position.set(x, business ? -0.02 : -0.08, z + (business ? 0.12 : 0.04));
   world.add(p);
   return p;
 }
@@ -2109,7 +1958,7 @@ function makeCabin() {
   }
   rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.55, -22.35], liningMat, 0.02);
   rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.56, -22.35], material('#d9d4c4', 0.5, 0), 0.02);
-  const crew2 = humanFigure({ skin: '#8d5a3b', hair: '#140e0a', hairStyle: 'bun', female: true, top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4' });
+  const crew2 = person({ model: 'women_Suit', role: 'crew', skin: '#8a5a3a', hair: '#17110d' });
   crew2.position.set(cx + 1.15, 0, door - 0.95); crew2.rotation.y = Math.PI * 0.4; world.add(crew2); scene.userData.crew2 = crew2;
   block(cx + 0.9, cx + 1.4, door - 1.2, door - 0.7, ...MAIN); (scene.userData.crewBlocks ||= []).push(colliders[colliders.length - 1]);
   // ROOM 02 clue: the crew's ramp service card, clipped to the galley cabinets. It lists shade-tab colours in order.
@@ -2132,7 +1981,7 @@ function makeCabin() {
     { text: 'Service each in turn before doors close.', size: 34 },
   ], { bg: '#f7f5ee', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' }), 'Read the crew card');
   block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
-  const fa = humanFigure({ skin: '#e1b899', hair: '#2a1d14', hairStyle: 'short', top: '#13294f', bottom: '#13294f', scarf: '#f3b234', shirt: '#eef1f4', tall: true });
+  const fa = person({ model: 'men_Suit', role: 'crew', skin: '#e3b896', hair: '#2e1f14' });
   fa.position.set(cx + 1.15, 0, door + 1.0); fa.rotation.y = Math.PI * 0.55; world.add(fa); scene.userData.attendant = fa;
   remark(fa, 'Talk to the flight attendant', () => binOpen ? ['Flight attendant', 'All settled? Seat 5D is just down that aisle. Enjoy the flight, M. Vale.'] : ['Flight attendant', 'Good evening, M. Vale. Business is rows 1 to 7, straight down that aisle. Do stow your bag in the bin above your seat before we close up.'], 'voice');
   block(cx + 0.9, cx + 1.4, door + 0.75, door + 1.25, ...MAIN); scene.userData.crewBlocks.push(colliders[colliders.length - 1]);
@@ -2181,7 +2030,7 @@ function makePodium() {
   scene.userData.monitor = monitor;
 
   // Agent figure
-  const agent = humanFigure({ skin: '#c99a76', hair: '#3a2a1e', hairStyle: 'bun', top: '#13294f', bottom: '#0f1f3d', scarf: '#f3b234', shirt: '#eef1f4', female: true });
+  const agent = person({ model: 'women_Suit', role: 'agent', skin: '#cf9c74', hair: '#2e1f14' });
   agent.position.set(2.6, 0, -8.0); world.add(agent);
   agent.userData.kind = 'agent'; agent.userData.label = 'Talk to the gate agent';
 }
@@ -2937,12 +2786,12 @@ function updateService(now) {
       if (s.z > -6.4 && s.dir > 0 || s.z < -15.7 && s.dir < 0) { s.dir *= -1; s.pause = 3; }
     }
     const walking = s.pause <= 0 && !near;
-    s.p.position.set(s.x, walking ? Math.abs(Math.sin(now / 160)) * 0.015 : 0, s.z);
+    s.p.position.set(s.x, 0, s.z);
     s.p.rotation.set(0, s.face > 0 ? 0 : Math.PI, 0);
     s.cart.position.set(s.x, 0, s.z + s.face * 0.62);
     const z0 = Math.min(s.z - 0.2 * s.face, s.z + s.face * 1.0), z1 = Math.max(s.z - 0.2 * s.face, s.z + s.face * 1.0);
     Object.assign(s.col, { minX: s.x - 0.25, maxX: s.x + 0.25, minZ: z0, maxZ: z1 });
-    for (const a of [-1, 1]) s.p.userData.arms[a].rotation.set(-0.95, 0, 0); // hands on the trolley handle
+    s.p.userData.walking = walking; // hands stay on the trolley handle (people.js)
   }
 }
 // ---------------------------------------------------------------------------
@@ -3015,26 +2864,9 @@ function updateIFE(now) {
 const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
 let captionUntil = 0, greeted = false;
 function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; }
-const POINT_DIR = new THREE.Vector3(-0.82, 0.12, 0.56).normalize(), DOWN = new THREE.Vector3(0, -1, 0);
-const pointQ = new THREE.Quaternion().setFromUnitVectors(DOWN, POINT_DIR), restQ = new THREE.Quaternion();
+let peopleLast = performance.now();
 function animatePeople(now) {
-  const t = now / 1000;
-  for (const p of PEOPLE_ANIM) {
-    const ph = p.userData.phase, head = p.userData.head;
-    p.userData.torso.scale.y = 1 + 0.018 * Math.sin(t * 1.7 + ph);
-    head.rotation.y = 0.22 * Math.sin(t * 0.23 + ph) + 0.12 * Math.sin(t * 0.61 + ph * 2);
-    head.rotation.x = 0.05 * Math.sin(t * 0.4 + ph);
-    if (!p.userData.seated) {
-      if (!p.userData.holding) for (const s of [-1, 1]) if (!(p.userData.pointing && s === -1)) p.userData.arms[s].rotation.x = 0.04 * Math.sin(t * 0.9 + ph + s);
-      p.rotation.z = 0.012 * Math.sin(t * 0.5 + ph);
-    }
-    if (p.userData.pointing) { // raise the arm down the aisle, hold, then lower it
-      const k = (now - p.userData.pointing) / 1000, up = Math.min(1, k / 0.6) * (k > 5 ? Math.max(0, 1 - (k - 5) / 0.8) : 1);
-      p.userData.arms[-1].quaternion.slerpQuaternions(restQ, pointQ, up * up * (3 - 2 * up));
-      head.rotation.y = up * 0.6 + (1 - up) * head.rotation.y; // glance down the aisle while pointing
-      if (k > 6) p.userData.pointing = 0;
-    }
-  }
+  updatePeople(Math.min(0.05, (now - peopleLast) / 1000), now, camera); peopleLast = now;
   if (captionUntil && now > captionUntil) { caption.hidden = true; captionUntil = 0; }
   // The attendant greets you as you step aboard
   const fa = scene.userData.attendant;
