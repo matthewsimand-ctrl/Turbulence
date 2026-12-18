@@ -207,14 +207,63 @@ function addKey(label, pos, kind = 'key') {
 // ---------------------------------------------------------------------------
 // Textures
 // ---------------------------------------------------------------------------
+// A traditional two-part boarding pass: blue header band with a plane, barcode, passenger / flight / date / seat,
+// a big FROM ✈ TO line, gate and boarding time, and a perforated stub on the right over a faint world map
+function passPlane(g, x, y, s, color) {
+  g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = color; g.beginPath();
+  g.moveTo(30, 0); g.quadraticCurveTo(34, -4, 30, -5); g.lineTo(6, -5); g.lineTo(-8, -26); g.lineTo(-15, -26); g.lineTo(-6, -5);
+  g.lineTo(-22, -5); g.lineTo(-28, -13); g.lineTo(-33, -13); g.lineTo(-29, 0); g.lineTo(-33, 13); g.lineTo(-28, 13); g.lineTo(-22, 5);
+  g.lineTo(-6, 5); g.lineTo(-15, 26); g.lineTo(-8, 26); g.lineTo(6, 5); g.lineTo(30, 5); g.quadraticCurveTo(34, 4, 30, 0); g.fill(); g.restore();
+}
+function passBarcode(g, x, y, w, h, seed, vertical = false) {
+  let p = 0, i = 0; g.fillStyle = '#16191d';
+  while (p < (vertical ? h : w)) { const b = 2 + ((i * 7 + seed.charCodeAt(i % seed.length)) % 4) * 1.6; if (i % 2 === 0) vertical ? g.fillRect(x, y + p, w, b) : g.fillRect(x + p, y, b, h); p += b + 2.4; i++; }
+}
+function drawBoardingPass(g, W, H, p) {
+  const blue = '#1f5fbf', navy = '#13294f', ink = '#1b2430', label = '#6b7685', stubX = Math.round(W * 0.7), R = 26, band = 88;
+  g.clearRect(0, 0, W, H);
+  const card = (x0, x1, rl, rr) => g.roundRect(x0, 0, x1 - x0, H, [rl, rr, rr, rl]);
+  g.save(); g.beginPath(); card(0, stubX - 5, R, 8); card(stubX + 5, W, 8, R); g.clip();
+  g.fillStyle = '#eef1f5'; g.fillRect(0, 0, W, H);
+  // faint world map
+  g.fillStyle = 'rgba(150,165,185,.12)';
+  for (const [x, y, rx, ry, r] of [[0.22, 0.42, 0.1, 0.12, 0.3], [0.27, 0.7, 0.05, 0.13, -0.2], [0.47, 0.38, 0.07, 0.08, 0], [0.5, 0.65, 0.06, 0.14, 0.1], [0.66, 0.42, 0.13, 0.1, 0], [0.78, 0.72, 0.05, 0.05, 0], [0.86, 0.48, 0.06, 0.1, 0.4]])
+    { g.beginPath(); g.ellipse(x * W, y * H, rx * W, ry * H, r, 0, Math.PI * 2); g.fill(); }
+  // header and footer bands
+  g.fillStyle = blue; g.fillRect(0, 0, W, band); g.fillRect(0, H - 44, W, 44);
+  g.fillStyle = '#f3b234'; g.fillRect(0, band, W, 5);
+  passPlane(g, 70, band / 2, 1.05, '#ffffff');
+  g.fillStyle = '#ffffff'; g.font = '800 34px "Segoe UI", Arial, sans-serif'; g.fillText('BOARDING PASS', 130, band / 2 + 12);
+  g.font = '700 22px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('EV AIR', stubX - 30, band / 2 + 9); g.textAlign = 'left';
+  g.font = '800 26px "Segoe UI", Arial, sans-serif'; g.fillText('BOARDING PASS', stubX + 30, band / 2 + 10);
+  g.restore();
+  // perforation
+  g.fillStyle = '#ffffff'; for (let y = 6; y < H; y += 16) g.fillRect(stubX - 1.5, y, 3, 8);
+  // main part
+  passBarcode(g, 34, band + 34, 64, H - band - 110, p.name + p.flight, true);
+  const field = (x, y, k, v, vColor = ink, size = 26) => { g.fillStyle = label; g.font = '600 15px "Segoe UI", Arial, sans-serif'; g.fillText(k, x, y); g.fillStyle = vColor; g.font = `700 ${size}px "Segoe UI", Arial, sans-serif`; g.fillText(v, x, y + size + 6); };
+  const seatTxt = p.seat || '____', seatCol = p.seat ? ink : '#b07a22';
+  const cx = 130, colW = (stubX - 40 - cx) / 4;
+  field(cx, band + 40, 'PASSENGER', p.name); field(cx + colW * 1.25, band + 40, 'FLIGHT', p.flight); field(cx + colW * 2.2, band + 40, 'DATE', p.date); field(cx + colW * 3.1, band + 40, 'SEAT', seatTxt, seatCol);
+  g.fillStyle = ink; g.font = '800 46px "Segoe UI", Arial, sans-serif'; g.fillText(p.from[0], cx, band + 168);
+  const fw = g.measureText(p.from[0]).width; passPlane(g, cx + fw + 62, band + 152, 1.25, ink);
+  g.fillText(p.to[0], cx + fw + 124, band + 168);
+  g.fillStyle = label; g.font = '600 16px "Segoe UI", Arial, sans-serif'; g.fillText(p.from[1], cx, band + 192); g.fillText(p.to[1], cx + fw + 124, band + 192);
+  field(cx, band + 232, 'GATE', p.gate, blue); field(cx + colW * 1.0, band + 232, 'BOARDING', p.boarding, blue); field(cx + colW * 2.2, band + 232, 'CLASS', p.cabin, blue, 22);
+  // stub
+  const sx = stubX + 30;
+  g.fillStyle = ink; g.font = '700 21px "Segoe UI", Arial, sans-serif';
+  g.fillText(p.name, sx, band + 46); g.font = '600 18px "Segoe UI", Arial, sans-serif';
+  g.fillText(`FROM: ${p.from[1].toUpperCase()}`, sx, band + 76); g.fillText(`TO: ${p.to[1].toUpperCase()}`, sx, band + 102);
+  const sw = (W - sx - 26) / 2;
+  field(sx, band + 140, 'SEAT', seatTxt, seatCol, 24); field(sx + sw, band + 140, 'BOARDING', p.boarding, ink, 24);
+  passBarcode(g, sx, H - 44 - 86, W - sx - 30, 62, p.flight + p.name);
+  // footer note
+  if (p.footer) { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '600 15px "DM Mono", monospace'; g.fillText(p.footer, 30, H - 16); }
+}
+function boardingPassTexture(p) { return canvasTexture((g, w, h) => drawBoardingPass(g, w, h, p), 1100, 500); }
 function ticketTexture(seat) {
-  return screenTexture('EV AIR · BOARDING PASS', [
-    { text: 'PASSENGER   M. VALE', size: 30, mono: true },
-    { text: 'FLIGHT      EV-312', size: 30, mono: true },
-    { text: 'GATE        03', size: 30, mono: true },
-    { text: `SEAT        ${seat || '____'}`, color: seat ? '#1d6f69' : '#a5762f', size: 40, bold: true, step: 60, mono: true },
-    { text: 'T  POCKET PASS', size: 20, color: '#6b7b7c', mono: true },
-  ], { bg: '#f0ead7', border: '#bc9d64', accent: '#1c3566', titleSize: 34, text: '#2c3d40', rule: '#cbb98f' });
+  return boardingPassTexture({ name: 'M. VALE', flight: 'EV-312', date: '18 DEC', seat, from: ['LIS', 'Lisbon'], to: ['YHZ', 'Halifax'], gate: '03', boarding: '20:40', cabin: 'BUSINESS', footer: 'T  POCKET PASS' });
 }
 
 // Picture-only sticker: one bold aircraft window, as a modern die-cut vinyl sticker (flat colours, white cut line)
@@ -2365,11 +2414,9 @@ function makeSeating() {
   clue(plane('Magazine cover', [1.58, 0.512, 0.88], [0.28, 0.38], magTex, [-Math.PI / 2, 0, 0.2]), magTex, 'Read the magazine', { id: 'magazine', cat: 'Passengers', title: 'Skyward magazine', where: 'Gate 03 seating' });
 
   // RED HERRING: someone else's boarding pass stub dropped in the aisle
-  const stubTex = screenTexture('EV AIR · BOARDING PASS', [
-    { text: 'PASSENGER   D. PARK', size: 30, mono: true }, { text: 'FLIGHT      EV-312', size: 30, mono: true },
-    { text: 'CABIN       ECONOMY', size: 30, mono: true }, { text: 'SEAT        11B', size: 40, bold: true, mono: true, color: '#1d6f69' },
-  ], { bg: '#f0ead7', border: '#bc9d64', accent: '#1c3566', titleSize: 34, text: '#2c3d40', rule: '#cbb98f' });
-  clue(plane('Dropped boarding pass', [-0.9, 0.012, 3.4], [0.32, 0.16], stubTex, [-Math.PI / 2, 0, 0.6]), stubTex, 'Pick up the boarding pass', { id: 'park', cat: 'Passengers', title: 'D. Park\'s boarding pass', where: 'Gate 03 floor' });
+  const stubTex = boardingPassTexture({ name: 'D. PARK', flight: 'EV-312', date: '18 DEC', seat: '11B', from: ['LIS', 'Lisbon'], to: ['YHZ', 'Halifax'], gate: '03', boarding: '20:40', cabin: 'ECONOMY' });
+  clue(plane('Dropped boarding pass', [-0.9, 0.012, 3.4], [0.33, 0.15], stubTex, [-Math.PI / 2, 0, 0.6]), stubTex, 'Pick up the boarding pass', { id: 'park', cat: 'Passengers', title: 'D. Park\'s boarding pass', where: 'Gate 03 floor' });
+  world.getObjectByName('Dropped boarding pass').material.alphaTest = 0.5; // rounded corners
 }
 
 function makeBar() {
@@ -2507,8 +2554,8 @@ for (const [x, z] of [[-3, -6], [3, -6], [-3, 0], [3, 0], [-3, 6], [3, 6]]) {
 // Held items: boarding pass (T) and clue close-ups (E)
 // ---------------------------------------------------------------------------
 const ticketGroup = new THREE.Group(); ticketGroup.visible = false; camera.add(ticketGroup);
-const ticketCard = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.6, 0.02), material('#e0c27d', 0.4, 0.2)); ticketCard.position.set(0, -0.05, -0.82); ticketGroup.add(ticketCard);
-const ticketFace = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.54), new THREE.MeshBasicMaterial({ map: ticketTexture(''), toneMapped: false }));
+const ticketCard = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.01), material('#e0c27d', 0.4, 0.2)); ticketCard.visible = false; ticketCard.position.set(0, -0.05, -0.82); ticketGroup.add(ticketCard); // (the pass is paper: no card behind it)
+const ticketFace = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.5), new THREE.MeshBasicMaterial({ map: ticketTexture(''), toneMapped: false, transparent: true }));
 ticketFace.position.set(0, -0.05, -0.808); ticketGroup.add(ticketFace);
 
 const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false }));
