@@ -1,21 +1,30 @@
 // Room 03: the seat-back screen at 5D (in-flight entertainment).
-// Plug in the headphones from the bin. Most channels are static. CH 02, the live flight map, arrives scrambled:
-// a small sliding-tile minigame restores it. A crew note flickers through the static on CH 07:
-// "training reel = HDG + ALT (thousands of ft)". The map shows heading 078 and altitude 35,000 ft, so CH 113
-// plays the crew training reel, which points the player to the forward galley.
+// Plug in your headphones. Most channels are static. CH 02, the live flight map, arrives scrambled: a small
+// sliding-tile minigame restores it, and the restored map shows the aircraft's latitude and longitude. A crew notice
+// flickers through the static on CH 07: add the latitude and longitude, in whole degrees, to find the crew training
+// channel. 48° N + 42° W = CH 90, which plays the Module 4 reel: the reading lights and call buttons are wired to the
+// forward galley, and it ends "Report to the forward galley". Its button turns on your reading light (puzzle 4).
+// Story (not needed for the puzzle): CH 08 plays a recording saved on your headphones; the map shows the aircraft a
+// little north of its planned track; the reel cuts, for a moment, to a camera in the aft hold, and names "Vale".
+import { RECORDING, RECORDING_LENGTH } from './story/content.js';
 
-export const FLIGHT = { altitude: 35000, heading: 78, speed: 488, temp: -54, local: '21:58', toGo: '1h 46m' };
-export const TRAINING_CHANNEL = String(FLIGHT.heading + FLIGHT.altitude / 1000); // '113'
+export const FLIGHT = {
+  lat: { deg: 48, min: 12, dir: 'N' }, lon: { deg: 42, min: 37, dir: 'W' },
+  altitude: 37000, heading: 262, speed: 491, temp: -56, local: '21:58', toGo: '1h 51m',
+};
+export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '90'
+export const RECORDING_CHANNEL = 8;
 
 const W = 640, H = 360;
 const LIGHT_BTN = { x: 298, y: 10, w: 222, h: 34 };
+const GUIDE = [[1, 'Channel guide', ''], [2, 'Live flight map', ''], [3, 'Movies', 'not available on this flight'], [8, 'Headphone memory', '1 saved recording']];
 
-export function createIFE({ onTrainingStart, onLight } = {}) {
+export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const state = {
     on: false, channel: 1, typed: '', mapFixed: false, tiles: null, blank: 8, trainingSeen: false,
-    t0: performance.now(), chT0: performance.now(), flash: '', lightOn: false,
+    t0: performance.now(), chT0: performance.now(), flash: '', lightOn: false, recLine: -1,
   };
 
   // --- the flight map, drawn once to its own canvas so it can be cut into tiles ---
@@ -43,7 +52,7 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
   scramble();
 
   function tune(ch) {
-    state.channel = ch; state.chT0 = performance.now(); state.typed = '';
+    state.channel = ch; state.chT0 = performance.now(); state.typed = ''; state.recLine = -1;
     if (String(ch) === TRAINING_CHANNEL && !state.trainingSeen) { state.trainingSeen = true; onTrainingStart?.(); }
   }
 
@@ -56,7 +65,8 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
     if (ch === 1) guide();
     else if (ch === 2) state.mapFixed ? liveMap(t) : puzzle();
     else if (ch === 3) { header('Movies', 'Not available on this flight. We\'re sorry.'); }
-    else if (String(ch) === TRAINING_CHANNEL) training(t);
+    else if (ch === RECORDING_CHANNEL) recording(t);
+    else if (String(ch) === TRAINING_CHANNEL) training(t, now);
     else staticNoise(now, ch === 7);
     // channel badge
     g.fillStyle = 'rgba(5,12,24,.75)'; g.fillRect(W - 110, 10, 100, 30);
@@ -81,13 +91,13 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
   }
   function guide() {
     header('Channel guide', 'Tap a channel, type its number, or use CH − / CH +');
-    const rows = [['01', 'Channel guide', ''], ['02', 'Live flight map', state.mapFixed ? 'live' : 'feed scrambled · tap tiles to fix'], ['03', 'Movies', 'not available on this flight'],
-      ['04 – 09', 'No signal', ''], ['', 'Crew channels are not listed.', '']];
+    const rows = [...GUIDE.map(([n, name, note]) => [String(n).padStart(2, '0'), name, n === 2 ? (state.mapFixed ? 'live' : 'feed scrambled · tap tiles to fix') : note]),
+      ['', 'Other channels: no signal. Crew channels are not listed.', '']];
     rows.forEach(([n, name, note], i) => {
       const y = 140 + i * 40;
       g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(24, y - 26, W - 48, 34);
       g.fillStyle = '#7fe3d8'; g.font = '700 18px "DM Mono", monospace'; g.fillText(n, 40, y - 3);
-      g.fillStyle = '#ffffff'; g.font = '600 18px "Segoe UI", Arial, sans-serif'; g.fillText(name, 150, y - 3);
+      g.fillStyle = n ? '#ffffff' : '#9fb1c8'; g.font = `${n ? 600 : 400} ${n ? 18 : 15}px "Segoe UI", Arial, sans-serif`; g.fillText(name, n ? 150 : 40, y - 3);
       g.fillStyle = note === 'live' ? '#7fe3a0' : '#9fb1c8'; g.font = '15px "Segoe UI", Arial, sans-serif'; g.fillText(note, 360, y - 3);
     });
   }
@@ -104,10 +114,9 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
   }
   function liveMap(t) {
     g.drawImage(map, 0, 0); drawPanel(g);
-    // the aircraft creeps along the route
-    const k = 0.55 + Math.min(0.02, t * 0.0004);
-    const [x, y] = routePoint(k);
-    g.save(); g.translate(x, y); g.rotate(-0.42); g.fillStyle = '#ffffff';
+    // the aircraft creeps along its actual track, a little north of the planned route
+    const k = ACTUAL_K + Math.min(0.015, t * 0.0003), [x, y] = actualPoint(k), [x2, y2] = actualPoint(k + 0.01);
+    g.save(); g.translate(x, y); g.rotate(Math.atan2(y2 - y, x2 - x)); g.fillStyle = '#ffffff';
     g.beginPath(); g.moveTo(12, 0); g.lineTo(-8, -9); g.lineTo(-4, 0); g.lineTo(-8, 9); g.closePath(); g.fill(); g.restore();
     if (state.flash && t < 2.5) { g.fillStyle = 'rgba(15,90,44,.9)'; g.fillRect(W / 2 - 120, 16, 240, 34); g.fillStyle = '#c8ffd8'; g.font = '700 18px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText(state.flash, W / 2, 40); g.textAlign = 'left'; }
   }
@@ -120,15 +129,15 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
     const cyc = (now / 1000) % 9, vis = crewNote ? Math.max(0, Math.min(1, (cyc - 2.4) / 0.5, (9 - cyc) / 0.4)) : 0;
     if (vis > 0) {
       g.globalAlpha = vis * (0.88 + Math.random() * 0.12);
-      g.fillStyle = 'rgba(12,29,61,.96)'; g.fillRect(36, 60, W - 72, 250);
-      g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText('EV AIR · CABIN CREW NOTICE', 60, 92);
-      g.fillStyle = '#ffffff'; g.font = '600 21px "Segoe UI", Arial, sans-serif';
-      g.fillText('Tonight\'s Module 4 training reel is on a crew channel.', 60, 128);
-      g.fillText('To find it, take our heading and add our cruising', 60, 162);
-      g.fillText('altitude in thousands of feet.', 60, 190);
+      g.fillStyle = 'rgba(12,29,61,.96)'; g.fillRect(36, 50, W - 72, 270);
+      g.fillStyle = '#f3b234'; g.font = '700 16px "DM Mono", monospace'; g.fillText('EV AIR · CABIN CREW NOTICE', 60, 82);
+      g.fillStyle = '#ffffff'; g.font = '600 20px "Segoe UI", Arial, sans-serif';
+      g.fillText('Module 4 is available on the crew training channel.', 60, 118);
+      g.fillText('To locate the reel, add the latitude and longitude', 60, 152);
+      g.fillText('shown on the live flight map.', 60, 178);
+      g.fillText('Use whole degrees only.', 60, 212);
       g.fillStyle = '#9fb1c8'; g.font = 'italic 18px "Segoe UI", Arial, sans-serif';
-      g.fillText('Example: heading 120°, cruising at 30,000 ft → channel 150.', 60, 232);
-      g.fillText('Both numbers are on the live flight map.', 60, 260);
+      g.fillText('Example: 50° N + 30° W = CH 80.', 60, 252);
       g.globalAlpha = 1;
       if (Math.random() < 0.12) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, Math.random() * H, W, 6 + Math.random() * 14); } // a rolling glitch line
     } else {
@@ -136,16 +145,47 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
       g.fillStyle = '#ffffff'; g.font = '700 20px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText('NO SIGNAL', W / 2, H / 2 + 6); g.textAlign = 'left';
     }
   }
-  function training(t) {
-    // A short looping slideshow, about 24 seconds
+  // CH 08: the recording saved on your headphones, with subtitles. Nobody on board seems to know about it.
+  function recording(t) {
+    g.fillStyle = '#070b12'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f3b234'; g.font = '700 15px "DM Mono", monospace'; g.fillText('HEADPHONE MEMORY · SAVED RECORDING 01', 24, 34);
+    g.fillStyle = '#7c8796'; g.font = '14px "DM Mono", monospace'; g.fillText('17 DEC · 23:14 · 0:41 · SOURCE: THIS HEADSET', 24, 56);
+    const tt = t % (RECORDING_LENGTH + 3);
+    // waveform: louder while someone is speaking
+    let line = -1; for (let i = 0; i < RECORDING.length; i++) if (tt >= RECORDING[i][0]) line = i;
+    const speaking = line > 0 && line < RECORDING.length - 1 && tt - RECORDING[line][0] < 3.6;
+    g.fillStyle = '#3b6fb0';
+    for (let x = 24; x < W - 24; x += 4) {
+      const a = (speaking ? 0.35 + 0.65 * Math.abs(Math.sin(x * 0.11 + tt * 9) * Math.sin(x * 0.031 + tt * 3)) : 0.06 + Math.random() * 0.06) * 46;
+      g.fillRect(x, 150 - a, 2, a * 2);
+    }
+    g.fillStyle = '#1c2533'; g.fillRect(24, 214, W - 48, 4); g.fillStyle = '#f3b234'; g.fillRect(24, 214, (W - 48) * Math.min(1, tt / RECORDING_LENGTH), 4);
+    if (line >= 0 && tt < RECORDING_LENGTH) {
+      g.fillStyle = '#ffffff'; g.font = '600 20px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center';
+      wrapText(RECORDING[line][1], W / 2, 270, W - 80, 28); g.textAlign = 'left';
+    }
+    if (line !== state.recLine) { state.recLine = line; if (line >= 0 && tt < RECORDING_LENGTH) onRecording?.(line); }
+  }
+  function wrapText(text, x, y, maxW, lh) {
+    let lineTxt = '';
+    for (const w of text.split(' ')) { const tryTxt = lineTxt ? lineTxt + ' ' + w : w; if (g.measureText(tryTxt).width > maxW && lineTxt) { g.fillText(lineTxt, x, y); y += lh; lineTxt = w; } else lineTxt = tryTxt; }
+    g.fillText(lineTxt, x, y);
+  }
+  function training(t, now) {
+    // A short looping slideshow, about 29 seconds, with a cut to a hold camera between slides 3 and 4
     const slides = [
       ['MODULE 4', 'Passenger call lights', 'EV Air cabin crew training · confidential'],
       ['CALLS', 'Every reading light and call button', 'is wired to the FORWARD GALLEY panel.'],
-      ['THE PANEL', 'Rows that light up together', 'are a signal, not a coincidence.'],
-      ['SIGNAL', 'The right rows lit at once', 'release the galley crew door.'],
+      ['THE PANEL', 'The galley panel logs every light by row.', 'Report any light that answers on its own.'],
+      ['NOTE', 'Seat 5D (VALE) has already been briefed.', 'No further assistance is required.'],
       ['REPORT', 'Report to the forward galley.', 'End of module 4.'],
     ];
-    const i = Math.floor(t / 4.8) % slides.length, k = (t % 4.8) / 4.8;
+    const L = 5.2, cut = 0.9, loop = slides.length * L + cut;
+    let tt = t % loop;
+    const inCut = tt >= 3 * L && tt < 3 * L + cut;
+    if (tt >= 3 * L + cut) tt -= cut;
+    if (inCut) { holdCamera(now, tt - 3 * L); drawLightButton(); return; }
+    const i = Math.floor(tt / L) % slides.length, k = (tt % L) / L;
     const [tag, a, b] = slides[i];
     g.fillStyle = '#0a0f17'; g.fillRect(0, 0, W, H);
     g.globalAlpha = Math.min(1, k * 6, (1 - k) * 6);
@@ -155,7 +195,24 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
     g.fillStyle = '#ffffff'; g.font = '700 24px "Segoe UI", Arial, sans-serif'; g.fillText(a, 22, 300);
     g.fillStyle = '#c9d4e3'; g.font = '19px "Segoe UI", Arial, sans-serif'; g.fillText(b, 22, 330);
     g.globalAlpha = 1;
-    g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * ((t % 24) / 24), 4);
+    g.fillStyle = '#f3b234'; g.fillRect(0, H - 4, W * (tt / (slides.length * L)), 4);
+    drawLightButton();
+  }
+  // Under a second of grainy hold camera: cases strapped down in a dark hold, and someone standing beside them
+  function holdCamera(now, k) {
+    g.fillStyle = '#0b0d0c'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1a1e1c'; g.beginPath(); g.moveTo(0, H); g.lineTo(150, 120); g.lineTo(490, 120); g.lineTo(W, H); g.fill(); // floor
+    g.fillStyle = '#232826'; for (const [x, y, w, h] of [[220, 196, 90, 56], [318, 200, 84, 52], [262, 160, 80, 44]]) g.fillRect(x, y, w, h); // cases
+    g.fillStyle = '#9a9f9c'; g.fillRect(352, 214, 40, 26); // the aluminium one
+    g.fillStyle = '#050605'; g.beginPath(); g.ellipse(452, 132, 13, 15, 0, 0, Math.PI * 2); g.fill(); g.fillRect(436, 146, 32, 96); // a figure
+    const img = g.getImageData(0, 0, W, H), d = img.data; // grain
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 60; d[i] += n; d[i + 1] += n * 1.05; d[i + 2] += n; }
+    g.putImageData(img, 0, 0);
+    g.fillStyle = 'rgba(180,230,190,.08)'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#d9f2dc'; g.font = '700 16px "DM Mono", monospace'; g.fillText('HOLD 4 · CAM 02', 20, 32); g.fillText(`18 DEC  20:3${Math.floor(now / 1000) % 10}`, W - 210, H - 20);
+    if (Math.random() < 0.5) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, Math.random() * H, W, 10); }
+  }
+  function drawLightButton() {
     // the reel's call-light demo: try it on your own reading light
     const on = state.lightOn;
     g.fillStyle = on ? 'rgba(255,207,77,.95)' : 'rgba(19,44,90,.95)'; g.fillRect(LIGHT_BTN.x, LIGHT_BTN.y, LIGHT_BTN.w, LIGHT_BTN.h);
@@ -178,7 +235,7 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
   function clickAt(u, v) { // u, v in 0..1 over the picture
     if (state.on && state.channel === 2 && !state.mapFixed) { const i = Math.min(2, Math.floor(v * 3)) * 3 + Math.min(2, Math.floor(u * 3)); return slide(i); }
     const x = u * W, y = v * H;
-    if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < 4 && (y - 114) % 40 < 34) { tune([1, 2, 3, 4][i]); return true; } }
+    if (state.on && state.channel === 1) { const i = Math.floor((y - 114) / 40); if (i >= 0 && i < GUIDE.length && (y - 114) % 40 < 34) { tune(GUIDE[i][0]); return true; } }
     if (state.on && String(state.channel) === TRAINING_CHANNEL && x > LIGHT_BTN.x && x < LIGHT_BTN.x + LIGHT_BTN.w && y > LIGHT_BTN.y && y < LIGHT_BTN.y + LIGHT_BTN.h) { press('LIGHT'); return true; }
     return false;
   }
@@ -192,40 +249,48 @@ export function createIFE({ onTrainingStart, onLight } = {}) {
 }
 
 // --- art ---
-function routePoint(k) { // quadratic curve from the origin (lower left) to Halifax (upper right)
-  const p0 = [70, 290], p1 = [300, 90], p2 = [560, 120];
-  const x = (1 - k) ** 2 * p0[0] + 2 * (1 - k) * k * p1[0] + k * k * p2[0], y = (1 - k) ** 2 * p0[1] + 2 * (1 - k) * k * p1[1] + k * k * p2[1];
-  return [x, y];
+// Westbound across the North Atlantic: Lisbon on the right, Halifax on the left. The planned route is a gentle
+// great-circle arc; the actual track bends north of it after mid-ocean (the discrepancy is only visual).
+const ACTUAL_K = 0.58;
+function routePoint(k) { // planned: Lisbon (lower right) to Halifax (left)
+  const p0 = [575, 262], p1 = [330, 150], p2 = [82, 170];
+  return [(1 - k) ** 2 * p0[0] + 2 * (1 - k) * k * p1[0] + k * k * p2[0], (1 - k) ** 2 * p0[1] + 2 * (1 - k) * k * p1[1] + k * k * p2[1]];
+}
+function actualPoint(k) { // drifts north (up) of the planned route after k = 0.3
+  const [x, y] = routePoint(k), d = Math.max(0, k - 0.3);
+  return [x, y - 120 * d * d - 28 * d];
 }
 function drawMap(g) {
   const W = 640, H = 360;
-  g.fillStyle = '#123a6b'; g.fillRect(0, 0, W, H);
-  // land masses
+  const sea = g.createLinearGradient(0, 0, 0, H); sea.addColorStop(0, '#0f3360'); sea.addColorStop(1, '#14427a');
+  g.fillStyle = sea; g.fillRect(0, 0, W, H);
+  // land: Newfoundland and Nova Scotia (left), Iberia (right), Greenland's tip (top left)
   g.fillStyle = '#3d6b4a';
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(380, 0); g.bezierCurveTo(360, 60, 420, 80, 470, 70); g.bezierCurveTo(520, 60, 540, 100, 600, 90); g.lineTo(640, 80); g.lineTo(640, 0); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(0, 120); g.bezierCurveTo(80, 140, 120, 220, 200, 230); g.bezierCurveTo(260, 238, 300, 300, 330, 360); g.lineTo(0, 360); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(520, 140); g.bezierCurveTo(560, 120, 600, 150, 590, 180); g.bezierCurveTo(570, 200, 530, 190, 520, 140); g.fill(); // Nova Scotia-ish
-  // grid
+  g.beginPath(); g.moveTo(0, 60); g.bezierCurveTo(60, 70, 90, 110, 70, 150); g.bezierCurveTo(100, 168, 96, 196, 60, 206); g.bezierCurveTo(40, 230, 20, 240, 0, 250); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(118, 118); g.bezierCurveTo(150, 106, 168, 130, 156, 150); g.bezierCurveTo(140, 166, 116, 150, 118, 118); g.fill(); // Newfoundland
+  g.beginPath(); g.moveTo(560, 140); g.bezierCurveTo(600, 150, 610, 190, 590, 220); g.bezierCurveTo(600, 260, 590, 300, 640, 320); g.lineTo(640, 140); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(130, 0); g.bezierCurveTo(150, 30, 200, 40, 230, 0); g.fill();
+  // graticule
   g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1;
   for (let x = 0; x < W; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let y = 0; y < H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-  // route: flown part solid, rest dashed
-  g.lineWidth = 4; g.strokeStyle = '#f3b234'; g.beginPath();
-  for (let k = 0; k <= 0.55; k += 0.01) { const [x, y] = routePoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
-  g.setLineDash([10, 8]); g.strokeStyle = 'rgba(243,178,52,.7)'; g.beginPath();
-  for (let k = 0.55; k <= 1.0001; k += 0.01) { const [x, y] = routePoint(k); k === 0.55 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); g.setLineDash([]);
-  for (const [k, name] of [[0, 'ORIGIN'], [1, 'HALIFAX YHZ']]) {
+  // planned route (dashed gold), and the track actually flown so far (solid white, bending north)
+  g.lineWidth = 3; g.setLineDash([10, 8]); g.strokeStyle = 'rgba(243,178,52,.85)'; g.beginPath();
+  for (let k = 0; k <= 1.0001; k += 0.01) { const [x, y] = routePoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]);
+  g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath();
+  for (let k = 0; k <= ACTUAL_K + 0.0001; k += 0.01) { const [x, y] = actualPoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  for (const [k, name] of [[0, 'LISBON LIS'], [1, 'HALIFAX YHZ']]) {
     const [x, y] = routePoint(k); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
-    g.font = '700 14px "DM Mono", monospace'; g.fillText(name, x + (k ? -100 : 10), y + (k ? -12 : 20));
+    g.font = '700 14px "DM Mono", monospace'; g.fillText(name, x + (k ? 10 : -100), y + (k ? 24 : 24));
   }
 }
 // The live data panel, drawn over the map only once the feed is restored (so the scrambled tiles give nothing away)
 function drawPanel(g) {
-  g.fillStyle = 'rgba(5,12,24,.82)'; g.fillRect(16, 16, 250, 176);
-  g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('EV-312 · LIVE', 30, 38);
-  const F = { altitude: '35,000 ft', heading: '078°', speed: '488 kt', temp: '−54 °C', local: '21:58', toGo: '1h 46m' };
-  [['ALTITUDE', F.altitude], ['HEADING', F.heading], ['GROUND SPEED', F.speed], ['OUTSIDE AIR', F.temp], ['LOCAL TIME', F.local], ['TO HALIFAX', F.toGo]]
-    .forEach(([k, v], i) => { const y = 64 + i * 22; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 30, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 160, y); });
+  g.fillStyle = 'rgba(5,12,24,.82)'; g.fillRect(16, 196, 262, 154);
+  g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('EV-312 · LIVE', 30, 216);
+  const { lat, lon } = FLIGHT;
+  [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', '37,000 ft'], ['GROUND SPEED', '491 kt'], ['OUTSIDE AIR', '−56 °C'], ['TO HALIFAX', FLIGHT.toGo]]
+    .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 30, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 158, y); });
 }
 function drawSlideArt(g, i, k) {
   g.save(); g.translate(320, 160);
@@ -236,12 +301,20 @@ function drawSlideArt(g, i, k) {
   };
   if (i === 0) { g.fillStyle = '#f3b234'; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('M4', 0, 10); g.font = '18px "DM Mono", monospace'; g.fillStyle = '#9fb1c8'; g.fillText('EV AIR · CABIN CREW', 0, 50); }
   if (i === 1) { for (let s = 0; s < 4; s++) seat(-150 + s * 100, 40, s === 1 && k > 0.3); }
-  if (i === 2 || i === 3) {
+  if (i === 2) {
     g.fillStyle = '#1b222d'; g.fillRect(-170, -90, 340, 170); g.fillStyle = '#9fb1c8'; g.font = '700 13px "DM Mono", monospace'; g.fillText('FWD GALLEY · CALL PANEL', -158, -68);
     for (let r = 0; r < 14; r++) {
-      const x = -150 + (r % 7) * 46, y = -40 + Math.floor(r / 7) * 60, lit = i === 3 ? [2, 8].includes(r) : (r === 3 && k > 0.4);
+      const x = -150 + (r % 7) * 46, y = -40 + Math.floor(r / 7) * 60, lit = r === 3 && k > 0.4;
       g.fillStyle = lit ? '#ffcf4d' : '#323b48'; g.fillRect(x, y, 34, 34); g.fillStyle = lit ? '#1b222d' : '#7c8796'; g.fillText(String(r + 1).padStart(2, '0'), x + 7, y + 22);
     }
+  }
+  if (i === 3) { // a passenger list page with one line highlighted
+    g.fillStyle = '#e9ecef'; g.fillRect(-150, -96, 300, 190);
+    g.fillStyle = '#5b6570'; g.font = '700 12px "DM Mono", monospace'; g.fillText('PIL · EV-312 · BUSINESS', -136, -74);
+    ['1A  —', '2A  ESCORT', '3D  —', '4D  —', '5D  VALE M', '6A  —'].forEach((s, r) => {
+      const y = -50 + r * 24; if (r === 4) { g.fillStyle = '#ffe08a'; g.fillRect(-140, y - 16, 280, 22); }
+      g.fillStyle = '#23292f'; g.font = '14px "DM Mono", monospace'; g.fillText(s, -132, y);
+    });
   }
   if (i === 4) {
     g.strokeStyle = '#f3b234'; g.lineWidth = 6; g.beginPath(); g.moveTo(-120, 30); g.lineTo(100, 30); g.stroke();

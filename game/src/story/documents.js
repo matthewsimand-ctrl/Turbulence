@@ -1,0 +1,211 @@
+// Readable documents: one renderer for every note, notice, memo, receipt and tag in the game, so they all share
+// the same paper, airline typography and handwriting. Each returns a canvas; main.js wraps it in a texture for the
+// close-up view and the journal shows the same canvas.
+//
+// Styles:
+//   notice   printed airline notice on letterhead (title, body paragraphs, optional fields and a footer)
+//   memo     internal form (tech log, handling instruction): a grid of labelled fields and free-text boxes
+//   receipt  narrow thermal till receipt (items, total, card line, signature)
+//   note     handwritten note on a torn notebook page
+//   tag      baggage tag strip (barcode, flight, route, date)
+//   transcript  plain typed transcript of an audio clip
+//   sticker  small coloured crew sticker
+// Any style takes `hand`: handwritten annotations [{ text, x, y, size, rot, color }] in M. Vale's hand.
+
+export const FONT = {
+  airline: '"Segoe UI", "Helvetica Neue", Arial, sans-serif',
+  mono: 'Consolas, "DejaVu Sans Mono", monospace',
+  serif: 'Georgia, "Times New Roman", serif',
+  hand: '"Segoe Print", "Ink Free", "Bradley Hand", "Comic Sans MS", cursive', // M. Vale's handwriting, everywhere
+};
+const INK = { navy: '#13294f', gold: '#c99a3b', text: '#23292f', grey: '#69727c', pen: '#1f3a8f', red: '#a3261f' };
+
+// --- shared drawing primitives ---
+function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function seedOf(str) { let h = 2166136261; for (const c of String(str)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+
+// Paper: base tone, fibre speckle, faint fold crease and a soft vignette from handling
+function paper(g, w, h, tone = '#f4f0e6', { fold = true, seed = 1, grain = 1 } = {}) {
+  const r = rng(seed);
+  g.fillStyle = tone; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < w * h / 260 * grain; i++) {
+    const v = r() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${0.018 + r() * 0.03})`;
+    g.fillRect(r() * w, r() * h, 1 + r() * 2, 1);
+  }
+  for (let i = 0; i < 14; i++) { g.strokeStyle = `rgba(120,100,70,${0.025 + r() * 0.03})`; g.lineWidth = 0.6; const x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 40, y + (r() - 0.5) * 12); g.stroke(); }
+  if (fold) {
+    const y = h * (0.48 + r() * 0.06), gr = g.createLinearGradient(0, y - 10, 0, y + 10);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.48, 'rgba(90,70,40,.09)'); gr.addColorStop(0.52, 'rgba(255,255,255,.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, y - 10, w, 20);
+  }
+  const v = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(80,60,30,.14)'); g.fillStyle = v; g.fillRect(0, 0, w, h);
+}
+// Wrapped text. Returns the y below the last line.
+function wrap(g, text, x, y, maxW, lh) {
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (g.measureText(t).width > maxW && line) { g.fillText(line, x, y); y += lh; line = word; } else line = t;
+    }
+    g.fillText(line, x, y); y += lh;
+  }
+  return y;
+}
+// Handwriting: each line slightly tilted and wandering, ink a little uneven
+export function hand(g, text, x, y, { size = 40, color = INK.pen, rot = -0.015, lh = 1.35, maxW = 0, seed = 7 } = {}) {
+  const r = rng(seed + seedOf(text));
+  g.save(); g.font = `${size}px ${FONT.hand}`; g.fillStyle = color;
+  let yy = y;
+  const lines = [];
+  for (const para of String(text).split('\n')) {
+    if (!maxW) { lines.push(para); continue; }
+    let line = '';
+    for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (g.measureText(t).width > maxW && line) { lines.push(line); line = word; } else line = t; }
+    lines.push(line);
+  }
+  for (const l of lines) {
+    g.save(); g.translate(x + (r() - 0.5) * 6, yy); g.rotate(rot + (r() - 0.5) * 0.02);
+    g.globalAlpha = 0.86 + r() * 0.14; g.fillText(l, 0, 0); g.restore();
+    yy += size * lh;
+  }
+  g.restore();
+  return yy;
+}
+// Hand-drawn ring around something
+export function penCircle(g, cx, cy, rx, ry, color = INK.pen, seed = 3) {
+  const r = rng(seed); g.save(); g.strokeStyle = color; g.lineWidth = 4; g.lineCap = 'round'; g.globalAlpha = 0.85;
+  g.beginPath();
+  for (let i = 0; i <= 44; i++) { const a = -0.4 + i / 40 * Math.PI * 2, k = 1 + (r() - 0.5) * 0.06; const px = cx + Math.cos(a) * rx * k, py = cy + Math.sin(a) * ry * k; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+  g.stroke(); g.restore();
+}
+// EV Air letterhead: navy band, the EV mark, and a gold rule
+function letterhead(g, w, title, sub) {
+  g.fillStyle = INK.navy; g.fillRect(0, 0, w, 120);
+  g.fillStyle = '#ffffff'; g.font = `italic 800 54px ${FONT.airline}`; g.fillText('EV', 48, 80);
+  g.fillStyle = INK.gold; g.fillRect(48, 90, 62, 7);
+  g.fillStyle = '#ffffff'; g.font = `600 30px ${FONT.airline}`; g.fillText('EV AIR', 132, 62);
+  g.fillStyle = '#b9c7dc'; g.font = `22px ${FONT.airline}`; g.fillText(sub || 'Operations', 132, 92);
+  g.fillStyle = INK.text; g.font = `700 44px ${FONT.airline}`; g.fillText(title, 48, 196);
+  g.fillStyle = INK.gold; g.fillRect(48, 214, w - 96, 3);
+}
+function stamp(g, text, x, y, color = INK.red, rot = -0.12) {
+  g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = 0.72; g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 5;
+  g.font = `800 34px ${FONT.airline}`; const tw = g.measureText(text).width;
+  g.strokeRect(-14, -42, tw + 28, 56); g.fillText(text, 0, 0); g.restore();
+}
+function barcode(g, x, y, w, h, seed) {
+  const r = rng(seed); g.fillStyle = '#111'; let px = x;
+  while (px < x + w) { const bw = 2 + Math.floor(r() * 4); if (r() > 0.42) g.fillRect(px, y, bw, h); px += bw + 1 + Math.floor(r() * 2); }
+}
+
+// --- styles ---
+const STYLES = {
+  notice(g, w, h, d) {
+    paper(g, w, h, '#f6f3ea', { seed: seedOf(d.title) });
+    letterhead(g, w, d.title, d.sub);
+    let y = 272;
+    if (d.fields) {
+      g.font = `600 24px ${FONT.mono}`;
+      for (const [k, v] of d.fields) { g.fillStyle = INK.grey; g.fillText(k.toUpperCase(), 48, y); g.fillStyle = INK.text; g.font = `600 26px ${FONT.mono}`; g.fillText(v, 330, y); g.font = `600 24px ${FONT.mono}`; y += 40; }
+      y += 16;
+    }
+    g.fillStyle = INK.text; g.font = `28px ${FONT.airline}`;
+    for (const p of d.body || []) { y = wrap(g, p, 48, y, w - 96, 40) + 16; }
+    if (d.footer) { g.fillStyle = INK.grey; g.font = `20px ${FONT.airline}`; wrap(g, d.footer, 48, h - 60, w - 96, 28); }
+    if (d.stamp) stamp(g, d.stamp, w - 330, 300);
+  },
+  memo(g, w, h, d) {
+    paper(g, w, h, '#eef0ea', { seed: seedOf(d.title) });
+    g.strokeStyle = '#5b6b74'; g.lineWidth = 3; g.strokeRect(30, 30, w - 60, h - 60);
+    g.fillStyle = INK.navy; g.fillRect(30, 30, w - 60, 80);
+    g.fillStyle = '#ffffff'; g.font = `700 34px ${FONT.airline}`; g.fillText(d.title, 54, 82);
+    g.textAlign = 'right'; g.font = `22px ${FONT.mono}`; g.fillText(d.ref || '', w - 54, 82); g.textAlign = 'left';
+    let y = 150; const colW = (w - 60) / 2;
+    (d.fields || []).forEach(([k, v], i) => {
+      const x = 30 + (i % 2) * colW; if (i % 2 === 0 && i) y += 74;
+      g.strokeStyle = '#9aa6ac'; g.lineWidth = 1.5; g.strokeRect(x, y - 30, colW, 74);
+      g.fillStyle = INK.grey; g.font = `600 17px ${FONT.airline}`; g.fillText(k.toUpperCase(), x + 14, y - 8);
+      g.fillStyle = INK.text; g.font = `600 26px ${FONT.mono}`; g.fillText(v, x + 14, y + 30);
+    });
+    y += 74;
+    for (const [k, v] of d.boxes || []) {
+      g.strokeStyle = '#9aa6ac'; g.lineWidth = 1.5;
+      g.fillStyle = INK.grey; g.font = `600 17px ${FONT.airline}`; g.fillText(k.toUpperCase(), 44, y + 22);
+      g.fillStyle = INK.text; g.font = `25px ${FONT.mono}`; const y1 = wrap(g, v, 44, y + 60, w - 120, 34);
+      g.strokeRect(30, y - 2, w - 60, y1 - y + 6); y = y1 + 8;
+    }
+    if (d.stamp) stamp(g, d.stamp, w - 300, h - 90, '#2a5d3a', -0.08);
+  },
+  receipt(g, w, h, d) {
+    paper(g, w, h, '#fbfaf6', { seed: seedOf(d.title), fold: true, grain: 0.6 });
+    // torn top and bottom edges
+    g.fillStyle = 'rgba(0,0,0,0)'; g.globalCompositeOperation = 'destination-out';
+    const r = rng(9); g.beginPath(); g.moveTo(0, 0); for (let x = 0; x <= w; x += 12) g.lineTo(x, 6 + r() * 10); g.lineTo(w, 0); g.fill();
+    g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 12) g.lineTo(x, h - 6 - r() * 10); g.lineTo(w, h); g.fill();
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#2b2b2b'; g.textAlign = 'center'; g.font = `700 34px ${FONT.mono}`; g.fillText(d.title, w / 2, 80);
+    g.font = `22px ${FONT.mono}`; let y = 116; for (const l of d.head || []) { g.fillText(l, w / 2, y); y += 30; }
+    g.textAlign = 'left'; y += 20; g.fillText('-'.repeat(32), 30, y); y += 40;
+    g.font = `24px ${FONT.mono}`;
+    for (const [item, price] of d.items || []) { g.fillText(item, 30, y); g.textAlign = 'right'; g.fillText(price, w - 30, y); g.textAlign = 'left'; y += 36; }
+    g.fillText('-'.repeat(32), 30, y); y += 40;
+    g.font = `700 28px ${FONT.mono}`; g.fillText('TOTAL', 30, y); g.textAlign = 'right'; g.fillText(d.total, w - 30, y); g.textAlign = 'left'; y += 48;
+    g.font = `22px ${FONT.mono}`; for (const l of d.foot || []) { g.fillText(l, 30, y); y += 30; }
+    // thermal fade at one corner
+    const f = g.createLinearGradient(w, 0, w * 0.4, h * 0.4); f.addColorStop(0, 'rgba(251,250,246,.55)'); f.addColorStop(1, 'rgba(251,250,246,0)'); g.fillStyle = f; g.fillRect(0, 0, w, h);
+  },
+  note(g, w, h, d) {
+    // torn notebook page: ruled lines, a margin, and a ragged left edge from the spiral
+    paper(g, w, h, '#fbf7e8', { seed: seedOf(d.text || 'n'), fold: d.fold !== false });
+    g.strokeStyle = 'rgba(80,120,190,.28)'; g.lineWidth = 2; for (let y = 120; y < h - 20; y += 58) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.strokeStyle = 'rgba(200,70,70,.35)'; g.beginPath(); g.moveTo(96, 0); g.lineTo(96, h); g.stroke();
+    g.globalCompositeOperation = 'destination-out'; const r = rng(4);
+    for (let y = 0; y < h; y += 34) { g.beginPath(); g.arc(-4 + r() * 6, y + 17, 12 + r() * 6, 0, Math.PI * 2); g.fill(); }
+    g.globalCompositeOperation = 'source-over';
+    hand(g, d.text, 120, 104, { size: d.size || 42, maxW: w - 170, lh: 58 / (d.size || 42), color: d.ink || INK.pen, rot: d.rot ?? -0.02 });
+  },
+  tag(g, w, h, d) {
+    paper(g, w, h, '#f7f4ec', { seed: seedOf(d.flight || 'tag'), fold: false });
+    g.fillStyle = INK.navy; g.fillRect(0, 0, 150, h); g.fillStyle = '#ffffff'; g.font = `italic 800 46px ${FONT.airline}`; g.fillText('EV', 30, 70);
+    g.fillStyle = INK.gold; g.fillRect(30, 82, 56, 6);
+    g.save(); g.translate(110, h - 30); g.rotate(-Math.PI / 2); g.fillStyle = '#b9c7dc'; g.font = `600 24px ${FONT.airline}`; g.fillText(d.label || 'BAGGAGE', 0, 0); g.restore();
+    g.fillStyle = INK.text; g.font = `800 96px ${FONT.airline}`; g.fillText(d.dest || 'YHZ', 190, 112);
+    g.font = `600 30px ${FONT.mono}`; let y = 170; for (const l of d.lines || []) { g.fillText(l, 194, y); y += 42; }
+    barcode(g, 190, h - 150, w - 260, 100, seedOf(d.flight || 'x'));
+    g.font = `22px ${FONT.mono}`; g.fillText(d.number || '0 EV 318 442', 194, h - 22);
+    if (d.torn) { // the name panel torn away
+      g.globalCompositeOperation = 'destination-out'; const r = rng(21); g.beginPath(); g.moveTo(w, 0); g.lineTo(w - 230, 0);
+      for (let y = 0; y <= h; y += 20) g.lineTo(w - 230 + (r() - 0.5) * 40, y); g.lineTo(w, h); g.fill(); g.globalCompositeOperation = 'source-over';
+    }
+  },
+  transcript(g, w, h, d) {
+    paper(g, w, h, '#f1f3f4', { seed: seedOf(d.title), fold: false, grain: 0.4 });
+    g.fillStyle = INK.text; g.font = `700 34px ${FONT.airline}`; g.fillText(d.title, 48, 72);
+    g.fillStyle = INK.grey; g.font = `22px ${FONT.mono}`; g.fillText(d.sub || '', 48, 106);
+    // a waveform strip
+    const r = rng(seedOf(d.title)); g.fillStyle = '#9aa6ac';
+    for (let x = 48; x < w - 48; x += 5) { const a = (0.2 + r() * 0.8) * (Math.sin(x * 0.02) * 0.4 + 0.6) * 28; g.fillRect(x, 150 - a, 3, a * 2); }
+    g.fillStyle = INK.text; g.font = `27px ${FONT.mono}`; let y = 230;
+    for (const l of d.lines || []) { y = wrap(g, l, 48, y, w - 96, 38) + 10; }
+  },
+  sticker(g, w, h, d) {
+    g.fillStyle = d.color || '#f2c018'; g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, 26); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 4; g.stroke();
+    g.fillStyle = '#121212'; g.font = `800 52px ${FONT.airline}`; g.fillText(d.title, 40, 86);
+    g.font = `30px ${FONT.airline}`; let y = 140; for (const l of d.lines || []) { y = wrap(g, l, 40, y, w - 80, 40); }
+  },
+};
+
+// Render a document spec to a canvas. Size defaults to A-series proportions per style.
+const SIZE = { notice: [1000, 1300], memo: [1100, 1250], receipt: [560, 1100], note: [900, 760], tag: [1100, 420], transcript: [1100, 760], sticker: [700, 380] };
+export function renderDocument(d) {
+  const [w, h] = d.size || SIZE[d.style] || [1000, 1000];
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.textBaseline = 'alphabetic';
+  (STYLES[d.style] || STYLES.notice)(g, w, h, d);
+  for (const a of d.hand || []) hand(g, a.text, a.x, a.y, { size: a.size || 40, rot: a.rot ?? -0.03, color: a.color || INK.pen, maxW: a.maxW || 0 });
+  for (const c2 of d.circles || []) penCircle(g, ...c2);
+  return c;
+}

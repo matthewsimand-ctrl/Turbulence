@@ -40,3 +40,34 @@
 #ifePanel button[data-k="GO"]{background:#f3b234;color:#13294f;box-shadow:0 3px 0 #b97d10}
 #ifePanel button:hover{filter:brightness(1.15)}
 #ifePanel button:active{transform:translateY(2px);box-shadow:0 1px 0 #0f1822}
+
+/* M. Vale's journal: a leather notebook (story/journal.js) */
+#journal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(4, 8, 14, .62); backdrop-filter: blur(3px); }
+#journal[hidden] { display: none; }
+.jr-book { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1.35fr); grid-template-rows: minmax(0, 1fr); box-sizing: border-box; width: min(1120px, 94vw); height: min(680px, 86vh);
+  padding: 22px; border-radius: 14px; background: radial-gradient(ellipse at 30% 20%, #6b4630, #3d2518 70%, #2b1910);
+  box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 0 0 2px rgba(0,0,0,.35), inset 0 0 40px rgba(0,0,0,.45); }
+.jr-book::before { content: ''; position: absolute; inset: 9px; border: 2px dashed rgba(214, 180, 128, .35); border-radius: 10px; pointer-events: none; }
+.jr-page { position: relative; overflow: hidden; min-width: 0; background-color: #f5edd8;
+  box-shadow: inset 0 0 18px rgba(120, 90, 40, .25); padding: 26px 28px; display: flex; flex-direction: column; min-height: 0;
+  background-image: repeating-linear-gradient(transparent 0 33px, rgba(80, 120, 190, .16) 33px 34px), linear-gradient(90deg, rgba(160,120,60,.14), transparent 12%, transparent 88%, rgba(160,120,60,.12)); }
+.jr-left { border-radius: 6px 0 0 6px; }
+.jr-right { border-radius: 0 6px 6px 0; align-items: center; }
+.jr-spine { background: linear-gradient(90deg, rgba(0,0,0,.35), rgba(0,0,0,.08) 50%, rgba(0,0,0,.35)); }
+.jr-owner { font: 30px "Segoe Print", "Ink Free", "Bradley Hand", cursive; color: #1f3a8f; margin-bottom: 8px; }
+.jr-list { flex: 1; overflow-y: auto; min-height: 0; padding-right: 6px; }
+.jr-cat { font: 600 12px "Segoe UI", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #7a5a35; margin: 14px 0 4px; }
+.jr-item { font: 17px "Segoe Print", "Ink Free", "Bradley Hand", cursive; color: #23292f; padding: 3px 8px; border-radius: 4px; cursor: pointer; line-height: 1.6; }
+.jr-item:hover { background: rgba(31, 58, 143, .08); }
+.jr-item.on { background: rgba(31, 58, 143, .14); color: #13294f; }
+.jr-item.new::after { content: ' •'; color: #b5322a; }
+.jr-hint { font: 12px "Segoe UI", Arial, sans-serif; color: #8a7350; margin-top: 10px; }
+.jr-doc { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.jr-doc img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 6px 18px rgba(40, 25, 10, .35); transform: rotate(-0.6deg); }
+.jr-title { font: 20px "Segoe Print", "Ink Free", "Bradley Hand", cursive; color: #13294f; margin-top: 14px; text-align: center; }
+.jr-where { font: 13px "Segoe UI", Arial, sans-serif; color: #7a6a50; margin-top: 2px; text-align: center; }
+.jr-empty { margin: auto; font: 20px "Segoe Print", "Ink Free", cursive; color: #8a7350; }
+.jr-empty[hidden] { display: none; }
+#journalToast { position: fixed; right: 24px; bottom: 24px; z-index: 30; padding: 10px 16px; border-radius: 8px; background: rgba(43, 25, 16, .88);
+  color: #f3e6c8; font: 15px "Segoe Print", "Ink Free", "Bradley Hand", cursive; box-shadow: 0 6px 20px rgba(0,0,0,.35); pointer-events: none; }
+#journalToast[hidden] { display: none; }

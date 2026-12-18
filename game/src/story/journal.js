@@ -1,0 +1,78 @@
+// M. Vale's journal: a leather notebook that keeps every document you have read, sorted by kind, with no
+// commentary. J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or Esc closes.
+// Entries come from DOCS in content.js (or any { cat, title, where, canvas }).
+export function createJournal({ categories, onOpen, onClose } = {}) {
+  const entries = new Map(); // id -> { cat, title, where, canvas, url, order }
+  let open = false, current = null, order = 0;
+
+  const root = document.createElement('div'); root.id = 'journal'; root.hidden = true;
+  root.innerHTML = `<div class="jr-book">
+      <div class="jr-page jr-left"><div class="jr-owner">M. Vale</div><div class="jr-list"></div>
+        <div class="jr-hint">↑ ↓ turn the pages · J or Esc to close</div></div>
+      <div class="jr-spine"></div>
+      <div class="jr-page jr-right"><div class="jr-doc"><img alt=""></div><div class="jr-title"></div><div class="jr-where"></div>
+        <div class="jr-empty">Nothing kept yet.</div></div>
+    </div>`;
+  document.body.appendChild(root);
+  const list = root.querySelector('.jr-list'), img = root.querySelector('.jr-doc img');
+  const title = root.querySelector('.jr-title'), where = root.querySelector('.jr-where'), empty = root.querySelector('.jr-empty');
+  root.addEventListener('mousedown', e => e.stopPropagation());
+  root.addEventListener('click', e => {
+    e.stopPropagation();
+    const id = e.target.closest('[data-id]')?.dataset.id; if (id) show(id);
+    if (e.target === root) close();
+  });
+
+  const toast = document.createElement('div'); toast.id = 'journalToast'; toast.hidden = true; document.body.appendChild(toast);
+  let toastTimer = 0;
+
+  function sorted() {
+    const out = [];
+    for (const c of categories) for (const [id, e] of [...entries].filter(([, e]) => e.cat === c).sort((a, b) => a[1].order - b[1].order)) out.push(id);
+    for (const [id, e] of entries) if (!categories.includes(e.cat)) out.push(id);
+    return out;
+  }
+  function render() {
+    list.innerHTML = '';
+    for (const c of categories) {
+      const ids = sorted().filter(id => entries.get(id).cat === c); if (!ids.length) continue;
+      const h = document.createElement('div'); h.className = 'jr-cat'; h.textContent = c; list.appendChild(h);
+      for (const id of ids) {
+        const e = entries.get(id), row = document.createElement('div');
+        row.className = 'jr-item' + (id === current ? ' on' : '') + (e.unread ? ' new' : ''); row.dataset.id = id; row.textContent = e.title;
+        list.appendChild(row);
+      }
+    }
+    const e = current && entries.get(current);
+    empty.hidden = !!e; img.hidden = !e;
+    if (e) { e.url ||= e.canvas.toDataURL('image/jpeg', 0.9); img.src = e.url; title.textContent = e.title; where.textContent = e.where ? `Found: ${e.where}` : ''; e.unread = false; }
+    else { title.textContent = ''; where.textContent = ''; }
+  }
+  function show(id) { if (!entries.has(id)) return; current = id; render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }
+
+  function add(id, e) {
+    if (entries.has(id)) { if (e.canvas) { entries.get(id).canvas = e.canvas; entries.get(id).url = null; } return false; }
+    entries.set(id, { ...e, order: order++, unread: true });
+    if (e.silent) return true;
+    clearTimeout(toastTimer); toast.textContent = `Kept in your journal: ${e.title}  ·  J`; toast.hidden = false;
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
+    if (open) render();
+    return true;
+  }
+  function openAt(id) {
+    if (!open) { open = true; root.hidden = false; onOpen?.(); }
+    current = id && entries.has(id) ? id : current && entries.has(current) ? current : sorted()[0] || null;
+    render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  function close() { if (!open) return; open = false; root.hidden = true; onClose?.(); }
+  function key(e) {
+    const k = e.key.toLowerCase();
+    if (k === 'j' || e.key === 'Escape') { close(); e.preventDefault(); return; }
+    const ids = sorted(), i = ids.indexOf(current);
+    if (k === 'arrowdown' || k === 's' || k === 'arrowright' || k === 'd') show(ids[Math.min(ids.length - 1, i + 1)]);
+    if (k === 'arrowup' || k === 'w' || k === 'arrowleft' || k === 'a') show(ids[Math.max(0, i - 1)]);
+    e.preventDefault();
+  }
+  function reset() { entries.clear(); current = null; order = 0; close(); }
+  return { add, open: openAt, close, key, reset, has: id => entries.has(id), get isOpen() { return open; }, get size() { return entries.size; }, ids: () => sorted() };
+}

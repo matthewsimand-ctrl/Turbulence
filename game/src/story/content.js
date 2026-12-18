@@ -1,0 +1,114 @@
+// Story content for Act I (The Passenger): every readable document, the saved headphone recording, crew lines and
+// announcements, kept in one place so the writing stays consistent. Positions in the world live in main.js.
+//
+// Writing rules (see design/escape-flow-whiteboard.md, "Story"):
+//  - M. Vale's own notes are written as if to someone else ("you"), in a calm, exact hand. Early on they read as
+//    help from a stranger: curious, never incriminating.
+//  - Airline paperwork is dry and correct. The odd thing is always a small inconsistency, never a label.
+//  - Nothing says "gold". The consignment is only ever "secured", "VAL" (the real IATA code for valuable cargo),
+//    "escorted", or AKE 31842 EV, the container it travels in.
+//
+// Journal categories (shown in this order)
+export const CATEGORIES = ['Personal', 'Aircraft documents', 'Passengers', 'Crew', 'Unexplained'];
+
+export const DOCS = {
+  // --- you, at the start ---
+  booking: {
+    cat: 'Personal', title: 'Booking confirmation', where: 'Your jacket pocket',
+    spec: {
+      style: 'notice', title: 'Booking confirmation', sub: 'Reservations',
+      fields: [['Passenger', 'M. VALE'], ['Booking ref', 'VQ7L2D'], ['Flight', 'EV-312 · 18 DEC'], ['Cabin', 'Business'], ['Seat', 'Assigned at the gate'], ['Return', 'None booked'], ['Booked', '02 DEC · 03:12']],
+      body: ['Thank you for choosing EV Air. Please be at Gate 03 no later than 30 minutes before departure. Your seat will be confirmed by the gate agent.', 'Checked baggage: none. Cabin baggage: 1 piece.'],
+      footer: 'EV Air Reservations · This confirmation is not a boarding pass.',
+    },
+  },
+  // --- gate ---
+  handlingNotice: {
+    cat: 'Aircraft documents', title: 'Handling notice, EV-312', where: 'Gate 03 podium',
+    spec: {
+      style: 'notice', title: 'Special load notice', sub: 'Ground handling · Gate 03',
+      fields: [['Flight', 'EV-312  LIS–YHZ'], ['Aircraft', 'C-GEVA'], ['Hold', '4 · AFT · LEFT'], ['ULD', 'AKE 31842 EV'], ['SHC', 'VAL'], ['Pieces', '4 + 1 ESCORTED'], ['Seal no.', '0074419'], ['Contents', 'NOT DECLARED TO HANDLING']],
+      body: ['Secured consignment. Load last, under escort, after all other aft-hold cargo is in position. The aft hold is to be closed and sealed immediately after loading.', 'Do not discuss this load with passengers or non-handling staff. Any enquiry to the duty manager.'],
+      footer: 'Ground handling copy. Return to the duty office after departure.',
+      stamp: 'SECURED',
+    },
+  },
+  receipt: {
+    cat: 'Personal', title: 'Receipt, Concourse C', where: 'Floor by the gate bar',
+    spec: {
+      style: 'receipt', title: 'NORTHLINE TRAVEL', head: ['Concourse C · Unit 14', '18 DEC 2026   19:52', 'Till 2 · Sale 4471'],
+      items: [['PRECISION DRIVER SET', '14.99'], ['ELECTRICAL TAPE 19MM', '4.49'], ['PEN LIGHT, AAA', '9.99'], ['NITRILE GLOVES S/2', '3.25'], ['COFFEE, LARGE', '3.75']],
+      total: '36.47', foot: ['VISA  ************4471', 'APPROVED  042117', 'Cardholder:'],
+      size: [560, 720], hand: [{ text: 'M.V.', x: 215, y: 610, size: 46, rot: -0.05, color: '#23292f' }],
+    },
+  },
+  // --- overhead bin above 5D ---
+  binNote: {
+    cat: 'Unexplained', title: 'Folded note, bin 5D', where: 'Overhead bin above 5D',
+    spec: {
+      style: 'note',
+      text: 'AKE 31842. Aft hold, left side.\nLast on, first off.\n\nStay in your seat until the sign goes off. Then find out what they\'re carrying.\n\nThe screen will tell you where to go.',
+    },
+  },
+  gloveTag: {
+    cat: 'Unexplained', title: 'Bag tag stub, EV-311', where: 'Overhead bin above 5D, through a pair of gloves',
+    spec: { style: 'tag', label: 'CABIN', dest: 'LIS', flight: 'EV-311', lines: ['EV-311 · 17 DEC', 'YHZ → LIS', 'SEAT 5D  ·  CABIN BAG'], number: '0 EV 311 090', torn: true },
+  },
+  recording: {
+    cat: 'Unexplained', title: 'Saved recording, headphones', where: 'Your headphones (seat-back screen, CH 08)',
+    spec: {
+      style: 'transcript', title: 'Saved recording 01', sub: 'HEADPHONE MEMORY · 17 DEC · 23:14 · 0:41',
+      lines: ['[Hiss. Engine noise, a long way off.]', '"...is it on? Okay."', '"Aft hold. Left side. It goes on last."', '"If you\'re hearing this, you\'re in five D. Good."', '"Don\'t ask the crew. They won\'t tell you, and they\'ll remember you asked."', '"When the screen says turn the light on, turn it on."', '[A click. Silence.]'],
+    },
+  },
+  // --- cabin and galley (optional) ---
+  crewNotice: {
+    cat: 'Crew', title: 'Crew notice, forward galley', where: 'Forward galley wall',
+    spec: {
+      style: 'notice', title: 'Cabin crew notice', sub: 'Inflight services · EV-312 · 18 DEC',
+      body: ['Tonight\'s aft hold carries a secured consignment with a travelling escort. Crew are not to discuss cargo with passengers. Refer any questions about the hold to the purser.', 'Bin 6 (Business, left) is reserved for crew use on this sector. Please relocate any passenger bags.', 'Seat 5D: special handling. See purser before service.'],
+      footer: 'Purser\'s copy. Initial when read.',
+      hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 1180, size: 34, color: '#23292f', rot: 0 }],
+    },
+  },
+  techLog: {
+    cat: 'Aircraft documents', title: 'Tech log extract, C-GEVA', where: 'Forward galley worktop',
+    spec: {
+      style: 'memo', title: 'TECH LOG · CABIN DEFECTS', ref: 'C-GEVA · p. 0317',
+      fields: [['Flight', 'EV-311  YHZ–LIS'], ['Date', '17 DEC 2026'], ['Reported by', 'Cabin crew (purser)'], ['ATA', '33-20 / 23-30']],
+      boxes: [
+        ['Defect', 'Passenger call and reading lights, rows 2, 6, 11 and 13, illuminating without input during cruise. Lights in those rows answer one another.'],
+        ['Action taken', 'PSU harness reseated rows 2-13. Galley call panel reset. Ops check satisfactory. No fault found.'],
+        ['Note', 'Ceiling access panel behind overhead bin 5D found unlatched on arrival. Latched and inspected. Nothing missing.'],
+      ],
+      stamp: 'CLEARED',
+    },
+  },
+  relocated: {
+    cat: 'Unexplained', title: 'Crew sticker on a moved bag', where: 'Business cabin, by the forward bulkhead',
+    spec: { style: 'sticker', title: 'RELOCATED BY CREW', lines: ['Moved from bin 6A. Bin 6 is reserved on this sector.', 'Please see a crew member.'] },
+  },
+  safetyCard: { cat: 'Aircraft documents', title: 'Safety card, marked', where: 'Seat pocket in front of 5D' },
+};
+
+// The saved headphone recording, played as subtitles on the seat-back screen (CH 08)
+export const RECORDING = [
+  [0.0, '[Hiss. Engine noise, a long way off.]'],
+  [2.6, '"...is it on? Okay."'],
+  [5.4, '"Aft hold. Left side. It goes on last."'],
+  [10.0, '"If you\'re hearing this, you\'re in five D. Good."'],
+  [15.4, '"Don\'t ask the crew. They won\'t tell you, and they\'ll remember you asked."'],
+  [22.0, '"When the screen says turn the light on, turn it on."'],
+  [27.5, '[A click. Silence.]'],
+];
+export const RECORDING_LENGTH = 31;
+
+// Crew and flight-deck lines. Short, polite, slightly off.
+export const LINES = {
+  crewWelcome: ['Flight attendant', 'Welcome back— sorry. Welcome aboard. Long day.'],
+  crewTalk: ['Flight attendant', 'Business is all yours tonight. Galley\'s crew only, though.'],
+  faSettled: ['Flight attendant', 'All settled? You seem to know your way around already, M. Vale.'],
+  faAfterSign: ['Flight attendant', 'I thought you were staying in your seat tonight, M. Vale. Can I get you anything?'],
+  cargoPA: ['Captain', 'Ladies and gentlemen, from the flight deck. We\'re just waiting on the last of the cargo paperwork. Once the aft hold is signed off, we\'ll close up and be on our way.'],
+  cruisePA: ['Captain', 'We have reached our cruising altitude. Please keep your seat belts fastened for now: we are expecting a little more turbulence.'],
+};
