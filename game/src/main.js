@@ -4431,6 +4431,20 @@ function move(dt) {
 // pulling up to the hold, holds on it for a moment, then turns back. Returns true while it holds the camera.
 let bridgePan = null, bridgePanDone = false;
 const _panTarget = new THREE.Vector3(), _panM = new THREE.Matrix4();
+// The jet bridge's truss posts sit right beside the glass: find the nearest spot (a step at most) whose view of the
+// service road is clear of them, so the pan never ends on a post.
+function clearBridgeSpot(p) {
+  const rc = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(); rc.far = 4;
+  const aims = [52, 44, 36].flatMap(z => [-13.3, -9.8, -6.3].map(x => new THREE.Vector3(x, APRON_Y + 1.5, z))); // the van, with a margin either side
+  let best = null, bestD = Infinity;
+  for (let dx = -1.2; dx <= 1.2001; dx += 0.15) for (const z of [-20.2, -19.9, -19.6, -19.3]) {
+    o.set(p.x + dx, p.y, z); const dist = Math.hypot(dx, z - p.z);
+    if (dist >= bestD || o.x > -14 || o.x < BRIDGE.xEnd + 0.8) continue;
+    const clear = aims.every(a => { rc.set(o, d.subVectors(a, o).normalize()); return !rc.intersectObjects(world.children, true).some(h => h.object.visible && !h.object.material?.transparent); });
+    if (clear) { best = o.clone(); bestD = dist; }
+  }
+  return best || p.clone();
+}
 function updateBridgePan() {
   const now = performance.now(), p = camera.position;
   if (!bridgePan) {
@@ -4438,12 +4452,13 @@ function updateBridgePan() {
         Math.abs(p.z - BRIDGE.zTurn) > BRIDGE.half) return false;
     bridgePanDone = true;
     if (!cargo.state.started) cargo.start(now - 7000); // the van is already rolling up the service road
-    bridgePan = { t0: now, from: camera.quaternion.clone(), view: new THREE.Quaternion(), fov: camera.fov };
+    bridgePan = { t0: now, from: camera.quaternion.clone(), view: new THREE.Quaternion(), fov: camera.fov, fromPos: p.clone(), spot: clearBridgeSpot(p) };
   }
   const t = (now - bridgePan.t0) / 1000, sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
   cargo.van.getWorldPosition(_panTarget); _panTarget.y += 1.2;
   bridgePan.view.setFromRotationMatrix(_panM.lookAt(p, _panTarget, camera.up));
   const k = sm(t / 1.3) * (1 - sm((t - 4.8) / 1.3));
+  p.lerpVectors(bridgePan.fromPos, bridgePan.spot, sm(t / 1.3)); // step to the clear spot as you turn, and stay there
   camera.quaternion.slerpQuaternions(bridgePan.from, bridgePan.view, k);
   camera.fov = bridgePan.fov + (30 - bridgePan.fov) * k; camera.updateProjectionMatrix(); // a slight zoom: the van is a long way off
   if (t > 6.1) { camera.quaternion.copy(bridgePan.from); camera.fov = bridgePan.fov; camera.updateProjectionMatrix(); bridgePan = null; return false; }
