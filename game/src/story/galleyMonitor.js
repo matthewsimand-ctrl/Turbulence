@@ -27,7 +27,8 @@ export function createGalleyMonitor(puzzle) {
     g.fillStyle = '#0a0f16'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#132c5a'; g.fillRect(0, 0, W, 62);
     g.fillStyle = '#f3b234'; g.font = '700 22px "DM Mono", monospace'; g.fillText('FWD GALLEY · CABIN CALL MONITOR', 24, 40);
-    g.fillStyle = '#9fb1c8'; g.textAlign = 'right'; g.fillText('EV-312', W - 24, 40); g.textAlign = 'left';
+    { const open = Object.values(puzzle.state.requests).filter(r => r === 'active').length; // crew rest waits for an empty board
+      g.font = '700 18px "DM Mono", monospace'; g.textAlign = 'right'; g.fillStyle = open ? '#ffb020' : '#36d07a'; g.fillText(open ? 'CREW REST · ON HOLD' : 'CREW REST · RELEASED', W - 24, 40); g.textAlign = 'left'; }
     // fuselage outline, nose to the left
     g.strokeStyle = '#2b3a50'; g.lineWidth = 3; g.beginPath(); g.roundRect(70, top - 30, W - 110, 7.4 * 44 + 60, [140, 30, 30, 140]); g.stroke();
     g.fillStyle = '#5f6f84'; g.font = '600 16px "DM Mono", monospace';

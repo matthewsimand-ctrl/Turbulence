@@ -101,10 +101,11 @@ export const RECORDING_LENGTH = 31;
 
 // Crew and flight-deck lines. Short, polite, slightly off.
 export const LINES = {
-  crewWelcome: ['Flight attendant', 'Welcome back— sorry. Welcome aboard. Long day.'],
+  crewWelcome: ['Flight attendant', 'You came in on last night\'s Halifax flight, didn\'t you? Five D, same as tonight. Funny, the things you remember.'],
   crewTalk: ['Flight attendant', 'Business is all yours tonight. Galley\'s crew only, though.'],
   faSettled: ['Flight attendant', 'All settled? You seem to know your way around already, M. Vale.'],
   faAfterSign: ['Flight attendant', 'I thought you were staying in your seat tonight, M. Vale. Can I get you anything?'],
   cargoPA: ['Captain', 'Ladies and gentlemen, from the flight deck. We\'re just waiting on the last of the cargo paperwork. Once the aft hold is signed off, we\'ll close up and be on our way.'],
+  boardNearlyQuiet: ['Flight attendant (from the galley)', 'Board\'s nearly quiet. Two still showing. Once they\'re dealt with, we can finally get our heads down.'],
   cruisePA: ['Captain', 'We have reached our cruising altitude. Please keep your seat belts fastened for now: we are expecting a little more turbulence.'],
 };

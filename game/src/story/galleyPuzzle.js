@@ -24,7 +24,7 @@ export const SERVICE_REPORT = {
     style: 'memo', title: 'CABIN SERVICE REPORT', ref: 'EV-312 · FWD GALLEY',
     fields: [['Flight', 'EV-312  LIS–YHZ'], ['Date', '18 DEC 2026'], ['Crew', 'Cabin crew, forward'], ['Sheet', '1 of 1']],
     table: { head: ['Response', 'Seat', 'Request', 'Service status'], widths: [0.2, 0.16, 0.34, 0.3], rows: SERVICE_LOG },
-    boxes: [['Reminder', 'Once a request is delivered, clear the call at the seat: press its blue call button. Clear in the order the crew responded. Pending requests stay active until served.']],
+    boxes: [['Reminder', 'Once a request is delivered, clear the call at the seat: press its blue call button. Clear in the order the crew responded. Pending requests stay active until served.'], ['Crew rest', 'Forward crew begin their rest break (upper deck crew rest) once the call monitor shows no active requests. The purser stays on call. Do not start rest with a call open.']],
   },
 };
 
@@ -41,7 +41,7 @@ export function createGalleyPuzzle({ onChange, onComplete, onInterrupt, onStep }
     if (seat === expected) {
       state.requests[seat] = 'cleared'; state.flash[seat] = performance.now(); state.progress++;
       onStep?.(seat, state.progress);
-      if (state.progress === CLEAR_SEQUENCE.length) { state.done = true; say('Completed requests cleared'); changed(); onComplete?.(); return 'complete'; }
+      if (state.progress === CLEAR_SEQUENCE.length) { state.done = true; say(`Completed requests cleared · ${PENDING.length} still pending`); changed(); onComplete?.(); return 'complete'; }
       changed(); return 'step';
     }
     // anything else: inspecting a grey seat before starting is harmless; otherwise the sequence is interrupted

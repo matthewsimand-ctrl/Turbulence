@@ -246,5 +246,5 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     state.done = true; root.visible = false; door.setOpen(0);
     for (const p of [...handlers, escort, watcher]) p.visible = false;
   }
-  return { start, update, finish, state, root };
+  return { start, update, finish, state, root, van };
 }

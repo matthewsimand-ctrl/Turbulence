@@ -124,6 +124,7 @@ export function createLuggage(renderer) {
   const shells = {}, nylons = {};
   const shellMat = c => shells[c] ??= new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.28, normalMap: grainNormal, normalScale: new THREE.Vector2(0.25, 0.25) });
   const nylonMat = c => nylons[c] ??= new THREE.MeshStandardMaterial({ color: c, map: weaveMap, roughnessMap: weaveRough, normalMap: weaveNormal, normalScale: new THREE.Vector2(0.7, 0.7) });
+  const leathers = {}, leatherMat = c => leathers[c] ??= new THREE.MeshStandardMaterial({ color: c, roughness: 0.48, normalMap: grainNormal, normalScale: new THREE.Vector2(0.5, 0.5) });
 
   // Part list -> one merged geometry per material
   function builder() {
@@ -260,7 +261,28 @@ export function createLuggage(renderer) {
     return { parts: B.finish(), front: d / 2 + 0.02, top: h, handle: [0.13, h + 0.02, 0] };
   }
 
-  const builders = { spinner: buildSpinner, soft: buildSoft, duffel: buildDuffel };
+  // --- hard leather attaché (briefcase), standing on its long edge, front facing +z ---------------------
+  function buildBriefcase({ w, h, d, color }) {
+    const B = builder(), hide = leatherMat(color), brass = new THREE.MeshStandardMaterial({ color: '#b8964f', roughness: 0.32, metalness: 1 });
+    const y0 = 0.012, yc = y0 + h / 2, top = y0 + h;
+    B.add(rb(w, h, d, 0.012, 3), hide, [0, yc, 0]);
+    B.add(rectLoop(w - 0.004, d - 0.004, 0.01, 0, 0.004), trim, [0, yc + h * 0.3, 0], [Math.PI / 2, 0, 0]); // lid seam
+    for (const s of [-1, 1]) B.add(rb(w + 0.002, 0.012, 0.006, 0.003), trim, [0, yc + h * 0.3, s * (d / 2 + 0.001)]);
+    for (const x of [-w / 2 + 0.06, w / 2 - 0.06]) for (const z of [-d / 2 + 0.02, d / 2 - 0.02]) B.add(cyl(0.007, 0.012, 10), brass, [x, y0 / 2, z]); // feet
+    // two combination locks with their thumb-wheels, and the latch tabs
+    for (const s of [-1, 1]) {
+      const x = s * (w / 2 - 0.085), z = d / 2 + 0.004;
+      B.add(rb(0.07, 0.034, 0.008, 0.003), brass, [x, yc + h * 0.3, z]);
+      for (let i = 0; i < 3; i++) B.add(cyl(0.0065, 0.005, 12), trim, [x - 0.016 + i * 0.012, yc + h * 0.3 - 0.003, z + 0.005], [0, 0, Math.PI / 2]);
+      B.add(rb(0.02, 0.012, 0.006, 0.002), brass, [x + s * 0.024, yc + h * 0.3 + 0.008, z + 0.004]);
+    }
+    // carry handle on the top edge, on two brass loops
+    for (const x of [-0.065, 0.065]) B.add(rb(0.02, 0.016, 0.022, 0.004), brass, [x, top + 0.004, 0]);
+    B.add(arch(V(-0.06, top + 0.01, 0), V(0.06, top + 0.01, 0), V(0, 1, 0), 0.026, 0.009), hide);
+    return { parts: B.finish(), front: d / 2 + 0.002, top, handle: [0.06, top + 0.03, 0] };
+  }
+
+  const builders = { spinner: buildSpinner, soft: buildSoft, duffel: buildDuffel, briefcase: buildBriefcase };
   const cache = new Map();
   function variant(type, o) {
     const key = `${type}|${o.w}|${o.h}|${o.d}|${o.color}|${!!o.up}`;
@@ -269,7 +291,7 @@ export function createLuggage(renderer) {
   }
   // A fresh bag sharing the variant's geometry. Upright, base on y = 0, front facing +z.
   function make(type, { name = 'Luggage', w, h, d, color = '#2b3a5e', up = false, shadows = true } = {}) {
-    const defaults = { spinner: [0.37, 0.47, 0.23], soft: [0.38, 0.48, 0.24], duffel: [0.56, 0.3, 0.3] }[type];
+    const defaults = { spinner: [0.37, 0.47, 0.23], soft: [0.38, 0.48, 0.24], duffel: [0.56, 0.3, 0.3], briefcase: [0.45, 0.33, 0.11] }[type];
     const o = { w: w ?? defaults[0], h: h ?? defaults[1], d: d ?? defaults[2], color, up };
     const v = variant(type, o), g = new THREE.Group(); g.name = name;
     for (const [mat, geom] of v.parts) {

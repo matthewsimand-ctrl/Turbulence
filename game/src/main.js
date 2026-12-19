@@ -2680,11 +2680,11 @@ function makeBinLock(faceX, zc, placardTex) {
   rbox('Enter button housing', [0.018, 0.125, 0.16], [-0.039, -0.325, 0.365], rimMat, 0.008, hinge);
   const enter = plane('Bin lock enter', [-0.052, -0.325, 0.365], [0.14, 0.1], binEnterTexture(), [0, -Math.PI / 2, 0], hinge);
   enter.material.side = THREE.FrontSide; enter.userData.kind = 'binEnter'; enter.userData.label = 'Press ENTER on the bin lock';
-  // Your navy carry-on spinner hidden inside the bin until it opens
+  // Your briefcase, lying flat, hidden inside the bin until it opens
   const bag = new THREE.Group(); bag.name = 'Your bag in the bin'; world.add(bag);
-  const carryOn = LUG.posed('spinner', { name: 'Your bag', color: '#' + M.suitcaseNavy.color.getHexString() }, 'back');
+  const carryOn = LUG.posed('briefcase', { name: 'Your briefcase', color: '#3a2418' }, 'back');
   carryOn.rotation.y = Math.PI / 2; carryOn.position.y = -carryOn.userData.size.y / 2; bag.add(carryOn);
-  bag.position.set(faceX + 0.45, BIN.y0 + 0.035 + carryOn.userData.size.y / 2, zc);
+  bag.position.set(faceX + 0.3, BIN.y0 + 0.035 + carryOn.userData.size.y / 2, zc);
   bag.visible = false;
   scene.userData.binLock = { hinge, plate, dials, bag, enter };
 }
@@ -2727,7 +2727,7 @@ function updateStow(now) {
   if (k > 2.6 && !stowAnim.thud) { stowAnim.thud = true; playTone([140], 0.15, 0.25); }
   if (k > 3.7) {
     stowAnim = null; hasHeadphones = true; ding(); showHeldHeadphones();
-    showCaption(null, 'You take your headphones from the bag\'s front pocket. At the back of the bin, something that isn\'t yours: a pair of thin gloves with a bag tag through the strap.', 6000);
+    showCaption(null, 'You take your headphones from the briefcase. At the back of the bin, something that isn\'t yours: a pair of thin gloves with a bag tag through the strap.', 6000);
     setTimeout(() => keep('gloveTag'), 4800);
   }
 }
@@ -3535,6 +3535,12 @@ function suitcase(name, pos, rotY, shellMat, w = 0.37, h = 0.47, d = 0.23) {
   g.position.set(...pos); g.rotation.y = rotY; world.add(g);
   return g;
 }
+// Hard leather attaché case (luggage.js), standing on its long edge. Front faces +z.
+function briefcase(name, pos, rotY, color = '#3a2418') {
+  const g = LUG.make('briefcase', { name, color });
+  g.position.set(...pos); g.rotation.y = rotY; world.add(g);
+  return g;
+}
 // Leather luggage tag hanging from the top handle
 // A modern airline bag tag (thermal paper, airline strip, destination code, barcode), shared by the 3D tags and close-ups
 function drawBagTag(g, x, y, w, h, name, bagNo) {
@@ -3561,11 +3567,11 @@ function luggageTag(parent, text, bagNo = '0 EV 312 447') {
   return LUG.tag(parent, tex);
 }
 // Close-up of a suitcase's front: the ribbed shell in soft light, its sticker and its bag tag (no captions)
-function suitcaseCloseup(shell, sticker, stickerSize, name, bagNo) {
+function suitcaseCloseup(shell, sticker, stickerSize, name, bagNo, ribs = true) {
   return canvasTexture((g, w, h) => {
     const base = g.createLinearGradient(0, 0, w, h); base.addColorStop(0, shell[0]); base.addColorStop(1, shell[1]);
     g.fillStyle = base; g.fillRect(0, 0, w, h);
-    for (let x = 90; x < w; x += 230) { // moulded ribs
+    for (let x = 90; ribs && x < w; x += 230) { // moulded ribs
       const rib = g.createLinearGradient(x - 26, 0, x + 26, 0); rib.addColorStop(0, 'rgba(0,0,0,0)'); rib.addColorStop(0.45, 'rgba(255,255,255,.10)'); rib.addColorStop(0.55, 'rgba(0,0,0,.18)'); rib.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = rib; g.fillRect(x - 26, 0, 52, h);
     }
@@ -3586,13 +3592,13 @@ function makeSeating() {
   seatBank(-5.1, 0.9, 5, 'Gate seats C');
   seatBank(0.3, 0.9, 5, 'Gate seats D');
 
-  // WINDOW clue: M. Vale's navy spinner suitcase next to bank B
-  const vale = suitcase('M. Vale suitcase', [3.65, 0, -2.6], -0.35, M.suitcaseNavy);
-  plane('Window sticker', [0.01, 0.3, vale.userData.luggage.front + 0.002], [0.22, 0.22], windowStickerTexture, [0, 0, 0.05], vale).material.transparent = true;
+  // WINDOW clue: M. Vale's leather briefcase standing beside bank B
+  const vale = briefcase('M. Vale briefcase', [3.62, 0, -2.6], -0.35);
+  plane('Window sticker', [0.09, 0.2, vale.userData.luggage.front + 0.002], [0.15, 0.15], windowStickerTexture, [0, 0, 0.05], vale).material.transparent = true;
   luggageTag(vale, 'VALE/M', '0 EV 312 447');
-  const valeCard = suitcaseCloseup(['#22355e', '#121d36'], windowStickerTexture.image, 470, 'VALE/M', '0 EV 312 447');
-  clue(vale, valeCard, 'Look at the navy suitcase', { id: 'valecase', cat: 'Personal', title: 'Your suitcase and its tag', where: 'Gate 03 seating' });
-  block(3.35, 3.95, -2.85, -2.35, -1, 0.56);
+  const valeCard = suitcaseCloseup(['#4a2e1e', '#24150d'], windowStickerTexture.image, 470, 'VALE/M', '0 EV 312 447', false);
+  clue(vale, valeCard, 'Look at the leather briefcase', { id: 'valecase', cat: 'Personal', title: 'Your briefcase and its tag', where: 'Gate 03 seating' });
+  block(3.35, 3.9, -2.75, -2.45, -1, 0.36);
 
   // RED HERRING: someone else's red suitcase with a beach sticker (die-cut, flat colours)
   const okafor = suitcase('R. Okafor suitcase', [-1.55, 0, 1.2], 0.5, M.suitcaseRed, 0.44, 0.6, 0.27);
@@ -4023,6 +4029,7 @@ function submitSeat() {
   typedSeat = '';
   if (result.ok) {
     checkedIn = true; terminalActive = false;
+    setTimeout(() => cargo.start(), 2500); // as you board, the armoured van pulls up to the aft hold under escort
     say(AGENT_LINES.correct);
     ticketFace.material.map = ticketTexture(ANSWER); ticketFace.material.needsUpdate = true;
     keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket' }, ticketFace.material.map);
@@ -4233,7 +4240,7 @@ function finishIntro() {
   introT = -1; feetY = 0;
   camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
   introCard.classList.remove('show');
-  setTimeout(() => cargo.start(), 4000); // the secured consignment arrives outside the gate windows
+  // (the secured consignment arrives outside the gate windows once you board: see submitSeat)
   if (!checkedIn) setTimeout(() => { if (!checkedIn && !ticketGroup.visible) showCaption(null, 'Your boarding pass is in your pocket (T).', 5000); }, 1200);
 }
 function updateIntro(dt) {
@@ -4776,7 +4783,7 @@ function animatePeople(now) {
   const fa = scene.userData.attendant;
   if (!greeted && fa && checkedIn && camera.position.x > AC.x + 1.2 && camera.position.x < AC.x + 4 && Math.abs(camera.position.z - AC.doorZ) < 1.2) {
     greeted = true; greetedAt = now; fa.userData.pointing = now;
-    playVoice(); showCaption('Flight attendant', 'Welcome aboard, M. Vale! Please stow your bag in the bin above your seat before we close up. Business is straight down that aisle.');
+    playVoice(); showCaption('Flight attendant', 'Wow, back so soon, are you? Welcome aboard, M. Vale. Stow your briefcase in the bin above your seat before we close up. Though I suppose you know the way by now.');
   }
   // Story beats as you pass the crew: once each (lines in story/content.js)
   const crew2 = scene.userData.crew2, cam = camera.getWorldPosition(_camPos), near = (p, d) => p && p.visible && cam.distanceTo(p.getWorldPosition(_crewPos)) < d;
@@ -4810,6 +4817,7 @@ function tick() {
   reticle.hidden = terminalActive || ifeActive || !!doorReveal || introT >= 0;
   if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || terminalActive || ifeActive || journal.isOpen;
   cargo.update(performance.now());
+  waitingVan.visible = !flight && cargo.state.started && (cargo.state.done || cargo.state.t > 82); // after loading it waits out on the open apron
   jack.update();
   updateGalleyMonitor(performance.now());
   animatePeople(performance.now()); updateStow(performance.now()); updateTakeoff(performance.now()); updateService(performance.now()); updateIFE(performance.now());
@@ -4966,6 +4974,11 @@ const cargo = createCargoScene({
     if (gain > 0.004) playTone([1040], 0.18, gain);
   },
 });
+// Once the hold is loaded the armoured van does not leave: it waits out on the open apron off the forward left side
+// until the doors close, in plain view from the window beside 2A (the escort's seat).
+const waitingVan = cargo.van.clone(); waitingVan.name = 'Armoured van (waiting)';
+waitingVan.position.set(AC.x - 21, APRON_Y, CABIN.rowZ(2) - 0.5); waitingVan.rotation.y = Math.PI / 2; // side-on, nose forward
+waitingVan.visible = false; waitingVan.userData.noBatch = true; waitingVan.userData.takeoffHide = true; world.add(waitingVan);
 // Optional story documents around the gate and the aircraft (texts in story/content.js). None is needed for a puzzle.
 {
   const cx = AC.x;
@@ -4991,7 +5004,7 @@ const cargo = createCargoScene({
 // When the four delivered calls are cleared, PUZZLE4_NEXT runs: set what it unlocks once puzzle 5 is decided.
 const PUZZLE4_NEXT = {
   unlock: null, // a key of LOCKS to open, once the next area is chosen (or call openLavatories() from event)
-  event: () => setTimeout(() => showCaption(null, 'Somewhere aft, a reading light flickers once.', 5000), 2600),
+  event: () => setTimeout(() => { playVoice(); showCaption(...LINES.boardNearlyQuiet, 6000); }, 2600),
 };
 const galleyPuzzle = createGalleyPuzzle({
   onChange: () => updateCallButtons(),

@@ -12,6 +12,7 @@ import { RECORDING, RECORDING_LENGTH } from './story/content.js';
 export const FLIGHT = {
   lat: { deg: 48, min: 12, dir: 'N' }, lon: { deg: 42, min: 37, dir: 'W' },
   altitude: 37000, heading: 262, speed: 491, temp: -56, local: '21:58', toGo: '1h 51m',
+  flightTime: '6h 25m', toDescent: '1h 19m', // top of descent: once it passes, the crew are up and the seat belt sign is on for good
 };
 export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '90'
 export const RECORDING_CHANNEL = 8;
@@ -339,6 +340,9 @@ function drawMap(g) {
   for (let k = 0; k <= 1.0001; k += 0.01) { const [x, y] = routePoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]);
   g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath();
   for (let k = 0; k <= ACTUAL_K + 0.0001; k += 0.01) { const [x, y] = actualPoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  // top of descent, ahead on the planned route, with the time to it (amber, the way crew maps mark it)
+  { const [x, y] = routePoint(0.76); g.fillStyle = '#f3b234'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 6); g.lineTo(x - 7, y + 6); g.closePath(); g.fill();
+    g.font = '700 12px "DM Mono", monospace'; g.fillText('T/D', x - 10, y - 28); g.fillStyle = '#ffd98a'; g.font = '12px "DM Mono", monospace'; g.fillText(`in ${FLIGHT.toDescent}`, x - 28, y - 13); }
   for (const [k, name] of [[0, 'LISBON LIS'], [1, 'HALIFAX YHZ']]) {
     const [x, y] = routePoint(k); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
     g.font = '700 14px "DM Mono", monospace'; g.fillText(name, x + (k ? 10 : -100), y + (k ? 24 : 24));
@@ -349,7 +353,7 @@ function drawPanel(g) {
   g.fillStyle = 'rgba(5,12,24,.82)'; g.fillRect(16, 196, 262, 154);
   g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('EV-312 · LIVE', 30, 216);
   const { lat, lon } = FLIGHT;
-  [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', '37,000 ft'], ['GROUND SPEED', '491 kt'], ['OUTSIDE AIR', '−56 °C'], ['TO HALIFAX', FLIGHT.toGo]]
+  [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', '37,000 ft'], ['GROUND SPEED', '491 kt'], ['FLIGHT TIME', FLIGHT.flightTime], ['TO HALIFAX', FLIGHT.toGo]]
     .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 30, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 158, y); });
 }
 function drawSlideArt(g, i, k) {
