@@ -42,7 +42,7 @@ Where the clues are:
 
 | Where | What | What it hints |
 | --- | --- | --- |
-| Gate windows and jet bridge, as you board | Once your seat is confirmed, a container loader and a HALVARD SECURE armoured van pull up to the aft hold; four sealed cases and one escorted aluminium case go in; a ground crew member watches; the hold door closes | Something valuable is going into the aft hold (no gold is shown) |
+| Jet bridge, as you board | A few steps after the left turn towards the aircraft, the view swings left (aft) and zooms a little onto a HALVARD SECURE armoured van coming up the service road, then turns back. A container loader and a HALVARD SECURE armoured van pull up to the aft hold; four sealed cases and one escorted aluminium case go in; a ground crew member watches; the hold door closes | Something valuable is going into the aft hold (no gold is shown) |
 | Window beside 2A (Business, left), during the bin puzzle | After loading, the HALVARD SECURE van doesn't leave: it waits side-on out on the open apron until the doors close. 2A is the escort's seat | Whatever is in the hold matters enough to be watched until departure |
 | Your briefcase (gate, then bin 5D) | Vale carries a leather briefcase, not a suitcase: it has the window sticker and VALE/M tag at the gate and is what you stow in 5D's bin. Planted for later: it holds Vale's own copy of the aircraft layout (not shown yet) | He travels light, like someone on business, or on a job |
 | Gate 03 podium | Ground handling copy of the special load notice: AKE 31842, hold 4 aft left, SHC VAL, seal 0074419, contents not declared | The container's number and where it sits |

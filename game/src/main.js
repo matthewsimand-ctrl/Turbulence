@@ -1260,6 +1260,7 @@ function makeApronVehicles() {
     const spot = VEHICLE_SPOTS[w.view], scale = spot.scale || 1;
     const g = buildGroundVehicle(w.view);
     g.name = `Apron ${w.view}`; g.scale.setScalar(scale);
+    g.traverse(o => { o.userData.noBatch = true; }); // kept apart so the window view can show it alone (see startPeer)
     // Side-on to the window: the vehicle's +z side faces the aircraft (nose forward on the port side, aft on the starboard)
     g.rotation.y = (w.side < 0 ? Math.PI / 2 : -Math.PI / 2) + (spot.flip ? Math.PI : 0); // flipped: nose the other way (the belt loader's boom rises aft, clear of the fuel truck)
     g.position.set(AC.x + w.side * spot.dist, APRON_Y, keyWindowZ(w.seat) + (spot.dz || 0));
@@ -1268,7 +1269,7 @@ function makeApronVehicles() {
     const mid = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3());
     // (nearly straight out, so the window frame never hides it)
     const wz = keyWindowZ(w.seat);
-    KEY_VIEWS.push({ side: w.side, z: wz, at: new THREE.Vector3(mid.x, APRON_Y + (g.userData.eye ?? 1) * scale, wz + (mid.z - wz) * 0.3) });
+    KEY_VIEWS.push({ obj: g, side: w.side, z: wz, at: new THREE.Vector3(mid.x, APRON_Y + (g.userData.eye ?? 1) * scale, wz + (mid.z - wz) * 0.3) });
   }
 }
 
@@ -2500,10 +2501,15 @@ function startPeer(s) {
   camera.fov = 40; camera.updateProjectionMatrix(); // a narrower view frames just the vehicle parked outside this window
   camera.position.set(p.x - out * 0.18, p.y + 0.03, p.z);
   const key = KEY_VIEWS.find(k => k.side === s.side && Math.abs(k.z - s.z) < 0.05);
-  if (key && !flight) camera.lookAt(key.at); else camera.lookAt(toWorldFromCabin(new THREE.Vector3(p.x + out * 10, p.y - (flight ? 1.2 : 2.6), p.z)));
+  if (key && !flight) { // only this window's vehicle is out there while you look: the other clue vehicles are out of shot
+    peering.hidden = [...KEY_VIEWS.filter(k => k !== key).map(k => k.obj), waitingVan].filter(o => o.visible);
+    for (const o of peering.hidden) o.visible = false;
+    camera.lookAt(key.at);
+  } else camera.lookAt(toWorldFromCabin(new THREE.Vector3(p.x + out * 10, p.y - (flight ? 1.2 : 2.6), p.z)));
 }
 function endPeer() {
   if (!peering) return;
+  for (const o of peering.hidden || []) o.visible = true;
   camera.position.copy(peering.pos); camera.quaternion.copy(peering.quat); camera.fov = peering.fov; camera.updateProjectionMatrix(); peering = null;
 }
 function animateShades(dt) {
@@ -4029,7 +4035,7 @@ function submitSeat() {
   typedSeat = '';
   if (result.ok) {
     checkedIn = true; terminalActive = false;
-    setTimeout(() => cargo.start(), 2500); // as you board, the armoured van pulls up to the aft hold under escort
+    // (the armoured van pulls up as you head down the jet bridge: see updateBridgePan)
     say(AGENT_LINES.correct);
     ticketFace.material.map = ticketTexture(ANSWER); ticketFace.material.needsUpdate = true;
     keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket' }, ticketFace.material.map);
@@ -4053,7 +4059,7 @@ function pocketTicket() {
   if (!pendingReveal) return;
   pendingReveal = false;
   const start = performance.now() + 400;
-  const vantage = new THREE.Vector3(0.9, EYE, -4.4);
+  const vantage = new THREE.Vector3(0, EYE, -4.4); // square to the middle of the doors and the roped lane
   doorReveal = { start, end: start + 1900, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
 }
 
@@ -4421,6 +4427,28 @@ function move(dt) {
   camera.position.y = feetY + EYE + Math.min(jumpH, maxJumpH);
 }
 
+// Jet bridge: a few steps after the left turn towards the aircraft, the view swings left (aft) to the armoured van
+// pulling up to the hold, holds on it for a moment, then turns back. Returns true while it holds the camera.
+let bridgePan = null, bridgePanDone = false;
+const _panTarget = new THREE.Vector3(), _panM = new THREE.Matrix4();
+function updateBridgePan() {
+  const now = performance.now(), p = camera.position;
+  if (!bridgePan) {
+    if (bridgePanDone || !checkedIn || flight || p.x > -14.5 || p.x < BRIDGE.xEnd + 1 || // past the catering truck, which hides the service road nearer the terminal
+        Math.abs(p.z - BRIDGE.zTurn) > BRIDGE.half) return false;
+    bridgePanDone = true;
+    if (!cargo.state.started) cargo.start(now - 7000); // the van is already rolling up the service road
+    bridgePan = { t0: now, from: camera.quaternion.clone(), view: new THREE.Quaternion(), fov: camera.fov };
+  }
+  const t = (now - bridgePan.t0) / 1000, sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  cargo.van.getWorldPosition(_panTarget); _panTarget.y += 1.2;
+  bridgePan.view.setFromRotationMatrix(_panM.lookAt(p, _panTarget, camera.up));
+  const k = sm(t / 1.3) * (1 - sm((t - 4.8) / 1.3));
+  camera.quaternion.slerpQuaternions(bridgePan.from, bridgePan.view, k);
+  camera.fov = bridgePan.fov + (30 - bridgePan.fov) * k; camera.updateProjectionMatrix(); // a slight zoom: the van is a long way off
+  if (t > 6.1) { camera.quaternion.copy(bridgePan.from); camera.fov = bridgePan.fov; camera.updateProjectionMatrix(); bridgePan = null; return false; }
+  return true;
+}
 // Gate door reveal after check-in. Returns true while it holds the camera.
 function updateDoorReveal() {
   if (!doorReveal) return false;
@@ -4810,7 +4838,7 @@ function tick() {
     if (remaining <= 0) { retryAt = 0; retrySecondsShown = 0; renderMonitor(); }
     else if (remaining !== retrySecondsShown) { retrySecondsShown = remaining; renderMonitor(); }
   }
-  if (!gameStarted || updateIntro(dt) || updateDoorReveal()) target = null;
+  if (!gameStarted || updateIntro(dt) || updateDoorReveal() || updateBridgePan()) target = null;
   else if (controls.isLocked && !terminalActive) { if (!seated && !peering) move(dt); target = inspecting || peering ? null : seated ? seatTarget() : rayTarget(false); }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
@@ -4870,7 +4898,7 @@ window.__gate = {
   skipIntro() { startNewGame(); finishIntro(); },
   checkSeat, allSolutions, camera, BIN_ANSWER, get binOpen() { return binOpen; }, dials: () => dialValues.map(v => PICTURES[v]), dialTextures,
   LOCKS, shades, peer(s) { startPeer(s); }, endPeer, jump() { vy = JUMP_VY; grounded = false; }, get jumpH() { return jumpH; }, step(dt) { move(dt); }, AC, CABIN,
-  get checkedIn() { return checkedIn; },
+  get checkedIn() { return checkedIn; }, set checkedIn(v) { checkedIn = v; }, // (debug)
   floorTest(x, z, from, open) { const c = checkedIn; checkedIn = true; if (open) LOCKS.upperDeck?.open(); const y = floorAt(x, z, from), b = blocked(x, z, from); checkedIn = c; return [y, b]; },
   look(x, z, tx, ty, tz, feet = 0) { feetY = feet; camera.position.set(x, feet + EYE, z); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); },
   aimed() { const t = rayTarget(false); return t ? `${t.name || t.userData.kind} -> ${t.userData.label}` : null; },
