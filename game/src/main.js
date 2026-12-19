@@ -368,9 +368,11 @@ const CABIN = {
   business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
   economy: { A: -3.25, B: -2.72, C: -0.27, D: 0.27, E: 2.72, F: 3.25 },
   aisle: 1.85, // half-width of the aisle (edge of the seat blocks and overhead bins)
-  // staircase to the upper deck, on the port side behind the cockpit (x relative to the centreline)
-  stair: { x0: -3.3, x1: -1.8, z0: -25.6, z1: -21.0 },
+  // staircase to the upper deck, in the centre between the two halves of Business: foot aft (z1), top forward (z0)
+  stair: { x0: -0.55, x1: 0.55, z0: -22.2, z1: -17.55 },
 };
+// Forward lavatories, one each side of the short hallway to the flight deck door (inner walls at |x| = inner)
+const FWD_LAV = { z0: CABIN.cockpitWall + 0.04, z1: -25.4, inner: 0.6 };
 
 function makeShell() {
   box('Terrazzo floor', [16, 0.2, 20], [0, -0.1, 0], M.terrazzo);
@@ -1458,30 +1460,37 @@ function makeCockpit() {
 }
 
 function makeStairs() {
-  const cx = AC.x, S = CABIN.stair, U = AC.upperY, n = 15;
-  const dz = (S.z1 - S.z0) / n, width = S.x1 - S.x0, xc = cx + (S.x0 + S.x1) / 2;
+  // A central staircase between the two halves of Business, as on a double-deck widebody: the foot faces aft into
+  // the cabin just behind the Business bulkhead (z1), and it climbs forward to the upper deck (z0).
+  const cx = AC.x, S = CABIN.stair, U = AC.upperY, n = 16;
+  const dz = (S.z1 - S.z0) / n, width = S.x1 - S.x0, xc = cx + (S.x0 + S.x1) / 2, stepMat = material('#33456d', 0.95, 0);
   for (let i = 0; i < n; i++) {
-    const top = (i + 1) * (U / n);
-    box('Stair step', [width, top, dz], [xc, top / 2, S.z0 + (i + 0.5) * dz], i % 2 ? cabinMat.carpet : material('#33456d', 0.95, 0));
-    box('Stair nosing', [width, 0.02, 0.03], [xc, top + 0.01, S.z0 + i * dz + 0.015], M.brass, { cast: false });
+    const top = (i + 1) * (U / n), zc = S.z1 - (i + 0.5) * dz;
+    box('Stair step', [width, top, dz], [xc, top / 2, zc], i % 2 ? cabinMat.carpet : stepMat);
+    box('Stair nosing', [width, 0.02, 0.03], [xc, top + 0.01, S.z1 - i * dz - 0.015], M.brass, { cast: false });
   }
-  // glass balustrade with brass handrail on the open side, rising with the stairs
-  const len = Math.hypot(S.z1 - S.z0, U), angle = Math.atan2(U, S.z1 - S.z0);
-  const rail = box('Stair balustrade', [0.03, 0.9, len], [cx + S.x1, U / 2 + 0.45, (S.z0 + S.z1) / 2], cabinMat.glassRail, { cast: false });
-  rail.rotation.x = -angle;
-  const hand = cylinder('Stair handrail', 0.025, 0.025, len, [cx + S.x1, U / 2 + 0.92, (S.z0 + S.z1) / 2], M.brass, 10);
-  hand.rotation.x = Math.PI / 2 - angle;
-  // Closed for now: a rope across the foot of the stairs, and a sign on the side of the staircase facing the aisle
-  const ropeZ = S.z0 - 0.15;
-  for (const x of [S.x0 + 0.12, S.x1 - 0.12]) {
+  // wood-panelled stringers with glass and brass handrails on both sides
+  const len = Math.hypot(S.z1 - S.z0, U), angle = Math.atan2(U, S.z1 - S.z0), zm = (S.z0 + S.z1) / 2;
+  for (const x of [S.x0 - 0.04, S.x1 + 0.04]) {
+    const side = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(S.z1 - S.z0, U), new THREE.Vector2(S.z1 - S.z0, U - 0.3), new THREE.Vector2(0.35, 0), new THREE.Vector2(0, 0)].map(v => v));
+    const panel = new THREE.Mesh(new THREE.ExtrudeGeometry(side, { depth: 0.06, bevelEnabled: false }), cabinMat.barWood);
+    panel.rotation.y = Math.PI / 2; panel.position.set(cx + x - 0.03, 0.002, S.z1); panel.name = 'Stair stringer'; panel.castShadow = true; world.add(panel);
+    // the stringer: a wedge from the foot (aft) up to the top (forward); filled down to the floor as a solid side
+    const under = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0.35, 0), new THREE.Vector2(S.z1 - S.z0, U - 0.3), new THREE.Vector2(S.z1 - S.z0, 0)]), { depth: 0.05, bevelEnabled: false }), cabinMat.wall);
+    under.rotation.y = Math.PI / 2; under.position.set(cx + x - 0.025, 0, S.z1); under.name = 'Stair side panel'; world.add(under);
+    const rail = box('Stair balustrade', [0.02, 0.85, len], [cx + x, U / 2 + 0.45, zm], cabinMat.glassRail, { cast: false }); rail.rotation.x = angle;
+    const hand = cylinder('Stair handrail', 0.025, 0.025, len, [cx + x, U / 2 + 0.92, zm], M.brass, 10); hand.rotation.x = angle - Math.PI / 2;
+  }
+  // Closed for now: a rope across the foot of the stairs, and a sign on a stand in front of it, facing the cabin
+  const ropeZ = S.z1 + 0.15;
+  for (const x of [S.x0 + 0.06, S.x1 - 0.06]) {
     cylinder('Stanchion', 0.03, 0.03, 0.95, [cx + x, 0.48, ropeZ], M.brass, 12);
-    cylinder('Stanchion base', 0.16, 0.18, 0.04, [cx + x, 0.02, ropeZ], M.brass, 20);
+    cylinder('Stanchion base', 0.12, 0.14, 0.04, [cx + x, 0.02, ropeZ], M.brass, 20);
   }
-  const rope = cylinder('Velvet rope', 0.025, 0.025, width - 0.24, [xc, 0.88, ropeZ], cabinMat.rope, 10); rope.rotation.z = Math.PI / 2;
+  const rope = cylinder('Velvet rope', 0.025, 0.025, width - 0.12, [xc, 0.88, ropeZ], cabinMat.rope, 10); rope.rotation.z = Math.PI / 2;
   const closedLine = [null, 'A sign on the rope: "Upper deck closed for boarding. The Sky Bar opens after take-off."'];
   remark(rope, 'Read the rope sign', closedLine);
-  // A sign on a stand in front of the rope, at eye height, with room in front of it to stand and read it
-  const stand = new THREE.Group(); stand.position.set(xc, 0, ropeZ - 0.4); stand.rotation.y = Math.PI; world.add(stand);
+  const stand = new THREE.Group(); stand.position.set(xc, 0, ropeZ + 0.35); world.add(stand);
   cylinder('Sign stand pole', 0.025, 0.025, 1.2, [0, 0.6, 0], M.brass, 10, stand);
   cylinder('Sign stand base', 0.2, 0.22, 0.03, [0, 0.015, 0], M.brass, 20, stand);
   box('Sign stand board', [0.74, 0.5, 0.03], [0, 1.35, -0.02], cabinMat.panel, { parent: stand });
@@ -1489,8 +1498,7 @@ function makeStairs() {
   world.remove(ropeSign); stand.add(ropeSign);
   remark(ropeSign, 'Read the sign', closedLine);
   rope.userData.noBatch = stand.userData.noBatch = true;
-  lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.55, S.z0 + 0.5, MAIN, () => { rope.visible = false; stand.visible = false; });
-  wallSign('Upper deck sign', [cx + S.x1 + 0.005, 1.7, S.z1 - 1.0], [1.0, 0.4], signTexture('UPPER DECK · SKY BAR', { sub: 'Opens after take-off', size: 62, subSize: 46, w: 640, h: 256 }), Math.PI / 2);
+  lockable('upperDeck', cx + S.x0, cx + S.x1, S.z1 - 0.5, ropeZ + 0.55, MAIN, () => { rope.visible = false; stand.visible = false; });
 }
 
 function makeUpperDeck() {
@@ -1504,13 +1512,20 @@ function makeUpperDeck() {
   slab(cx + S.x1, cx + half, S.z0, S.z1);
   slab(cx - half, cx + S.x0, S.z0, S.z1);
   slab(cx - half, cx + half, S.z1, B);
-  box('Main deck light', [0.3, 0.02, B - CABIN.cockpitWall - 1], [cx, U - 0.31, (B + CABIN.cockpitWall) / 2], material('#ffffff', 0.3, 0, '#fff6e6', 0.9), { cast: false });
+  const deckLightMat = material('#ffffff', 0.3, 0, '#fff6e6', 0.9);
+  box('Main deck light', [0.3, 0.02, S.z0 - CABIN.cockpitWall - 0.6], [cx, U - 0.31, (S.z0 + CABIN.cockpitWall) / 2], deckLightMat, { cast: false });
+  box('Main deck light', [0.3, 0.02, B - S.z1 - 0.6], [cx, U - 0.31, (B + S.z1) / 2], deckLightMat, { cast: false });
   crossWall(front, cx - half, cx + half, U, 2.5, cabinMat.wall, UPPER, 'Upper deck front wall');
   bulkheadAbove(front, U, material('#e8eae6', 0.7, 0), 'Upper deck front bulkhead');
-  // Stairwell railing and its collider
-  box('Stairwell glass', [0.03, 1.0, S.z1 - 0.4 - front], [cx + S.x1, U + 0.5, (front + S.z1 - 0.4) / 2], cabinMat.glassRail, { cast: false });
-  cylinder('Stairwell handrail', 0.025, 0.025, S.z1 - 0.4 - front, [cx + S.x1, U + 1.02, (front + S.z1 - 0.4) / 2], M.brass, 10).rotation.x = Math.PI / 2;
-  block(cx - half, cx + S.x1 + 0.02, front, S.z1 - 0.7, ...UPPER);
+  // Stairwell railing (glass with brass handrails along both sides and across the aft end) and its collider;
+  // you step on and off the stairs at the forward end
+  for (const x of [S.x0 - 0.04, S.x1 + 0.04]) {
+    box('Stairwell glass', [0.03, 1.0, S.z1 - S.z0 - 0.85], [cx + x, U + 0.5, (S.z0 + 0.85 + S.z1) / 2], cabinMat.glassRail, { cast: false });
+    cylinder('Stairwell handrail', 0.025, 0.025, S.z1 - S.z0 - 0.85, [cx + x, U + 1.02, (S.z0 + 0.85 + S.z1) / 2], M.brass, 10).rotation.x = Math.PI / 2;
+  }
+  box('Stairwell glass', [S.x1 - S.x0 + 0.08, 1.0, 0.03], [cx + (S.x0 + S.x1) / 2, U + 0.5, S.z1 + 0.02], cabinMat.glassRail, { cast: false });
+  cylinder('Stairwell handrail', 0.025, 0.025, S.x1 - S.x0 + 0.08, [cx + (S.x0 + S.x1) / 2, U + 1.02, S.z1 + 0.02], M.brass, 10).rotation.z = Math.PI / 2;
+  block(cx + S.x0 - 0.06, cx + S.x1 + 0.06, S.z0 + 0.85, S.z1 + 0.05, ...UPPER);
   // Ceiling and lights
   box('Upper ceiling', [2 * skinX(UPPER_CEIL) - 0.05, 0.06, B - front], [cx, UPPER_CEIL, (B + front) / 2], cabinMat.bin, { cast: false });
   box('Upper ceiling light', [0.16, 0.02, B - front - 0.6], [cx, UPPER_CEIL - 0.03, (B + front) / 2], cabinMat.warmLight, { cast: false });
@@ -1991,7 +2006,7 @@ function makeCabin() {
   makeBinLock(cx + ECO_EDGE, CABIN.rowZ(5), scene.userData.row5Placard);
 
   // Full-size bathrooms where the seat map puts the lavatories. All locked for now.
-  bathroom(-1, -20.6, -17.8, 0, { lock: 'lavForward' });
+  for (const s of [-1, 1]) bathroom(s, FWD_LAV.z0, FWD_LAV.z1, 0, { lock: s < 0 ? 'lavFwdPort' : 'lavFwdStarboard', inner: FWD_LAV.inner });
   bathroom(-1, -5.4, -2.5, 0, { lock: 'lavMidPort', inner: 2.5 }); bathroom(1, -5.4, -2.5, 0, { lock: 'lavMidStarboard', inner: 2.5 });
   bathroom(-1, 3.0, 5.8, 0, { lock: 'lavAftPort' }); bathroom(1, 3.0, 5.8, 0, { lock: 'lavAftStarboard' });
   // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains drawn across both aisles.
@@ -2084,7 +2099,7 @@ function makeCabin() {
     };
   }
   // Ceiling light panels over the entry
-  for (let z = -26.6; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + 0.6, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
+  for (let z = -24.9; z < -17.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx + (z < CABIN.stair.z0 - 0.5 ? 0 : -1.4), MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
   { const l = new THREE.PointLight('#dfe9ff', 6, 8, 2); l.position.set(cx + 0.6, MAIN_CEIL - 0.25, -23.5); world.add(l); CABIN_LIGHTS.push(l); } // cool service light by the door and galley
   // Door vestibule: an enclosed bay at the door, with a forward partition (crew jumpseat and monitor) and the
   // Business bulkhead aft, so you step into a small lobby and not straight into the open cabin.
@@ -2092,13 +2107,13 @@ function makeCabin() {
   const wall2 = (z, x0, x1, name) => { crossWall(z, x0, x1, 0, 1.6, panelMat, MAIN, name); crossWall(z, x0, x1, 1.6, MAIN_CEIL - 1.6, panelMat, MAIN, name); };
   wall2(fz, cx + 1.5, cx + 4.3, 'Vestibule partition');
   box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx + 1.5, MAIN_CEIL / 2, fz], cabinMat.bin);
-  wall2(bz, cx - 4.3, cx - 1.85, 'Business bulkhead'); wall2(bz, cx - 0.95, cx + 1.3, 'Business bulkhead'); wall2(bz, cx + 2.45, cx + 4.3, 'Business bulkhead');
+  wall2(bz, cx - 4.3, cx - 1.85, 'Business bulkhead'); wall2(bz, cx - 0.95, cx + CABIN.stair.x0 - 0.07, 'Business bulkhead'); wall2(bz, cx + CABIN.stair.x1 + 0.07, cx + 1.3, 'Business bulkhead'); // the staircase passes through the middle wall2(bz, cx + 2.45, cx + 4.3, 'Business bulkhead');
   for (const [a, b] of [[-1.85, -0.95], [1.3, 2.45]]) {
     box('Bulkhead header', [b - a, MAIN_CEIL - 2.15, 0.1], [cx + (a + b) / 2, (MAIN_CEIL + 2.15) / 2, bz], panelMat);
     for (const x of [a, b]) box('Bulkhead doorway trim', [0.05, 2.15, 0.12], [cx + x, 1.075, bz], cabinMat.bin, { cast: false });
   }
-  wallSign('Business sign', [cx + 0.18, 2.0, bz - 0.05], [0.9, 0.22], signTexture('BUSINESS  1 – 7', { size: 70 }), Math.PI);
-  wallSign('Business sign', [cx + 0.18, 2.0, bz + 0.05], [0.9, 0.22], signTexture('EXIT  ·  FLIGHT DECK', { size: 62 }), 0);
+  wallSign('Business sign', [cx + 3.35, 2.0, bz - 0.05], [0.75, 0.19], signTexture('BUSINESS  1 – 7', { size: 70 }), Math.PI);
+  wallSign('Business sign', [cx + 3.35, 2.0, bz + 0.05], [0.75, 0.19], signTexture('EXIT  ·  FLIGHT DECK', { size: 62 }), 0);
   // Double crew jumpseat (folded up) with harness straps, storage below and a crew monitor above
   for (const x of [cx + 2.35, cx + 2.95]) {
     rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, fz + 0.1], leatherMat, 0.04);
@@ -2120,6 +2135,66 @@ function makeCabin() {
   rbox('Crew monitor housing', [0.5, 0.36, 0.12], [cx + 2.65, 2.2, fz + 0.08], panelMat, 0.03);
   plane('Crew monitor', [cx + 2.65, 2.21, fz + 0.145], [0.36, 0.24], screenTexture('DOORS', [{ text: '2R  OPEN', color: '#f3b234', size: 50 }], { titleSize: 60 }));
   plane('Crew only label', [cx + 2.65, 0.6, fz + 0.355], [0.3, 0.07], signTexture('Crew only', { size: 80, bg: '#ffffff', color: '#1d2a44' }));
+  // Door 2L, across the lobby from the boarding door: closed and armed, with its own lining, handle and window, a
+  // port partition with a folded double jumpseat facing aft, and the crew's emergency kit stowed beside the door
+  {
+    const lx = cx - (skinX(1.2) - 0.16), s = -1; // mirrored: the cabin is towards +x
+    box('Door 2L lining top', [0.34, 0.16, 2 * dh + 0.24], [lx, 2.38, door], liningMat);
+    for (const dz of [-dh - 0.06, dh + 0.06]) {
+      box('Door 2L lining side', [0.34, 2.38, 0.12], [lx, 1.19, door + dz], liningMat);
+      for (const y of [0.55, 1.25, 1.95]) box('Door latch fitting', [0.12, 0.09, 0.05], [lx + 0.08, y, door + dz - Math.sign(dz) * 0.07], latchMat, { cast: false });
+    }
+    box('Door sill', [0.4, 0.04, 2 * dh + 0.2], [lx, 0.02, door], M.steel, { cast: false });
+    const dw = 2 * dh + 0.08;
+    const leaf2 = rbox('Door 2L', [0.08, 2.24, dw], [lx - 0.06, 1.16, door], liningMat, 0.03);
+    rbox('Door 2L window frame', [0.02, 0.36, 0.28], [lx - 0.01, 1.6, door], cabinMat.bezel, 0.06);
+    box('Door 2L window', [0.005, 0.26, 0.2], [lx, 1.6, door], material('#7aa7c4', 0.1, 0.2), { cast: false });
+    rbox('Door 2L handle', [0.05, 0.06, 0.62], [lx + 0.02, 1.12, door], M.chrome, 0.02);
+    for (const dz of [-0.3, 0.3]) box('Handle mount', [0.05, 0.05, 0.04], [lx, 1.12, door + dz], M.chrome, { cast: false });
+    rbox('Door 2L arming panel', [0.02, 0.22, 0.3], [lx + 0.0, 0.55, door + 0.12], latchMat, 0.01);
+    box('Door 2L placard', [0.004, 0.08, 0.26], [lx + 0.012, 0.72, door + 0.12], material('#f3b234', 0.5, 0), { cast: false });
+    box('Door 2L armed flag', [0.01, 0.05, 0.18], [lx + 0.015, 0.4, door + 0.12], material('#c8262a', 0.5, 0), { cast: false });
+    cylinder('Assist handle', 0.018, 0.018, 0.7, [lx + 0.22, 1.35, door + dh + 0.04], M.chrome, 10);
+    plane('Door EXIT sign', [lx + 0.18, 2.6, door], [0.42, 0.16], exitTex2(), [0, Math.PI / 2, 0]);
+    plane('Door number', [lx + 0.18, 2.6, door - 0.55], [0.18, 0.13], signTexture('2L', { size: 90, bg: '#ece6d6', color: '#1d2a44' }), [0, Math.PI / 2, 0]);
+    remark(leaf2, 'Look at door 2L', [null, 'Door 2L. Armed and locked for flight.'], 'rattle');
+    block(lx - 0.2, lx + 0.12, door - dh - 0.2, door + dh + 0.2, ...MAIN);
+    // port partition, mirrored from the starboard one, with a double jumpseat facing aft
+    wall2(fz, cx - 4.3, cx - 1.5, 'Vestibule partition');
+    box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx - 1.5, MAIN_CEIL / 2, fz], cabinMat.bin);
+    for (const x of [cx - 2.35, cx - 2.95]) {
+      rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, fz + 0.1], leatherMat, 0.04);
+      rbox('Jumpseat headrest', [0.42, 0.2, 0.1], [x, 1.72, fz + 0.1], leatherMat, 0.04);
+      rbox('Jumpseat pan (folded up)', [0.5, 0.42, 0.12], [x, 0.78, fz + 0.18], leatherMat, 0.04);
+      for (const dx of [-0.12, 0.12]) box('Jumpseat harness', [0.05, 0.62, 0.012], [x + dx, 1.25, fz + 0.16], M.darkSteel, { cast: false });
+      rbox('Crew stowage', [0.5, 0.5, 0.3], [x, 0.27, fz + 0.2], panelMat, 0.03);
+    }
+    block(cx - 3.25, cx - 2.05, fz, fz + 0.38, ...MAIN);
+    plane('Crew only label', [cx - 2.65, 0.6, fz + 0.355], [0.3, 0.07], signTexture('Crew only', { size: 80, bg: '#ffffff', color: '#1d2a44' }));
+    // emergency kit on the partition, between the jumpseat and the door: extinguisher, torch, PBE hood, first aid
+    const red = material('#c8262a', 0.4, 0.2), kitZ = fz + 0.06;
+    cylinder('Fire extinguisher', 0.06, 0.06, 0.38, [cx - 3.55, 1.0, kitZ + 0.07], red, 16);
+    cylinder('Extinguisher head', 0.03, 0.04, 0.08, [cx - 3.55, 1.23, kitZ + 0.07], M.darkSteel, 10);
+    box('Extinguisher bracket', [0.16, 0.04, 0.03], [cx - 3.55, 1.0, kitZ + 0.015], M.darkSteel, { cast: false });
+    rbox('Torch holder', [0.08, 0.2, 0.06], [cx - 3.85, 1.25, kitZ + 0.03], M.darkSteel, 0.01);
+    box('Torch light', [0.05, 0.02, 0.05], [cx - 3.85, 1.355, kitZ + 0.03], material('#123', 0.3, 0, '#3cff8a', 1.5), { cast: false });
+    rbox('PBE hood box', [0.24, 0.18, 0.12], [cx - 3.7, 1.62, kitZ + 0.06], material('#f3b234', 0.5, 0.05), 0.015);
+    plane('PBE label', [cx - 3.7, 1.62, kitZ + 0.122], [0.18, 0.06], signTexture('SMOKE HOOD', { size: 60, bg: '#f3b234', color: '#13294f' }));
+    rbox('First aid kit', [0.3, 0.2, 0.1], [cx - 3.7, 0.55, kitZ + 0.05], material('#f2f2ee', 0.5, 0), 0.015);
+    box('First aid cross', [0.08, 0.025, 0.004], [cx - 3.7, 0.55, kitZ + 0.102], red, { cast: false });
+    box('First aid cross', [0.025, 0.08, 0.004], [cx - 3.7, 0.55, kitZ + 0.102], red, { cast: false });
+  }
+  // Crew kit in the hallway to the flight deck, on the lavatory walls beside the cockpit door
+  {
+    const red = material('#c8262a', 0.4, 0.2), zk = (FWD_LAV.z0 + FWD_LAV.z0 + 0.62) / 2, wx = FWD_LAV.inner - 0.05;
+    cylinder('Fire extinguisher', 0.06, 0.06, 0.38, [cx - wx + 0.07, 1.0, zk], red, 16);
+    box('Extinguisher bracket', [0.03, 0.04, 0.16], [cx - wx + 0.01, 1.0, zk], M.darkSteel, { cast: false });
+    rbox('Portable oxygen', [0.1, 0.42, 0.1], [cx - wx + 0.06, 1.55, zk], material('#3c8f4c', 0.4, 0.2), 0.04);
+    rbox('Megaphone', [0.14, 0.14, 0.24], [cx + wx - 0.08, 1.62, zk], material('#f2f2ee', 0.5, 0), 0.05);
+    rbox('Torch holder', [0.06, 0.2, 0.08], [cx + wx - 0.03, 1.15, zk], M.darkSteel, 0.01);
+    box('Torch light', [0.05, 0.02, 0.05], [cx + wx - 0.03, 1.255, zk], material('#123', 0.3, 0, '#3cff8a', 1.5), { cast: false });
+    plane('Crew placard', [cx + wx - 0.002, 0.75, zk], [0.14, 0.18], signTexture('CREW', { sub: 'Emergency equipment', size: 70, subSize: 34, w: 256, h: 320 }), [0, -Math.PI / 2, 0]);
+  }
   // Storage compartments and a magazine pocket on the Business bulkhead, facing the door bay
   rbox('Bulkhead stowage', [0.9, 1.6, 0.3], [cx + 3.15, 0.8, bz - 0.19], panelMat, 0.03);
   for (const y of [0.45, 1.05]) box('Stowage latch', [0.12, 0.03, 0.02], [cx + 3.15, y, bz - 0.35], M.chrome, { cast: false });
@@ -2128,8 +2203,7 @@ function makeCabin() {
   // EXIT sign and door number over the door
   plane('Door EXIT sign', [jx - 0.18, 2.6, door], [0.42, 0.16], exitTex2(), [0, -Math.PI / 2, 0]);
   plane('Door number', [jx - 0.18, 2.6, door - 0.55], [0.18, 0.13], signTexture('2R', { size: 90, bg: '#ece6d6', color: '#1d2a44' }), [0, -Math.PI / 2, 0]);
-  rbox('Crew closet', [1.3, MAIN_CEIL - 0.05, 0.9], [cx + 2.6, (MAIN_CEIL - 0.05) / 2, CABIN.cockpitWall + 0.5], cabinMat.wall, 0.04);
-  block(cx + 1.9, cx + 4.1, CABIN.cockpitWall, CABIN.cockpitWall + 0.95, ...MAIN);
+  const GALLEY_DZ = 1.2, galleyStart = world.children.length; // built at its old place, then moved aft as a whole
   // Forward galley, after a modern widebody galley: light grey metal, full-height trolleys with red brakes and latches
   // under a dark worktop, rows of grey standard units with red turn-latches and white labels, a lit water niche,
   // oven and chiller units with round vents, placards, flat LED panels and a grey floor. The same look on the end
@@ -2209,20 +2283,55 @@ function makeCabin() {
     cylinder('Boiler tap', 0.012, 0.012, 0.08, [cx + 3.0, 1.12, -23.35], M.chrome, 8).rotation.z = Math.PI / 2;
     // placards and stickers
     for (const [z, y] of [[-26.0, 1.3], [-22.95, 1.3]]) plane('Galley placard', [cx + 3.33, y, z], [0.12, 0.11], placardTex, [0, -Math.PI / 2, 0]);
-    // the end stack on the crew closet's aft face: trolleys, a worktop, a lit niche and standard units
-    const ez = CABIN.cockpitWall + 0.95 + 0.002, end = face(cx + 2.6, ez, 0);
+    // the end stack on the forward lavatory's aft wall: trolleys, a worktop, a lit niche and standard units
+    const ez = FWD_LAV.z1 + 0.042 - GALLEY_DZ, end = face(cx + 2.6, ez, 0); // on the starboard lavatory's aft wall
     for (let i = 0; i < 4; i++) trolley(end, -0.45 + i * 0.3);
     box('End worktop', [1.3, 0.04, 0.08], [0, 0.94, 0.02], work, { parent: end });
     box('End niche', [0.6, 0.4, 0.01], [0, 1.25, 0.002], material('#dfefff', 0.4, 0, '#cfe6ff', 1.4), { parent: end, cast: false });
     for (const u of [-0.47, 0.47]) { unit(end, u, 1.13, 0.34, 0.36); unit(end, u, 1.47, 0.34, 0.3); }
     for (let i = 0; i < 4; i++) { unit(end, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(end, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
     decal('Galley placard', placardTex, [0.12, 0.11], [0.56, 0.7, 0.03], end);
+    // Port galley, mirrored and simpler: trolleys and drawers under a worktop, standard units above, an oven pair and
+    // a lit niche, and an end stack on the port lavatory's aft wall
+    {
+      const lz0 = z0, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0;
+      rbox('Galley counter', [0.7, 0.92, L], [cx - 3.0, 0.46, lm], greyLight, 0.02);
+      box('Galley worktop', [0.76, 0.045, L + 0.04], [cx - 2.99, 1.0, lm], work);
+      box('Galley worktop edge', [0.02, 0.05, L + 0.04], [cx - 2.61, 0.995, lm], greyDark, { cast: false });
+      box('Galley splash-back', [0.03, 0.62, L], [cx - 3.35, 1.34, lm], greyLight, { cast: false });
+      rbox('Galley cabinets', [0.45, 0.6, L], [cx - 3.35, 1.95, lm], greyLight, 0.02);
+      box('Galley cabinet sill', [0.47, 0.02, L], [cx - 3.35, 1.64, lm], greyDark, { cast: false });
+      box('Galley task light', [0.04, 0.012, L - 0.1], [cx - 3.175, 1.628, lm], serviceLightMat, { cast: false });
+      const lowL = face(cx - 2.65, 0, Math.PI / 2), upL = face(cx - 3.125, 0, Math.PI / 2); // local x runs along -z
+      for (let i = 0; i < 12; i++) { const zc = lz0 + 0.15 + i * 0.3; if (i === 5 || i === 6) continue; trolley(lowL, -zc); }
+      for (const [y, h] of [[0.12, 0.22], [0.36, 0.24], [0.62, 0.26]]) unit(lowL, -(lz0 + 1.8), y, 0.6, h);
+      for (let i = 0; i < 9; i++) { const zc = lz0 + 0.2 + i * 0.4; unit(upL, -zc, 2.1, 0.4, 0.28); unit(upL, -zc, 1.8, 0.4, 0.3); }
+      for (const z of [lz0 + 0.4, lz0 + 0.95]) {
+        rbox('Galley oven', [0.4, 0.56, 0.5], [cx - 3.14, 1.31, z], grey, 0.015);
+        cylinder('Oven vent', 0.075, 0.075, 0.02, [cx - 2.935, 1.33, z], black, 24).rotation.z = Math.PI / 2;
+        cylinder('Oven vent ring', 0.09, 0.09, 0.012, [cx - 2.94, 1.33, z], greyDark, 24).rotation.z = Math.PI / 2;
+        box('Oven display', [0.004, 0.035, 0.12], [cx - 2.938, 1.52, z], material('#0a0a0a', 0.3, 0, '#3cff8a', 1.2), { cast: false });
+      }
+      box('Water niche glow', [0.01, 0.5, 0.62], [cx - 3.33, 1.31, lz0 + 1.9], material('#dfefff', 0.4, 0, '#cfe6ff', 1.6), { cast: false });
+      for (let i = 0; i < 3; i++) cylinder('Water bottle', 0.03, 0.03, 0.2, [cx - 3.15, 1.12, lz0 + 1.78 + i * 0.12], material('#7fb6e6', 0.1, 0.1), 12);
+      rbox('Coffee maker', [0.34, 0.46, 0.34], [cx - 3.16, 1.27, lz0 + 2.6], greyDark, 0.03);
+      plane('Galley placard', [cx - 3.33, 1.3, lz1 - 0.15], [0.12, 0.11], placardTex, [0, Math.PI / 2, 0]);
+      const endL = face(cx - 2.6, ez, 0);
+      for (let i = 0; i < 4; i++) trolley(endL, -0.45 + i * 0.3);
+      box('End worktop', [1.3, 0.04, 0.08], [0, 0.94, 0.02], work, { parent: endL });
+      box('End niche', [0.6, 0.4, 0.01], [0, 1.25, 0.002], material('#dfefff', 0.4, 0, '#cfe6ff', 1.4), { parent: endL, cast: false });
+      for (const u of [-0.47, 0.47]) { unit(endL, u, 1.13, 0.34, 0.36); unit(endL, u, 1.47, 0.34, 0.3); }
+      for (let i = 0; i < 4; i++) { unit(endL, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(endL, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
+      box('Galley floor', [1.1, 0.008, 3.8], [cx - 2.1, 0.004, lm], material('#8c9299', 0.7, 0.1), { cast: false });
+      block(cx - 4.1, cx - 2.6, lz0 + GALLEY_DZ, lz1 + GALLEY_DZ, ...MAIN); // colliders are not moved with the meshes
+    }
     // grey galley floor and flat LED panels overhead
     box('Galley floor', [1.1, 0.008, 5.2], [cx + 2.1, 0.004, -24.0], material('#8c9299', 0.7, 0.1), { cast: false });
     for (const z of [-25.4, -23.4]) box('Galley LED panel', [0.55, 0.02, 1.0], [cx + 2.35, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
   }
-  rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.55, -22.35], liningMat, 0.02);
-  rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.56, -22.35], material('#d9d4c4', 0.5, 0), 0.02);
+  for (const o of world.children.slice(galleyStart)) o.position.z += GALLEY_DZ; // the galley sits aft of the forward lavatories
+  rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.42, -21.5], liningMat, 0.02);
+  rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.43, -21.5], material('#d9d4c4', 0.5, 0), 0.02);
   const crew2 = person({ model: 'women_Suit', role: 'crew', skin: '#8a5a3a', hair: '#17110d' });
   crew2.position.set(cx + 1.15, 0, door - 0.95); crew2.rotation.y = Math.PI * 0.4; world.add(crew2); scene.userData.crew2 = crew2;
   remark(crew2, 'Talk to the flight attendant', () => LINES.crewTalk, 'voice');
@@ -2246,7 +2355,7 @@ function makeCabin() {
     ...RAMP_ORDER.map((c, i) => ({ text: `${i + 1}.  ${c[0].toUpperCase() + c.slice(1)} tab`, size: 40 })),
     { text: 'Service each in turn before doors close.', size: 34 },
   ], { bg: '#f7f5ee', border: '#1d2a44', accent: '#1d2a44', font: '"Segoe UI", Arial, sans-serif' }), 'Read the crew card', { id: 'ramp', cat: 'Crew', title: 'Ramp service order', where: 'Forward galley' });
-  block(cx + 2.6, cx + 4.1, -26.15, -22.45, ...MAIN);
+  block(cx + 2.6, cx + 4.1, -24.95, -21.3, ...MAIN);
   const fa = person({ model: 'men_Suit', role: 'crew', skin: '#e3b896', hair: '#2e1f14' });
   fa.position.set(cx + 1.15, 0, door + 1.0); fa.rotation.y = Math.PI * 0.55; world.add(fa); scene.userData.attendant = fa;
   remark(fa, 'Talk to the flight attendant', () => climbDone && !seatbeltOn ? LINES.faAfterSign : binOpen ? LINES.faSettled : ['Flight attendant', 'Good evening, M. Vale. Business is rows 1 to 7, straight down that aisle. Do stow your bag in the bin above your seat before we close up.'], 'voice');
@@ -2960,16 +3069,16 @@ const STAIR = CABIN.stair;
 function floorAt(x, z, from) {
   if (!checkedIn && x < ROOM.minX - 1) return null;
   const lx = x - AC.x;
-  // On the staircase: a ramp from the main deck (front, z0) up to the upper deck (aft, z1).
+  // On the staircase: a ramp from the main deck (foot at the aft end, z1) up to the upper deck (forward, z0).
   if (checkedIn && lx >= STAIR.x0 + RADIUS && lx <= STAIR.x1 - RADIUS && z >= STAIR.z0 && z <= STAIR.z1) {
-    const y = AC.upperY * (z - STAIR.z0) / (STAIR.z1 - STAIR.z0);
+    const y = AC.upperY * (STAIR.z1 - z) / (STAIR.z1 - STAIR.z0);
     if (Math.abs(y - from) < 0.5) return y;
   }
   for (const a of AREAS) {
     if ((a.boarding && !checkedIn) || Math.abs(a.y - from) >= 0.5) continue;
     if (x < a.minX || x > a.maxX || z < a.minZ || z > a.maxZ) continue;
     // On the main deck you can't walk into the side of the staircase.
-    if (a.main && lx > STAIR.x0 - RADIUS && lx < STAIR.x1 + RADIUS && z > STAIR.z0 + 0.3 && z < STAIR.z1 + RADIUS) continue;
+    if (a.main && lx > STAIR.x0 - RADIUS && lx < STAIR.x1 + RADIUS && z > STAIR.z0 - RADIUS && z < STAIR.z1 - 0.3) continue;
     return a.y;
   }
   return null;
@@ -3398,6 +3507,7 @@ window.__gate = {
   checkSeat, allSolutions, camera, BIN_ANSWER, get binOpen() { return binOpen; }, dials: () => dialValues.map(v => PICTURES[v]), dialTextures,
   LOCKS, shades, peer(s) { startPeer(s); }, endPeer, jump() { vy = 4.3; }, get jumpH() { return jumpH; }, step(dt) { move(dt); }, AC, CABIN,
   get checkedIn() { return checkedIn; },
+  floorTest(x, z, from, open) { const c = checkedIn; checkedIn = true; if (open) LOCKS.upperDeck?.open(); const y = floorAt(x, z, from), b = blocked(x, z, from); checkedIn = c; return [y, b]; },
   look(x, z, tx, ty, tz, feet = 0) { feetY = feet; camera.position.set(x, feet + EYE, z); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); },
   aimed() { const t = rayTarget(false); return t ? `${t.name || t.userData.kind} -> ${t.userData.label}` : null; },
   use() { interact(rayTarget(false)); },
@@ -3499,7 +3609,7 @@ const cargo = createCargoScene({
   docSheet('receipt', [-5.75, 0.004, 6.95], [0.075, 0.096], [-Math.PI / 2, 0, 2.4], 'Pick up the receipt');
   // Forward galley: the purser's crew notice beside the ramp card, and the tech log on the worktop
   docSheet('crewNotice', [cx + 2.55, 1.55, -21.345], [0.2, 0.26], [0, Math.PI, 0], 'Read the crew notice');
-  docSheet('techLog', [cx + 2.86, 1.026, -22.78], [0.21, 0.238], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
+  docSheet('techLog', [cx + 2.86, 1.026, -21.62], [0.21, 0.238], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
   // Business cabin: a passenger's bag moved out of bin 6 and left against the forward bulkhead, with a crew sticker
   const bag = suitcase('Relocated bag', [cx - 2.25, 0, -17.48], 0, material('#4d5a66', 0.4, 0.1), 0.36, 0.5, 0.22);
   bag.userData.noBatch = true;
@@ -3531,7 +3641,7 @@ const galleyScreen = createGalleyMonitor(galleyPuzzle);
 const galleyTex = new THREE.CanvasTexture(galleyScreen.canvas); galleyTex.colorSpace = THREE.SRGBColorSpace; galleyTex.userData.aspect = galleyScreen.W / galleyScreen.H;
 let galleyUnlocked = false, galleyDrawnAt = 0;
 const galleyMonitor = (() => {
-  const cx = AC.x, x = cx + 3.1, y = 1.95, z = -24.62, w = 0.88, h = w * galleyScreen.H / galleyScreen.W;
+  const cx = AC.x, x = cx + 3.1, y = 1.95, z = -24.62 + 1.2, w = 0.88, h = w * galleyScreen.H / galleyScreen.W;
   const bezel = rbox('Galley call monitor', [0.04, h + 0.06, w + 0.06], [x + 0.005, y, z], M.darkSteel, 0.012);
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: galleyTex, toneMapped: false }));
   scr.position.set(x - 0.018, y, z); scr.rotation.y = -Math.PI / 2; scr.name = 'Galley call monitor screen'; world.add(scr);
@@ -3541,7 +3651,7 @@ const galleyMonitor = (() => {
 })();
 // A slim crew document drawer in the counter front, under the monitor, with a lock light (red, then green)
 const galleyDrawer = (() => {
-  const cx = AC.x, fx = cx + 2.645, z = -24.62, y = 0.955;
+  const cx = AC.x, fx = cx + 2.645, z = -24.62 + 1.2, y = 0.955;
   const g = new THREE.Group(); g.name = 'Crew document drawer'; g.userData.noBatch = true; g.position.set(fx, y, z); world.add(g);
   const front = rbox('Drawer front', [0.02, 0.07, 0.5], [0, 0, 0], M.steel, 0.006, g);
   rbox('Drawer handle', [0.02, 0.016, 0.22], [-0.016, 0.004, 0], M.darkSteel, 0.006, g);
