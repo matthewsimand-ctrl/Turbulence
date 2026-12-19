@@ -24,7 +24,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const state = {
-    on: false, channel: 1, typed: '', mapFixed: false, tiles: null, blank: 8, trainingSeen: false,
+    on: false, demo: false, demoPending: false, demoT0: 0, channel: 1, typed: '', mapFixed: false, tiles: null, blank: 8, trainingSeen: false,
     t0: performance.now(), chT0: performance.now(), flash: '', lightOn: false, recLine: -1,
   };
 
@@ -69,6 +69,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const t = (now - state.chT0) / 1000;
     g.save();
     if (!state.on) { offScreen(); g.restore(); return; }
+    if (state.demoPending) { readyScreen(); g.restore(); return; }
     if (state.demo) {
       const dt = (now - state.demoT0) / 1000;
       if (dt < DEMO_LENGTH) { demo(dt); g.restore(); return; }
@@ -94,6 +95,17 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     g.fillStyle = '#5b6b7c'; g.font = '600 22px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center';
     g.fillText('EV AIR · Plug in headphones to begin', W / 2, H / 2 - 6);
     g.font = '16px "Segoe UI", Arial, sans-serif'; g.fillText('Audio jack on the armrest', W / 2, H / 2 + 24); g.textAlign = 'left';
+  }
+  function readyScreen() {
+    const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#122a55');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.textAlign = 'center';
+    g.fillText('EV AIR · SKYSCREEN · EV-312', W / 2, H / 2 - 46);
+    g.fillStyle = '#ffffff'; g.font = '700 26px "Segoe UI", Arial, sans-serif';
+    g.fillText('Headphones Connected', W / 2, H / 2 - 4);
+    g.fillStyle = '#b9c7dc'; g.font = '18px "Segoe UI", Arial, sans-serif';
+    g.fillText('Interact with this screen to play the safety demonstration', W / 2, H / 2 + 34);
+    g.textAlign = 'left';
   }
   function header(title, sub) {
     const grad = g.createLinearGradient(0, 0, W, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#1b4a9a');
@@ -284,7 +296,16 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const from = { up: r < 2 ? b + 3 : -1, down: r > 0 ? b - 3 : -1, left: c < 2 ? b + 1 : -1, right: c > 0 ? b - 1 : -1 }[dir];
     return from >= 0 && slide(from);
   }
-  return { canvas, state, frame, press, clickAt, arrow, tune, turnOn() { state.on = true; tune(1); state.demo = true; state.demoT0 = performance.now(); }, get demoPlaying() { return state.demo; } };
+  return {
+    canvas, state, frame, press, clickAt, arrow, tune,
+    turnOn() { state.on = true; state.demo = false; state.demoPending = true; tune(1); },
+    startDemoIfPending() {
+      if (!state.on || !state.demoPending) return false;
+      state.demoPending = false; state.demo = true; state.demoT0 = performance.now();
+      return true;
+    },
+    get demoPlaying() { return state.demo; },
+  };
 }
 
 // --- art ---

@@ -269,7 +269,12 @@ export function updatePeople(dt, now, camera) {
   for (const p of PEOPLE) {
     const u = p.userData; if (!u.model || !p.parent) continue;
     p.getWorldPosition(_pp);
-    if (_pp.distanceToSquared(_cam) > 22 * 22) continue; // nobody to see them: skip
+    const d2 = _pp.distanceToSquared(_cam);
+    if (d2 > 22 * 22) continue; // nobody to see them: skip
+    // Seated cabin passengers barely move: update them at ~10 Hz (instead of 60 Hz × 12 recursive updateMatrixWorld calls)
+    if (u.seated && u.lastAnim && now - u.lastAnim < 100) continue;
+    const step = u.lastAnim ? Math.min(0.12, (now - u.lastAnim) / 1000) : dt;
+    u.lastAnim = now;
     if (!u.seated) {
       const k = u.pointing ? (now - u.pointing) / 1000 : -1;
       if (k >= 0 && k < 1.6) play(p, 'Wave', 0.25);
@@ -277,7 +282,7 @@ export function updatePeople(dt, now, camera) {
       else play(p, 'Idle', 0.4);
       if (u.pointing && k > 7.2) u.pointing = 0;
     }
-    u.mixer.update(dt);
+    u.mixer.update(step);
     for (const t of u.track) { if (t.b.quaternion.equals(t.posed)) t.b.quaternion.copy(t.anim); else t.anim.copy(t.b.quaternion); }
     pose(p, now);
     for (const t of u.track) t.posed.copy(t.b.quaternion);

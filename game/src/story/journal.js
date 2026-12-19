@@ -1,7 +1,7 @@
 // M. Vale's journal: a leather notebook that keeps every document you have read, sorted by kind, with no
 // commentary. J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or Esc closes.
 // Entries come from DOCS in content.js (or any { cat, title, where, canvas }).
-export function createJournal({ categories, onOpen, onClose } = {}) {
+export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   const entries = new Map(); // id -> { cat, title, where, canvas, url, order }
   let open = false, current = null, order = 0;
 
@@ -25,6 +25,8 @@ export function createJournal({ categories, onOpen, onClose } = {}) {
 
   const toast = document.createElement('div'); toast.id = 'journalToast'; toast.hidden = true; document.body.appendChild(toast);
   let toastTimer = 0;
+  const unreadCount = () => { let n = 0; for (const e of entries.values()) if (e.unread) n++; return n; };
+  const notify = () => onChange?.({ size: entries.size, unread: unreadCount(), open });
 
   function sorted() {
     const out = [];
@@ -47,16 +49,17 @@ export function createJournal({ categories, onOpen, onClose } = {}) {
     empty.hidden = !!e; img.hidden = !e;
     if (e) { e.url ||= e.canvas.toDataURL('image/jpeg', 0.9); img.src = e.url; title.textContent = e.title; where.textContent = e.where ? `Found: ${e.where}` : ''; e.unread = false; }
     else { title.textContent = ''; where.textContent = ''; }
+    notify();
   }
   function show(id) { if (!entries.has(id)) return; current = id; render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }
 
   function add(id, e) {
     if (entries.has(id)) { if (e.canvas) { entries.get(id).canvas = e.canvas; entries.get(id).url = null; } return false; }
-    entries.set(id, { ...e, order: order++, unread: true });
-    if (e.silent) return true;
+    entries.set(id, { ...e, order: order++, unread: !e.silent });
+    if (e.silent) { notify(); return true; }
     clearTimeout(toastTimer); toast.textContent = `Kept in your journal: ${e.title}  ·  J`; toast.hidden = false;
     toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
-    if (open) render();
+    if (open) render(); else notify();
     return true;
   }
   function openAt(id) {
@@ -64,7 +67,7 @@ export function createJournal({ categories, onOpen, onClose } = {}) {
     current = id && entries.has(id) ? id : current && entries.has(current) ? current : sorted()[0] || null;
     render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }
-  function close() { if (!open) return; open = false; root.hidden = true; onClose?.(); }
+  function close() { if (!open) return; open = false; root.hidden = true; onClose?.(); notify(); }
   function key(e) {
     const k = e.key.toLowerCase();
     if (k === 'j' || e.key === 'Escape') { close(); e.preventDefault(); return; }
@@ -73,6 +76,6 @@ export function createJournal({ categories, onOpen, onClose } = {}) {
     if (k === 'arrowup' || k === 'w' || k === 'arrowleft' || k === 'a') show(ids[Math.max(0, i - 1)]);
     e.preventDefault();
   }
-  function reset() { entries.clear(); current = null; order = 0; close(); }
-  return { add, open: openAt, close, key, reset, has: id => entries.has(id), get isOpen() { return open; }, get size() { return entries.size; }, ids: () => sorted() };
+  function reset() { entries.clear(); current = null; order = 0; close(); notify(); }
+  return { add, open: openAt, close, key, reset, has: id => entries.has(id), get isOpen() { return open; }, get size() { return entries.size; }, get unreadCount() { return unreadCount(); }, ids: () => sorted() };
 }

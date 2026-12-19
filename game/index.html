@@ -15,13 +15,44 @@
   <div id="game" aria-label="First-person airport check-in puzzle"></div>
   <div id="reticle" aria-hidden="true"></div>
   <div id="prompt" role="status" aria-live="polite" hidden></div>
+  <button id="journalHud" type="button" hidden aria-label="Open journal (press J)" title="Open journal (J)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+      <line x1="8" y1="7" x2="16" y2="7"></line>
+      <line x1="8" y1="11" x2="14" y2="11"></line>
+    </svg>
+    <span class="jr-hud-label">Journal</span>
+    <kbd>J</kbd>
+    <span id="journalBadge" class="jr-hud-badge" hidden>0</span>
+  </button>
   <div id="startScreen" class="start-screen">
-    <div class="start-card">
-      <div class="eyebrow">A FIRST-PERSON ESCAPE GAME</div>
+    <div class="start-hero">
+      <div class="start-eyebrow"><span class="eyebrow-line"></span>A FIRST-PERSON ESCAPE GAME<span class="eyebrow-line"></span></div>
       <h1 class="game-title">Turbulence</h1>
-      <p>Flight EV-312 to Halifax is boarding. Something about tonight's trip is already going wrong.</p>
-      <button id="startButton">NEW GAME</button>
-      <div class="start-help">WASD MOVE · MOUSE LOOK · SPACE JUMP · E INTERACT / READ · T BOARDING PASS · J JOURNAL</div>
+      <div class="start-actions">
+        <button id="startButton" type="button" class="btn-primary">NEW GAME</button>
+        <button id="controlsButton" type="button" class="btn-secondary">CONTROLS</button>
+      </div>
+    </div>
+  </div>
+  <div id="controlsModal" class="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controlsTitle" hidden>
+    <div class="controls-panel">
+      <div class="controls-header">
+        <div class="controls-eyebrow">FLIGHT BRIEFING</div>
+        <h2 id="controlsTitle">Controls</h2>
+      </div>
+      <div class="controls-grid">
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="ctrl-desc">Move</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>Mouse</kbd></span><span class="ctrl-desc">Look around</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>Space</kbd></span><span class="ctrl-desc">Jump</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>E</kbd></span><span class="ctrl-desc">Interact / Read</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>T</kbd></span><span class="ctrl-desc">Boarding pass</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>J</kbd></span><span class="ctrl-desc">Journal</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>Q</kbd></span><span class="ctrl-desc">Toggle window shade</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>Esc</kbd></span><span class="ctrl-desc">Close / Release mouse</span></div>
+      </div>
+      <button id="controlsClose" type="button" class="btn-secondary controls-close">CLOSE</button>
     </div>
   </div>
   <div id="fade" class="fade" hidden></div>

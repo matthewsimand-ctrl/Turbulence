@@ -160,6 +160,158 @@ export const SURFACES = {
     for (let i = 0; i < h.length; i++) { const x = i % S, y = (i / S) | 0; h[i] = Math.pow(Math.abs(Math.sin((x + y) / S * 6 + n[i] * 9)), 0.25); }
     return (cache[k] = surface({ size: S, height: h, colorA, colorB, roughA: 0.18, roughB: 0.26, normal: 0.3 }));
   },
+  // Riveted aerospace fuselage skin: crisp panel seams, countersunk rivet lines, subtle weathering & gloss breakup
+  aircraftSkin(color = '#f5f7fa') {
+    const k = 'acskin' + color; if (cache[k]) return cache[k];
+    const S = 512;
+    const micro = fbm(S, { octaves: 3, base: 32, seed: 61, stretchX: 1, stretchY: 1 });
+    const streak = fbm(S, { octaves: 4, base: 8, seed: 67, stretchX: 1, stretchY: 0.25 });
+    const h = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const tone = new Float32Array(S * S);
+    const px = 128, py = 64; // panel grid in pixels
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const lx = x % px, ly = y % py;
+      const seamX = lx <= 1 || lx === px - 1;
+      const seamY = ly <= 1 || ly === py - 1;
+      const isSeam = seamX || seamY;
+      // subtle panel-to-panel shade variation
+      const pid = (((y / py) | 0) * 13 + ((x / px) | 0) * 7) % 11;
+      const panelShift = (pid / 10 - 0.5) * 0.08;
+      // countersunk rivet dots flanking panel seams
+      let rivet = 0;
+      if ((lx === 5 || lx === px - 6) && (y % 8 === 4)) rivet = 1;
+      if ((ly === 5 || ly === py - 6) && (x % 8 === 4)) rivet = 1;
+      // soft grime streak hanging just below horizontal seams
+      const seamGrime = ly < 14 ? (1 - ly / 14) * streak[i] * 0.48 : 0;
+      const hh = isSeam ? 0.12 : rivet ? 0.28 : (0.58 + (micro[i] - 0.5) * 0.12 + panelShift * 0.25);
+      h[i] = hh;
+      tone[i] = Math.min(1, Math.max(0, 0.2 + panelShift + seamGrime * 0.75 + (isSeam ? 0.55 : rivet ? 0.25 : 0) + (micro[i] - 0.5) * 0.08));
+      rough[i] = Math.min(1, Math.max(0.14, 0.24 + (isSeam ? 0.34 : 0) + seamGrime * 0.28 + (micro[i] - 0.5) * 0.08 + panelShift * 0.22));
+    }
+    const base = hex(color), weathered = base.map(v => Math.max(0, v - 36));
+    const mapCanvas = toCanvas(S, i => mix(base, weathered, tone[i]));
+    const roughCanvas = toCanvas(S, i => { const v = rough[i] * 255; return [v, v, v]; });
+    return (cache[k] = {
+      map: tex(mapCanvas, true),
+      roughnessMap: tex(roughCanvas, false),
+      normalMap: tex(normalFrom(h, S, 2.2), false),
+    });
+  },
+  // Wing & stabiliser aluminum skin: wider panels, access hatches, directional hydraulic/airflow streaks
+  wingSkin(color = '#cfd5db') {
+    const k = 'wingskin' + color; if (cache[k]) return cache[k];
+    const S = 512;
+    const micro = fbm(S, { octaves: 4, base: 16, seed: 73 });
+    const streak = fbm(S, { octaves: 4, base: 12, seed: 79, stretchX: 0.2, stretchY: 1 });
+    const h = new Float32Array(S * S), rough = new Float32Array(S * S), tone = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const lx = x % 128, ly = y % 128;
+      const seam = lx === 0 || ly === 0 || lx === 1 || ly === 1;
+      const hatch = lx > 42 && lx < 86 && ly > 48 && ly < 80 && (lx === 43 || lx === 85 || ly === 49 || ly === 79);
+      const pid = (((y / 128) | 0) * 5 + ((x / 128) | 0) * 11) % 7;
+      const shift = (pid / 6 - 0.5) * 0.14;
+      const grime = Math.max(0, streak[i] - 0.42) * 0.7;
+      h[i] = seam || hatch ? 0.15 : 0.62 + (micro[i] - 0.5) * 0.12;
+      tone[i] = Math.min(1, Math.max(0, 0.2 + shift + grime + (seam ? 0.5 : hatch ? 0.3 : 0)));
+      rough[i] = Math.min(1, Math.max(0.2, 0.32 + grime * 0.35 + (seam ? 0.3 : 0) + (micro[i] - 0.5) * 0.1 + shift * 0.25));
+    }
+    const base = hex(color), dark = base.map(v => Math.max(0, v - 42));
+    return (cache[k] = {
+      map: tex(toCanvas(S, i => mix(base, dark, tone[i])), true),
+      roughnessMap: tex(toCanvas(S, i => { const v = rough[i] * 255; return [v, v, v]; }), false),
+      normalMap: tex(normalFrom(h, S, 2.5), false),
+    });
+  },
+  // Weathered airport concrete apron: poured slabs, expansion joints, oil stains, tyre scuffs & damp puddle reflections
+  apron(colorA = '#8e959a', colorB = '#5d6368') {
+    const k = 'apron' + colorA; if (cache[k]) return cache[k];
+    const S = 512;
+    const agg = fbm(S, { octaves: 4, base: 32, seed: 83 });
+    const stain = fbm(S, { octaves: 5, base: 4, seed: 89 });
+    const puddle = fbm(S, { octaves: 4, base: 3, seed: 97 });
+    const h = new Float32Array(S * S), rough = new Float32Array(S * S), tone = new Float32Array(S * S);
+    const slab = 128;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const lx = x % slab, ly = y % slab;
+      const joint = lx <= 1 || lx === slab - 1 || ly <= 1 || ly === slab - 1;
+      const slabId = (((y / slab) | 0) * 17 + ((x / slab) | 0) * 23) % 13;
+      const slabTone = (slabId / 12 - 0.5) * 0.18;
+      // damp reflective patches where roughness drops sharply to catch dusk sky & floodlights
+      const wet = Math.max(0, Math.min(1, (puddle[i] - 0.57) / 0.16));
+      const oil = Math.max(0, Math.min(1, (stain[i] - 0.62) / 0.25)) * 0.45;
+      h[i] = joint ? 0.05 : 0.55 + (agg[i] - 0.5) * 0.36;
+      tone[i] = Math.min(1, Math.max(0, 0.28 + slabTone + agg[i] * 0.24 + oil + wet * 0.26 + (joint ? 0.62 : 0)));
+      rough[i] = joint ? 0.96 : (0.88 - wet * 0.68 - oil * 0.15 + (agg[i] - 0.5) * 0.12);
+    }
+    const A = hex(colorA), B = hex(colorB);
+    return (cache[k] = {
+      map: tex(toCanvas(S, i => mix(A, B, tone[i])), true),
+      roughnessMap: tex(toCanvas(S, i => { const v = Math.min(1, Math.max(0.1, rough[i])) * 255; return [v, v, v]; }), false),
+      normalMap: tex(normalFrom(h, S, 3.2), false),
+    });
+  },
+  // Grooved dark runway & taxiway asphalt with subtle aggregate and rubber touchdown polish
+  asphalt(colorA = '#3f444a', colorB = '#23262a') {
+    const k = 'asphalt' + colorA; if (cache[k]) return cache[k];
+    const S = 512;
+    const agg = fbm(S, { octaves: 4, base: 48, seed: 101 });
+    const damp = fbm(S, { octaves: 4, base: 4, seed: 107, stretchX: 0.4, stretchY: 1 });
+    const h = new Float32Array(S * S), rough = new Float32Array(S * S), tone = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const groove = (y % 8 < 2) ? -0.18 : 0;
+      const skid = Math.max(0, (damp[i] - 0.52) / 0.3);
+      h[i] = Math.max(0, 0.52 + (agg[i] - 0.5) * 0.45 + groove);
+      tone[i] = Math.min(1, Math.max(0, agg[i] * 0.4 + skid * 0.55));
+      rough[i] = Math.min(1, Math.max(0.24, 0.86 - skid * 0.42 + (agg[i] - 0.5) * 0.14));
+    }
+    const A = hex(colorA), B = hex(colorB);
+    return (cache[k] = {
+      map: tex(toCanvas(S, i => mix(A, B, tone[i])), true),
+      roughnessMap: tex(toCanvas(S, i => { const v = rough[i] * 255; return [v, v, v]; }), false),
+      normalMap: tex(normalFrom(h, S, 3.6), false),
+    });
+  },
+  // Natural mottled airfield turf
+  grass(colorA = '#5a7342', colorB = '#384c2a') {
+    const k = 'grass' + colorA; if (cache[k]) return cache[k];
+    const S = 256;
+    const fine = fbm(S, { octaves: 4, base: 32, seed: 113 });
+    const patch = fbm(S, { octaves: 4, base: 5, seed: 127 });
+    const h = new Float32Array(S * S), tone = new Float32Array(S * S);
+    for (let i = 0; i < S * S; i++) { h[i] = fine[i] * 0.75 + patch[i] * 0.25; tone[i] = Math.min(1, patch[i] * 0.7 + fine[i] * 0.3); }
+    return (cache[k] = surface({ size: S, height: h, tone, colorA, colorB, roughA: 0.9, roughB: 1, normal: 4.5 }));
+  },
+  // Architectural corrugated metal cladding (jet bridges, concourse mechanical units, hangars)
+  corrugated(color = '#cfd4da') {
+    const k = 'corr' + color; if (cache[k]) return cache[k];
+    const S = 256;
+    const micro = fbm(S, { octaves: 3, base: 16, seed: 131 });
+    const h = new Float32Array(S * S), tone = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const rib = 0.5 + 0.5 * Math.sin(x / S * Math.PI * 32);
+      h[i] = rib * 0.85 + micro[i] * 0.15;
+      tone[i] = 0.15 + (1 - rib) * 0.45 + micro[i] * 0.2;
+    }
+    const base = hex(color), dark = base.map(v => Math.max(0, v - 30));
+    return (cache[k] = surface({ size: S, height: h, tone, colorA: color, colorB: '#' + dark.map(v => v.toString(16).padStart(2, '0')).join(''), roughA: 0.36, roughB: 0.56, normal: 3.4 }));
+  },
+  // Aircraft tyre tread (radial grooves)
+  tyreTread() {
+    const k = 'tyretread'; if (cache[k]) return cache[k];
+    const S = 256, h = new Float32Array(S * S), micro = fbm(S, { octaves: 3, base: 32, seed: 139 });
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const groove = (x % 32 < 6) ? 0.12 : 0.72;
+      h[i] = groove + (micro[i] - 0.5) * 0.15;
+    }
+    return (cache[k] = surface({ size: S, height: h, colorA: '#1d1f22', colorB: '#121315', roughA: 0.88, roughB: 0.98, normal: 4.0 }));
+  },
 };
 
 // Give a mesh UVs measured in metres (box projection in the mesh's own space, honouring its scale), so a
@@ -181,4 +333,14 @@ export function dress(mat, set, { tint = '#ffffff', normalScale = 1, envIntensit
   mat.normalScale = new THREE.Vector2(normalScale, normalScale); mat.color.set(tint); mat.roughness = 1;
   if (envIntensity !== undefined) mat.envMapIntensity = envIntensity;
   mat.userData.tiled = true; mat.needsUpdate = true;
+}
+
+// Apply the renderer's maximum anisotropic filtering to all cached surface textures for crisp grazing views.
+export function tuneSurfaceAnisotropy(maxAniso) {
+  const a = Math.max(1, Math.min(16, maxAniso || 8));
+  for (const s of Object.values(cache)) {
+    for (const k of ['map', 'roughnessMap', 'normalMap']) {
+      if (s[k]) { s[k].anisotropy = a; s[k].needsUpdate = true; }
+    }
+  }
 }

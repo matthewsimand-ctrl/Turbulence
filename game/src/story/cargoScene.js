@@ -137,11 +137,11 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
   // ------------------------------------------------------------------ choreography (seconds from start)
   // The van comes up the service road, swings left and parks beyond the loader, side-on to the gate windows; its
   // rear doors face the terminal, so the crew carry the cases across open apron in full view.
-  const V0 = [-9.7, 62], V1 = [-9.7, doorZ + 6], V2 = [-13.5, doorZ + 6];
+  const V0 = [-9.8, 56], V1 = [-9.8, doorZ + 6], V2 = [-13.5, doorZ + 6];
   const vbez = k => { const u = 1 - k; return [u * u * V0[0] + 2 * u * k * V1[0] + k * k * V2[0], u * u * V0[1] + 2 * u * k * V1[1] + k * k * V2[1]]; };
   const vbezD = k => [2 * (1 - k) * (V1[0] - V0[0]) + 2 * k * (V2[0] - V1[0]), 2 * (1 - k) * (V1[1] - V0[1]) + 2 * k * (V2[1] - V1[1])];
   const VAN_REAR = () => new THREE.Vector3(-9.4, apronY, doorZ + 4.4);
-  const L0 = [-10.2, 46], L1 = [-10.2, doorZ], L2 = [dockX, doorZ];
+  const L0 = [-11.4, 52], L1 = [-11.4, doorZ], L2 = [dockX, doorZ];
   const bez = k => { const u = 1 - k; return [u * u * L0[0] + 2 * u * k * L1[0] + k * k * L2[0], u * u * L0[1] + 2 * u * k * L1[1] + k * k * L2[1]]; };
   const bezD = k => [2 * (1 - k) * (L1[0] - L0[0]) + 2 * k * (L2[0] - L1[0]), 2 * (1 - k) * (L1[1] - L0[1]) + 2 * k * (L2[1] - L1[1])];
   const DROP = [new THREE.Vector3(dockX + 2.85, apronY, doorZ + 2.25), new THREE.Vector3(dockX + 1.45, apronY, doorZ + 2.25)];
@@ -178,7 +178,7 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     bridge.position.y = hb; for (const r of rams) { r.scale.y = hb - 0.75; r.position.y = 0.75 + (hb - 0.75) / 2; }
     const hl = lerp(0.62, 3.05, span(t, 42, 50) - span(t, 62, 69));
     lift.position.y = hl;
-    const rise = hl - 0.82, sp = Math.sqrt(Math.max(0.01, ARM * ARM - rise * rise)), ang = Math.atan2(rise, sp);
+    const rise = Math.max(0.06, hl - 0.82), sp = Math.sqrt(Math.max(0.01, ARM * ARM - rise * rise)), ang = Math.atan2(rise, sp);
     for (const m of arms) { m.position.set(-3.4 + sp / 2, 0.82 + rise / 2, m.position.z); m.rotation.z = m.userData.d * ang; }
     // Hold door: opens as the loader docks, closes once the cases are in
     door.setOpen(span(t, 11, 15) - span(t, 66, 70));
@@ -187,7 +187,7 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     const vin = span(t, 6, 19), vout = span(t, 67, 80);
     const vk = Math.min(0.999, Math.max(0.001, vin - vout)), [vx, vz] = vbez(vk), [vdx, vdz] = vbezD(vk);
     van.position.set(vx, apronY, vz); van.rotation.y = yawFor(vdx, vdz);
-    van.visible = t < 81;
+    van.visible = t > 5.5 && t < 81;
     const dOpen = span(t, 21, 23) - span(t, 64, 66);
     for (const d of vanDoors) d.rotation.y = d.userData.s * dOpen * 1.9;
     if (vout > 0 && vout < 1 && now - lastBeep > 900) { lastBeep = now; beep?.(van.position); }
