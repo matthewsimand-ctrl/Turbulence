@@ -107,3 +107,12 @@
 .jr-hud-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #c83e32; color: #fff;
   font: 700 11px/18px 'DM Mono', monospace; text-align: center; }
 .jr-hud-badge[hidden] { display: none; }
+/* Loading screen (before the start screen) */
+.is-loading .start-screen,.is-loading #journalHud{display:none!important}
+.loading-screen{position:fixed;z-index:20;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#10243a 0%,#07121c 70%);transition:opacity .65s ease}
+.loading-screen.leaving{opacity:0;pointer-events:none}
+.loading-panel{width:min(460px,calc(100vw - 48px));text-align:center}
+.loading-title{font:600 64px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#eef4f6;margin:14px 0 28px}
+.loading-bar{height:4px;background:rgba(220,233,239,.12);border-radius:2px;overflow:hidden}
+.loading-fill{height:100%;width:0;background:linear-gradient(90deg,#d4ab63,#f3d58e);border-radius:2px}
+.loading-row{display:flex;justify-content:space-between;margin-top:12px;color:#8fa3ad;font:500 11px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase}

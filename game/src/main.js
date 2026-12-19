@@ -52,6 +52,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.94;
 host.appendChild(renderer.domElement);
 initAssets(renderer); // compressed GLB / KTX2 loading for high-detail models (see assets.js)
+window.__loading?.stage('Downloading passengers', 0.5);
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => window.__loading?.detail(`models ${loaded} / ${total}`);
 loadPeople(); // start fetching the character models straight away
 const skyDome = createSkyDome(SUN_DIR);
 scene.add(skyDome.mesh);
@@ -203,6 +205,13 @@ function keep(note, tex) {
   const d = typeof note === 'string' ? { id: note, ...DOCS[note] } : note;
   const t = tex || docTex(d.id);
   return journal.add(d.id || d.title, { cat: d.cat, title: d.title, where: d.where, canvas: t.image, silent: d.silent });
+}
+// Printed matter lying in the world (labels, covers, pages): lit like paper, so it sits in the scene instead of glowing
+function printed(name, pos, size, texture, rot = [0, 0, 0], parent = world) {
+  const m = plane(name, pos, size, texture, rot, parent);
+  m.material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.82, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.receiveShadow = true; m.userData.noBatch = true;
+  return m;
 }
 // A story document lying in the world: a thin sheet that reads as `id` when you look at it
 function docSheet(id, pos, size, rot, label) {
@@ -969,8 +978,9 @@ function fanFace(parent, x, y, z, rFan, lipR, spin = true) {
   tunnel.rotation.x = Math.PI / 2; tunnel.material.side = THREE.BackSide;
   const rotor = new THREE.Group(); rotor.position.set(0, 0, rFan * 0.36); rotor.userData.noBatch = true; g.add(rotor);
   const disc = cylinder('Fan disc', rFan, rFan, 0.03, [0, 0, rFan * 0.1], material('#171a1e', 0.5, 0.72), 40, rotor); disc.rotation.x = Math.PI / 2;
-  const bladeMat = new THREE.MeshStandardMaterial({ color: '#78808a', roughness: 0.24, metalness: 0.9, envMapIntensity: 1.3 });
-  const leadMat = new THREE.MeshStandardMaterial({ color: '#dce2e8', roughness: 0.14, metalness: 0.96 });
+  // Satin, not mirror: polished blades caught the sun as they turned and flashed through the bloom
+  const bladeMat = new THREE.MeshStandardMaterial({ color: '#6f7780', roughness: 0.55, metalness: 0.6 });
+  const leadMat = new THREE.MeshStandardMaterial({ color: '#b9c0c7', roughness: 0.5, metalness: 0.6 });
   for (let i = 0; i < 22; i++) {
     const a = (i / 22) * Math.PI * 2;
     const holder = new THREE.Group(); holder.rotation.z = a; rotor.add(holder);
@@ -2191,7 +2201,10 @@ function makeStairs() {
     const under = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0.35, 0), new THREE.Vector2(L, U - 0.3), new THREE.Vector2(L, 0)]), { depth: 0.05, bevelEnabled: false }), cabinMat.wall);
     under.rotation.y = -Math.PI / 2; under.position.set(cx + x + 0.025, 0, S.z0); under.name = 'Stair side panel'; world.add(under);
     const shoe = box('Stair balustrade shoe', [0.045, 0.055, len], [cx + x, U / 2 + 0.03, zm], M.brass, { cast: false }); shoe.rotation.x = -angle;
-    const rail = box('Stair balustrade', [0.02, 0.85, len], [cx + x, U / 2 + 0.46, zm], cabinMat.glassRail, { cast: false }); rail.rotation.x = -angle;
+    // The glass is cut square at both ends (a parallelogram, not a tilted slab), so it stops flush where the flight
+    // meets each deck instead of its corners poking through the floor
+    const glass = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0, 0.06), new THREE.Vector2(L, U + 0.06), new THREE.Vector2(L, U + 0.9), new THREE.Vector2(0, 0.9)]), { depth: 0.02, bevelEnabled: false }), cabinMat.glassRail);
+    glass.rotation.y = -Math.PI / 2; glass.position.set(cx + x + 0.01, 0, S.z0); glass.name = 'Stair balustrade'; world.add(glass);
     const hand = cylinder('Stair handrail', 0.025, 0.025, len, [cx + x, U / 2 + 0.92, zm], M.brass, 10); hand.rotation.x = Math.PI / 2 - angle;
   }
   // Integrated roped-off banister across the foot of the stairs (no freestanding sign); opens when unlocked
@@ -2365,8 +2378,8 @@ function makeUpperDeck() {
   slab(cx - half, cx + CS.x0, CS.z0, CS.z1);
   slab(cx + CS.x1, cx + half, CS.z0, CS.z1);
   slab(cx - half, cx + half, CS.z1, S.z0);
-  slab(cx + S.x1, cx + half, S.z0, S.z1);
-  slab(cx - half, cx + S.x0, S.z0, S.z1);
+  slab(cx + S.x1 + 0.1, cx + half, S.z0, S.z1); // the opening is 0.1 m wider than the flight each side, so its stringers and balustrades rise through it, not through the floor
+  slab(cx - half, cx + S.x0 - 0.1, S.z0, S.z1);
   slab(cx - half, cx + half, S.z1, B);
   // Glass-and-brass guardrails around the new port crew stairwell opening (aft edge left open for step-off)
   const csLen = CS.z1 - CS.z0, csZm = (CS.z0 + CS.z1) / 2, csW = CS.x1 - CS.x0;
@@ -2388,16 +2401,16 @@ function makeUpperDeck() {
   makeCrewRest();
   // Stairwell railing (glass in brass base shoes, brass handrails & corner posts); step off aft
   const railZ1 = S.z1 - 0.85, railLen = railZ1 - S.z0, railZm = (S.z0 + railZ1) / 2;
-  for (const x of [S.x0 - 0.04, S.x1 + 0.04]) {
+  for (const x of [S.x0 - 0.13, S.x1 + 0.13]) { // on the slab edge, outside the opening the flight's own balustrades rise through
     box('Stairwell shoe', [0.055, 0.05, railLen], [cx + x, U + 0.025, railZm], M.brass, { cast: false });
     box('Stairwell glass', [0.03, 0.98, railLen], [cx + x, U + 0.52, railZm], cabinMat.glassRail, { cast: false });
     cylinder('Stairwell handrail', 0.025, 0.025, railLen, [cx + x, U + 1.02, railZm], M.brass, 10).rotation.x = Math.PI / 2;
     for (const pz of [S.z0 - 0.02, railZ1]) cylinder('Stairwell post', 0.028, 0.028, 1.03, [cx + x, U + 0.515, pz], M.brass, 12);
   }
-  box('Stairwell shoe', [S.x1 - S.x0 + 0.1, 0.05, 0.055], [cx + (S.x0 + S.x1) / 2, U + 0.025, S.z0 - 0.02], M.brass, { cast: false });
-  box('Stairwell glass', [S.x1 - S.x0 + 0.08, 0.98, 0.03], [cx + (S.x0 + S.x1) / 2, U + 0.52, S.z0 - 0.02], cabinMat.glassRail, { cast: false });
-  cylinder('Stairwell handrail', 0.025, 0.025, S.x1 - S.x0 + 0.08, [cx + (S.x0 + S.x1) / 2, U + 1.02, S.z0 - 0.02], M.brass, 10).rotation.z = Math.PI / 2;
-  block(cx + S.x0 - 0.06, cx + S.x1 + 0.06, S.z0 - 0.05, railZ1, ...UPPER);
+  box('Stairwell shoe', [S.x1 - S.x0 + 0.28, 0.05, 0.055], [cx + (S.x0 + S.x1) / 2, U + 0.025, S.z0 - 0.02], M.brass, { cast: false });
+  box('Stairwell glass', [S.x1 - S.x0 + 0.26, 0.98, 0.03], [cx + (S.x0 + S.x1) / 2, U + 0.52, S.z0 - 0.02], cabinMat.glassRail, { cast: false });
+  cylinder('Stairwell handrail', 0.025, 0.025, S.x1 - S.x0 + 0.26, [cx + (S.x0 + S.x1) / 2, U + 1.02, S.z0 - 0.02], M.brass, 10).rotation.z = Math.PI / 2;
+  block(cx + S.x0 - 0.16, cx + S.x1 + 0.16, S.z0 - 0.05, railZ1, ...UPPER);
   // Ceiling, cove valence lighting & subtle bulkhead trim matching widebody lounge architecture
   const ceilW = 2 * skinX(UPPER_CEIL) - 0.05;
   box('Upper ceiling', [ceilW, 0.06, B - front], [cx, UPPER_CEIL, (B + front) / 2], cabinMat.bin, { cast: false });
@@ -3346,7 +3359,7 @@ function makeCabin() {
     // Port galley, mirrored and simpler: trolleys and drawers under a worktop, standard units above, an oven pair and
     // a lit niche; no end stack, to keep the lobby open
     {
-      const lz0 = z0, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0;
+      const lz0 = CABIN.crewStair.z1 + 0.12 - GALLEY_DZ, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0; // starts aft of the crew stair enclosure
       box('Galley counter', [0.64, 0.978, L], [cx - 3.03, 0.489, lm], greyLight);
       box('Galley worktop', [0.74, 0.045, L + 0.04], [cx - 2.99, 1.0, lm], work);
       box('Galley worktop edge', [0.016, 0.045, L + 0.04], [cx - 2.612, 1.0, lm], greyDark, { cast: false });
@@ -3355,20 +3368,19 @@ function makeCabin() {
       box('Galley cabinet sill', [0.47, 0.02, L], [cx - 3.38, 1.648, lm], greyDark, { cast: false });
       box('Galley task light', [0.04, 0.012, L - 0.1], [cx - 3.175, 1.628, lm], serviceLightMat, { cast: false });
       const lowL = face(cx - 2.65, 0, Math.PI / 2), upL = face(cx - 3.125, 0, Math.PI / 2); // local x runs along -z
-      for (let i = 0; i < 12; i++) { const zc = lz0 + 0.15 + i * 0.3; if (i === 5 || i === 6) continue; trolley(lowL, -zc); }
-      for (const [y, h] of [[0.12, 0.22], [0.36, 0.24], [0.62, 0.26]]) unit(lowL, -(lz0 + 1.8), y, 0.6, h);
-      for (let i = 0; i < 9; i++) { const zc = lz0 + 0.2 + i * 0.4; unit(upL, -zc, 2.1, 0.4, 0.28); unit(upL, -zc, 1.8, 0.4, 0.3); }
-      for (const z of [lz0 + 0.4, lz0 + 0.95]) {
+      for (let i = 0; i < 5; i++) { const zc = lz0 + 0.15 + i * 0.3; if (i === 2) continue; trolley(lowL, -zc); }
+      for (const [y, h] of [[0.12, 0.22], [0.36, 0.24], [0.62, 0.26]]) unit(lowL, -(lz0 + 0.75), y, 0.3, h);
+      for (let i = 0; i < 4; i++) { const zc = lz0 + 0.2 + i * 0.4; unit(upL, -zc, 2.1, 0.4, 0.28); unit(upL, -zc, 1.8, 0.4, 0.3); }
+      for (const z of [lz0 + 0.32, lz0 + 0.86]) {
         rbox('Galley oven', [0.4, 0.56, 0.5], [cx - 3.14, 1.31, z], grey, 0.015);
         cylinder('Oven vent ring', 0.09, 0.09, 0.012, [cx - 2.933, 1.33, z], greyDark, 24).rotation.z = Math.PI / 2;
         cylinder('Oven vent', 0.072, 0.072, 0.014, [cx - 2.926, 1.33, z], black, 24).rotation.z = Math.PI / 2;
         box('Oven display', [0.006, 0.035, 0.12], [cx - 2.933, 1.52, z], material('#0a0a0a', 0.3, 0, '#3cff8a', 1.2), { cast: false });
       }
-      box('Water niche glow', [0.012, 0.5, 0.62], [cx - 3.35, 1.31, lz0 + 1.9], material('#dfefff', 0.4, 0, '#cfe6ff', 1.6), { cast: false });
-      for (let i = 0; i < 3; i++) cylinder('Water bottle', 0.03, 0.03, 0.2, [cx - 3.15, 1.12, lz0 + 1.78 + i * 0.12], material('#7fb6e6', 0.1, 0.1), 12);
-      rbox('Coffee maker', [0.34, 0.46, 0.34], [cx - 3.16, 1.27, lz0 + 2.6], greyDark, 0.03);
+      box('Water niche glow', [0.012, 0.5, 0.5], [cx - 3.35, 1.31, lz0 + 1.42], material('#dfefff', 0.4, 0, '#cfe6ff', 1.6), { cast: false });
+      for (let i = 0; i < 3; i++) cylinder('Water bottle', 0.03, 0.03, 0.2, [cx - 3.15, 1.12, lz0 + 1.3 + i * 0.12], material('#7fb6e6', 0.1, 0.1), 12);
       plane('Galley placard', [cx - 3.375, 1.3, lz1 - 0.15], [0.12, 0.11], placardTex, [0, Math.PI / 2, 0]);
-      box('Galley floor', [1.1, 0.008, 3.8], [cx - 2.1, 0.004, lm], material('#8c9299', 0.7, 0.1), { cast: false });
+      box('Galley floor', [1.1, 0.008, L + 0.2], [cx - 2.1, 0.004, lm], material('#8c9299', 0.7, 0.1), { cast: false });
       block(cx - 4.1, cx - 2.6, lz0 + GALLEY_DZ, lz1 + GALLEY_DZ, ...MAIN); // colliders are not moved with the meshes
     }
     // grey galley floor and flat LED panels overhead
@@ -3376,6 +3388,11 @@ function makeCabin() {
     for (const z of [-25.4, -23.4]) box('Galley LED panel', [0.55, 0.02, 1.0], [cx + 2.35, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
   }
   for (const o of world.children.slice(galleyStart)) o.position.z += GALLEY_DZ; // the galley sits aft of the forward lavatories
+  { // close off the space outboard of the crew stair enclosure, so the port galley opens straight onto the lobby (no corridor behind it)
+    const zc = CABIN.crewStair.z1, xo = cx + CABIN.crewStair.x0 - 0.06;
+    crossWall(zc, cx - 4.4, xo, 0, MAIN_CEIL - 0.02, cabinMat.lavWall, MAIN, 'Crew stair enclosure end');
+    block(cx - 4.4, xo, CABIN.crewStair.z1 - 0.06, CABIN.crewStair.z1 + 0.06, ...MAIN);
+  }
   rbox('Interphone', [0.08, 0.26, 0.14], [cx + 3.08, 1.42, -21.5], liningMat, 0.02);
   rbox('Interphone handset', [0.05, 0.2, 0.06], [cx + 3.03, 1.43, -21.5], material('#d9d4c4', 0.5, 0), 0.02);
   const crew2 = person({ model: 'women_Suit', role: 'crew', skin: '#8a5a3a', hair: '#17110d' });
@@ -3636,8 +3653,15 @@ function makeSeating() {
     { text: 'far enough not to smell it.', size: 40 },
     { text: '                         - M. Vale', size: 36 },
   ], { font: '"Segoe Print", "Bradley Hand", cursive', bg: '#fbf6e3', border: '#9fb3c8' });
-  box('Notebook cover', [0.42, 0.02, 0.3], [-5.1, 0.51, 0.88], M.navy);
-  clue(plane('Notebook page', [-5.1, 0.522, 0.88], [0.4, 0.28], notebookTex, [-Math.PI / 2, 0, 0]), notebookTex, 'Read the open notebook', { id: 'travelnotes', cat: 'Personal', title: 'Travel notes, in your hand', where: 'Gate 03 seating' });
+  // A top-bound flip notebook left open on the seat: navy board, a stack of pages, a wire spiral along the far edge
+  {
+    const nx = -5.1, ny = 0.531, nz = 0.84, W = 0.29, D = 0.2; // on the seat pad (top 0.53)
+    rbox('Notebook board', [W + 0.012, 0.006, D + 0.012], [nx, ny + 0.003, nz], M.navy, 0.004);
+    rbox('Notebook pages', [W, 0.01, D], [nx, ny + 0.011, nz], material('#f3ecd6', 0.9, 0), 0.003);
+    for (let i = 0; i < 17; i++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0012, 5, 10), M.chrome); ring.position.set(nx - W / 2 + 0.012 + i * (W - 0.024) / 16, ny + 0.014, nz - D / 2); ring.rotation.y = Math.PI / 2; ring.name = 'Notebook spiral'; world.add(ring); }
+    clue(printed('Notebook page', [nx, ny + 0.0165, nz + 0.004], [W - 0.006, D - 0.012], notebookTex, [-Math.PI / 2, 0, 0]), notebookTex, 'Read the open notebook', { id: 'travelnotes', cat: 'Personal', title: 'Travel notes, in your hand', where: 'Gate 03 seating' });
+    cylinder('Pen', 0.004, 0.004, 0.14, [nx + W / 2 + 0.03, ny + 0.004, nz + 0.01], material('#1b2430', 0.4, 0.2), 8).rotation.set(Math.PI / 2, 0, 0.3);
+  }
 
   // RED HERRING: in-flight magazine left on bank D
   const magTex = paperTexture('SKYWARD  ·  December', [
@@ -3646,8 +3670,11 @@ function makeSeating() {
     { text: 'Plus: the quiet charm of the aisle seat,', size: 34 },
     { text: 'and why the back row boards first.', size: 34 },
   ], { bg: '#eaf2fb', border: '#1f63d6', accent: '#132c5a', font: '"Segoe UI", Arial, sans-serif' });
-  box('Magazine', [0.3, 0.01, 0.4], [1.58, 0.505, 0.88], M.paper);
-  clue(plane('Magazine cover', [1.58, 0.512, 0.88], [0.28, 0.38], magTex, [-Math.PI / 2, 0, 0.2]), magTex, 'Read the magazine', { id: 'magazine', cat: 'Passengers', title: 'Skyward magazine', where: 'Gate 03 seating' });
+  { // a magazine dropped on the seat, a little askew: cover over a block of pages, all turned together
+    const g = new THREE.Group(); g.position.set(1.58, 0.531, 0.85); g.rotation.y = -0.2; g.name = 'Magazine'; world.add(g);
+    box('Magazine pages', [0.21, 0.006, 0.28], [0, 0.003, 0], M.paper, { parent: g });
+    clue(printed('Magazine cover', [0, 0.0065, 0], [0.21, 0.28], magTex, [-Math.PI / 2, 0, 0], g), magTex, 'Read the magazine', { id: 'magazine', cat: 'Passengers', title: 'Skyward magazine', where: 'Gate 03 seating' });
+  }
 
   // RED HERRING: someone else's boarding pass stub dropped in the aisle
   const stubTex = boardingPassTexture({ name: 'D. PARK', flight: 'EV-312', date: '18 DEC', seat: '11B', from: ['LIS', 'Lisbon'], to: ['YHZ', 'Halifax'], gate: '03', boarding: '20:40', cabin: 'ECONOMY' });
@@ -3676,8 +3703,13 @@ function makeBar() {
     { text: '' },
     { text: 'Sleep mask  ·  Socks  ·  Lip balm', size: 36, color: '#9fb0b3' },
   ], { bg: '#13294f', border: '#d1a751', accent: '#f3d58e', text: '#eef2ef', font: 'Georgia, serif' });
-  rbox('Amenity kit pouch', [0.34, 0.1, 0.22], [-7.0, 1.15, 5.15], M.navyDeep, 0.03);
-  clue(plane('Amenity kit tag', [-7.0, 1.202, 5.15], [0.3, 0.2], kitTex, [-Math.PI / 2, 0, Math.PI / 2]), kitTex, 'Read the amenity kit', { id: 'kit', cat: 'Personal', title: 'Your amenity kit', where: 'Gate 03 bar' });
+  { // a soft zipped pouch, its printed card label stitched flat on top
+    const g = new THREE.Group(); g.position.set(-7.0, 1.1, 5.15); g.rotation.y = Math.PI / 2 + 0.15; g.name = 'Amenity kit'; world.add(g);
+    rbox('Amenity kit pouch', [0.24, 0.07, 0.15], [0, 0.035, 0], M.navyDeep, 0.03, g);
+    box('Amenity kit zip', [0.2, 0.004, 0.006], [0, 0.068, -0.05], M.black, { parent: g, cast: false });
+    rbox('Amenity kit zip pull', [0.018, 0.004, 0.01], [0.105, 0.069, -0.05], M.brass, 0.002, g);
+    clue(printed('Amenity kit label', [0, 0.0705, 0.012], [0.15, 0.1], kitTex, [-Math.PI / 2, 0, 0], g), kitTex, 'Read the amenity kit', { id: 'kit', cat: 'Personal', title: 'Your amenity kit', where: 'Gate 03 bar' });
+  }
 
   // RED HERRING: another passenger's tablet with the opposite preferences
   const tabletTex = canvasTexture((g, w, h) => {
@@ -3685,9 +3717,13 @@ function makeBar() {
     g.fillStyle = '#132c5a'; g.font = '600 34px "Segoe UI", Arial, sans-serif'; g.fillText('Notes · T. Ruiz', 40, 64);
     g.fillStyle = '#1d2228'; g.font = '42px "Segoe UI", Arial, sans-serif';
     ['Seat request for EV-312:', '- AISLE. Never the window.', '- Right next to the lavatory.', '- Sit with Sam if possible.'].forEach((t, i) => g.fillText(t, 40, 150 + i * 70));
-  }, 900, 460);
-  rbox('Tablet', [0.36, 0.015, 0.25], [-7.0, 1.11, 7.6], M.black, 0.01);
-  clue(plane('Tablet screen', [-7.0, 1.12, 7.6], [0.33, 0.22], tabletTex, [-Math.PI / 2, 0, Math.PI / 2]), tabletTex, 'Read the tablet', { id: 'ruiz', cat: 'Passengers', title: 'T. Ruiz\'s tablet', where: 'Gate 03 bar' });
+  }, 900, 620);
+  { // a tablet in a folio case, lying open on the bar
+    const g = new THREE.Group(); g.position.set(-7.0, 1.1, 7.6); g.rotation.y = Math.PI / 2 - 0.1; g.name = 'Tablet'; world.add(g);
+    rbox('Tablet case', [0.26, 0.012, 0.19], [0, 0.006, 0], material('#3b4652', 0.7, 0), 0.008, g);
+    rbox('Tablet', [0.245, 0.008, 0.175], [0, 0.016, 0], M.black, 0.008, g);
+    clue(printed('Tablet screen', [0, 0.0205, 0], [0.225, 0.155], tabletTex, [-Math.PI / 2, 0, 0], g), tabletTex, 'Read the tablet', { id: 'ruiz', cat: 'Passengers', title: 'T. Ruiz\'s tablet', where: 'Gate 03 bar' });
+  }
 }
 
 function makeKiosk() {
@@ -3706,9 +3742,18 @@ function makeKiosk() {
     g.fillStyle = '#7e9095'; g.font = '28px "Segoe UI", sans-serif'; g.fillText('Today 18:42', 40, 500);
     g.fillStyle = '#3a8fd6'; g.beginPath(); g.roundRect(w - 520, 540, 480, 120, 36); g.fill();
     g.fillStyle = '#ffffff'; g.font = '40px "Segoe UI", sans-serif'; g.fillText('Ha. Already on it.', w - 480, 615);
-  }, 720, 720);
-  rbox('Phone body', [0.2, 0.36, 0.03], [3.2, 1.33, 5.48], M.black, 0.01).rotation.x = -0.25;
-  clue(plane('Phone screen', [3.2, 1.33 + 0.004, 5.48 + 0.017], [0.17, 0.32], phoneTex, [-0.25, 0, 0]), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
+  }, 720, 1520);
+  { // your phone lying face up on the station's wireless charging pad; USB sockets on the front
+    const px = 3.2, py = 1.14, pz = 5.55;
+    cylinder('Charging pad', 0.055, 0.058, 0.008, [px, py + 0.004, pz], M.black, 32);
+    cylinder('Charging pad ring', 0.04, 0.04, 0.001, [px, py + 0.0085, pz], material('#2f6fd6', 0.4, 0, '#2f6fd6', 0.8), 32);
+    const g = new THREE.Group(); g.position.set(px, py + 0.009, pz); g.rotation.y = 0.35; g.name = 'Phone'; world.add(g);
+    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.006, g);
+    clue(printed('Phone screen', [0, 0.0085, 0], [0.07, 0.148], phoneTex, [-Math.PI / 2, 0, 0], g), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
+    g.getObjectByName('Phone screen').material.emissive = new THREE.Color('#ffffff'); g.getObjectByName('Phone screen').material.emissiveMap = phoneTex; g.getObjectByName('Phone screen').material.emissiveIntensity = 0.6; // the screen is lit
+    rbox('Socket panel', [0.3, 0.09, 0.012], [px, 0.98, 5.806], M.steel, 0.004);
+    for (const dx of [-0.09, -0.03, 0.03, 0.09]) box('USB socket', [0.022, 0.012, 0.004], [px + dx, 0.98, 5.813], M.black, { cast: false });
+  }
 }
 
 function makeTotems() {
@@ -5203,3 +5248,11 @@ const BATCH = (() => {
 const quality = createQuality({ renderer, composer, gtao, bloom: bloomPass, sun, isSoftwareGl: IS_SOFTWARE_GL });
 addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
 tick();
+// Loading screen (index.html): wait for the character models, then a few frames so the shaders compile, then show the start screen
+(async () => {
+  window.__loading?.stage('Boarding passengers', 0.7);
+  await loadPeople().catch(() => {});
+  window.__loading?.stage('Preparing the cabin', 0.9);
+  for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
+  window.__loading?.finish();
+})();

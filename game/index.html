@@ -26,6 +26,35 @@
     <kbd>J</kbd>
     <span id="journalBadge" class="jr-hud-badge" hidden>0</span>
   </button>
+  <div id="loadingScreen" class="loading-screen" role="status" aria-live="polite">
+    <div class="loading-panel">
+      <div class="start-eyebrow"><span class="eyebrow-line"></span>EV-312 · LISBON TO HALIFAX<span class="eyebrow-line"></span></div>
+      <div class="loading-title">Turbulence</div>
+      <div class="loading-bar"><div id="loadingFill" class="loading-fill"></div></div>
+      <div class="loading-row"><span id="loadingStage">Downloading assets</span><span id="loadingDetail"></span></div>
+    </div>
+  </div>
+  <script>
+    // Loading screen: counts what the browser downloads (scripts, models, textures) until the game says it is ready.
+    (() => {
+      document.body.classList.add('is-loading');
+      const fill = document.getElementById('loadingFill'), stage = document.getElementById('loadingStage'), detail = document.getElementById('loadingDetail');
+      let files = 0, bytes = 0, shown = 0, target = 0.04, done = false;
+      const mb = b => (b / 1048576).toFixed(1) + ' MB';
+      const L = window.__loading = {
+        stage(text, frac) { stage.textContent = text; target = Math.max(target, frac); },
+        detail(text) { detail.textContent = text; },
+        finish() { done = true; target = shown = 1; fill.style.transition = 'width .3s ease'; fill.style.width = '100%'; stage.textContent = 'Ready'; setTimeout(() => { document.body.classList.remove('is-loading'); document.getElementById('loadingScreen').classList.add('leaving'); setTimeout(() => document.getElementById('loadingScreen').remove(), 700); }, 500); },
+      };
+      try {
+        new PerformanceObserver(list => {
+          for (const e of list.getEntries()) { files++; bytes += e.transferSize || e.encodedBodySize || 0; }
+          if (!done) { detail.textContent = `${files} files · ${mb(bytes)}`; if (target < 0.55) target = Math.min(0.55, 0.04 + files * 0.012); }
+        }).observe({ type: 'resource', buffered: true });
+      } catch (e) {}
+      (function step() { shown += (target - shown) * 0.08; fill.style.width = (shown * 100).toFixed(1) + '%'; if (shown < 0.999) requestAnimationFrame(step); })();
+    })();
+  </script>
   <div id="startScreen" class="start-screen">
     <div class="start-hero">
       <div class="start-eyebrow"><span class="eyebrow-line"></span>A FIRST-PERSON ESCAPE GAME<span class="eyebrow-line"></span></div>
