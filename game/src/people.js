@@ -138,6 +138,19 @@ function attach(p) {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.2);
   paint(g, t.slots, MODELS[o.model], lookFor(o));
   mesh.geometry = g; mesh.raycast = () => {}; // aiming uses the simple proxy shape instead
+  // Precision: after take-off the cabin is tens of kilometres from the origin, and three.js uploads world-space bone
+  // matrices as 32-bit floats, so people shook. Bone matrices are computed relative to the mesh instead (in 64-bit
+  // on the CPU), with the bind inverse left as identity; the result is the same pose, without the jitter.
+  {
+    const sk = mesh.skeleton, inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), umw = mesh.updateMatrixWorld.bind(mesh);
+    mesh.updateMatrixWorld = force => { umw(force); mesh.bindMatrixInverse.identity(); };
+    mesh.boundingSphere = g.boundingSphere.clone();
+    sk.update = function () {
+      inv.copy(mesh.matrixWorld).invert();
+      for (let i = 0; i < this.bones.length; i++) { rel.multiplyMatrices(inv, this.bones[i].matrixWorld).multiply(this.boneInverses[i]); rel.toArray(this.boneMatrices, i * 16); }
+      if (this.boneTexture) this.boneTexture.needsUpdate = true;
+    };
+  }
   const bones = {}; model.traverse(b => { if (b.isBone) bones[b.name] = b; }); // names as GLTFLoader gives them: 'UpperArm.R' -> 'UpperArmR'
   const mixer = new THREE.AnimationMixer(model);
   const actions = {};

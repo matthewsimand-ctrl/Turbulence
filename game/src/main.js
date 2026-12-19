@@ -48,7 +48,7 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.55;
 const controls = new PointerLockControls(camera, renderer.domElement);
 // M. Vale's journal (J): every document you have read, kept without comment (story/journal.js)
-const journal = createJournal({ categories: CATEGORIES, onOpen: () => { controls.unlock(); hideInspect(); pocketTicket(); }, onClose: () => {} });
+const journal = createJournal({ categories: CATEGORIES, onOpen: () => { controls.unlock(); hideInspect(); pocketTicket(); }, onClose: () => resumeLook() });
 scene.add(camera);
 const clock = new THREE.Timer();
 clock.connect(document);
@@ -2904,6 +2904,16 @@ setIntroCamera(0);
 fadeEl.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => fadeEl.classList.add('clear')));
 setTimeout(() => { fadeEl.hidden = true; }, 1600);
 document.querySelector('#startButton').addEventListener('click', () => { startNewGame(); controls.lock(); });
+// Back to walking after a screen, the terminal or the journal: take the mouse straight back (key presses count as a
+// user gesture; Esc may not, and then the usual "click to look around" stays), and swallow the first big mouse jump
+// some browsers report right after the pointer locks, so the view doesn't lurch.
+let lockedAt = 0;
+function resumeLook() {
+  if (controls.isLocked) return;
+  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* stays unlocked: click to look */ }
+}
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) lockedAt = performance.now(); });
+window.addEventListener('mousemove', e => { if (performance.now() - lockedAt < 150 && Math.abs(e.movementX) + Math.abs(e.movementY) > 60) e.stopImmediatePropagation(); }, true);
 controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); journal.close(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
@@ -2913,7 +2923,7 @@ addEventListener('keydown', e => {
   if (journal.isOpen) { journal.key(e); return; }
   if (ifeActive) { ifeKey(e); return; }
   if (terminalActive) {
-    if (e.key === 'Escape') { closeTerminal(); return; }
+    if (e.key === 'Escape') { closeTerminal(); resumeLook(); return; }
     if (e.key === 'Enter') { submitSeat(); return; }
     if (e.key === 'Backspace' || e.key === 'Delete') { if (performance.now() >= retryAt) { typedSeat = typedSeat.slice(0, -1); renderMonitor(); } return; }
     if (/^[0-9a-f]$/i.test(e.key)) { enterKey(e.key); return; }
@@ -3230,7 +3240,7 @@ const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = TH
   skyscreen.frame(performance.now()); skyTex.needsUpdate = true;
 }
 const ifePanel = document.createElement('div'); ifePanel.id = 'ifePanel'; ifePanel.hidden = true;
-ifePanel.innerHTML = `<div class="ife-top"><span>EV AIR · SKYSCREEN · SEAT 5D</span><span class="ife-esc">Esc to look up</span></div>
+ifePanel.innerHTML = `<div class="ife-top"><span>EV AIR · SKYSCREEN · SEAT 5D</span><span class="ife-esc">E to look up</span></div>
   <div class="ife-screen"></div>
   <div class="ife-keys">${['UP', 'DOWN', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'CLR', 'GO'].map(k => `<button data-k="${k}" class="${k.length > 1 ? 'wide' : ''}">${{ UP: 'CH +', DOWN: 'CH −', CLR: 'Clear', GO: 'Go' }[k] || k}</button>`).join('')}</div>`;
 document.body.appendChild(ifePanel);
@@ -3301,7 +3311,7 @@ function openIFE() {
 }
 function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
 function ifeKey(e) {
-  if (e.key === 'Escape') { closeIFE(); return; }
+  if (e.key === 'Escape' || e.key.toLowerCase() === 'e') { closeIFE(); resumeLook(); return; }
   if (e.key.toLowerCase() === 'l') skyscreen.press('LIGHT');
   else if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
   else if (e.key === 'Enter') skyscreen.press('GO');
