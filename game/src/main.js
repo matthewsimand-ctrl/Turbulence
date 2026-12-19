@@ -368,11 +368,11 @@ const CABIN = {
   business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
   economy: { A: -3.25, B: -2.72, C: -0.27, D: 0.27, E: 2.72, F: 3.25 },
   aisle: 1.85, // half-width of the aisle (edge of the seat blocks and overhead bins)
-  // staircase to the upper deck, in the centre between the two halves of Business: foot aft (z1), top forward (z0)
+  // staircase to the upper deck, in the centre between the two halves of Business: foot forward (z0), top aft (z1)
   stair: { x0: -0.55, x1: 0.55, z0: -22.2, z1: -17.55 },
 };
 // Forward lavatories, one each side of the short hallway to the flight deck door (inner walls at |x| = inner)
-const FWD_LAV = { z0: CABIN.cockpitWall + 0.04, z1: -25.4, inner: 0.6 };
+const FWD_LAV = { z0: CABIN.cockpitWall + 0.04, z1: -25.4, inner: 0.8 };
 
 function makeShell() {
   box('Terrazzo floor', [16, 0.2, 20], [0, -0.1, 0], M.terrazzo);
@@ -1460,29 +1460,28 @@ function makeCockpit() {
 }
 
 function makeStairs() {
-  // A central staircase between the two halves of Business, as on a double-deck widebody: the foot faces aft into
-  // the cabin just behind the Business bulkhead (z1), and it climbs forward to the upper deck (z0).
+  // A central staircase between the two halves of Business, as on a double-deck widebody: the foot faces forward
+  // into the entry lobby (z0), and it climbs aft to the upper deck, arriving just behind the Business bulkhead (z1).
   const cx = AC.x, S = CABIN.stair, U = AC.upperY, n = 16;
   const dz = (S.z1 - S.z0) / n, width = S.x1 - S.x0, xc = cx + (S.x0 + S.x1) / 2, stepMat = material('#33456d', 0.95, 0);
   for (let i = 0; i < n; i++) {
-    const top = (i + 1) * (U / n), zc = S.z1 - (i + 0.5) * dz;
+    const top = (i + 1) * (U / n), zc = S.z0 + (i + 0.5) * dz;
     box('Stair step', [width, top, dz], [xc, top / 2, zc], i % 2 ? cabinMat.carpet : stepMat);
-    box('Stair nosing', [width, 0.02, 0.03], [xc, top + 0.01, S.z1 - i * dz - 0.015], M.brass, { cast: false });
+    box('Stair nosing', [width, 0.02, 0.03], [xc, top + 0.01, S.z0 + i * dz + 0.015], M.brass, { cast: false });
   }
-  // wood-panelled stringers with glass and brass handrails on both sides
-  const len = Math.hypot(S.z1 - S.z0, U), angle = Math.atan2(U, S.z1 - S.z0), zm = (S.z0 + S.z1) / 2;
+  // wood-panelled stringers over solid side panels, with glass and brass handrails on both sides
+  const len = Math.hypot(S.z1 - S.z0, U), angle = Math.atan2(U, S.z1 - S.z0), zm = (S.z0 + S.z1) / 2, L = S.z1 - S.z0;
   for (const x of [S.x0 - 0.04, S.x1 + 0.04]) {
-    const side = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(S.z1 - S.z0, U), new THREE.Vector2(S.z1 - S.z0, U - 0.3), new THREE.Vector2(0.35, 0), new THREE.Vector2(0, 0)].map(v => v));
+    const side = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(L, U), new THREE.Vector2(L, U - 0.3), new THREE.Vector2(0.35, 0), new THREE.Vector2(0, 0)]);
     const panel = new THREE.Mesh(new THREE.ExtrudeGeometry(side, { depth: 0.06, bevelEnabled: false }), cabinMat.barWood);
-    panel.rotation.y = Math.PI / 2; panel.position.set(cx + x - 0.03, 0.002, S.z1); panel.name = 'Stair stringer'; panel.castShadow = true; world.add(panel);
-    // the stringer: a wedge from the foot (aft) up to the top (forward); filled down to the floor as a solid side
-    const under = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0.35, 0), new THREE.Vector2(S.z1 - S.z0, U - 0.3), new THREE.Vector2(S.z1 - S.z0, 0)]), { depth: 0.05, bevelEnabled: false }), cabinMat.wall);
-    under.rotation.y = Math.PI / 2; under.position.set(cx + x - 0.025, 0, S.z1); under.name = 'Stair side panel'; world.add(under);
-    const rail = box('Stair balustrade', [0.02, 0.85, len], [cx + x, U / 2 + 0.45, zm], cabinMat.glassRail, { cast: false }); rail.rotation.x = angle;
-    const hand = cylinder('Stair handrail', 0.025, 0.025, len, [cx + x, U / 2 + 0.92, zm], M.brass, 10); hand.rotation.x = angle - Math.PI / 2;
+    panel.rotation.y = -Math.PI / 2; panel.position.set(cx + x + 0.03, 0.002, S.z0); panel.name = 'Stair stringer'; panel.castShadow = true; world.add(panel);
+    const under = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0.35, 0), new THREE.Vector2(L, U - 0.3), new THREE.Vector2(L, 0)]), { depth: 0.05, bevelEnabled: false }), cabinMat.wall);
+    under.rotation.y = -Math.PI / 2; under.position.set(cx + x + 0.025, 0, S.z0); under.name = 'Stair side panel'; world.add(under);
+    const rail = box('Stair balustrade', [0.02, 0.85, len], [cx + x, U / 2 + 0.45, zm], cabinMat.glassRail, { cast: false }); rail.rotation.x = -angle;
+    const hand = cylinder('Stair handrail', 0.025, 0.025, len, [cx + x, U / 2 + 0.92, zm], M.brass, 10); hand.rotation.x = Math.PI / 2 - angle;
   }
-  // Closed for now: a rope across the foot of the stairs, and a sign on a stand in front of it, facing the cabin
-  const ropeZ = S.z1 + 0.15;
+  // Closed for now: a rope across the foot of the stairs, and a sign on a stand in front of it, facing forward
+  const ropeZ = S.z0 - 0.15;
   for (const x of [S.x0 + 0.06, S.x1 - 0.06]) {
     cylinder('Stanchion', 0.03, 0.03, 0.95, [cx + x, 0.48, ropeZ], M.brass, 12);
     cylinder('Stanchion base', 0.12, 0.14, 0.04, [cx + x, 0.02, ropeZ], M.brass, 20);
@@ -1490,7 +1489,7 @@ function makeStairs() {
   const rope = cylinder('Velvet rope', 0.025, 0.025, width - 0.12, [xc, 0.88, ropeZ], cabinMat.rope, 10); rope.rotation.z = Math.PI / 2;
   const closedLine = [null, 'A sign on the rope: "Upper deck closed for boarding. The Sky Bar opens after take-off."'];
   remark(rope, 'Read the rope sign', closedLine);
-  const stand = new THREE.Group(); stand.position.set(xc, 0, ropeZ + 0.35); world.add(stand);
+  const stand = new THREE.Group(); stand.position.set(xc, 0, ropeZ - 0.35); stand.rotation.y = Math.PI; world.add(stand);
   cylinder('Sign stand pole', 0.025, 0.025, 1.2, [0, 0.6, 0], M.brass, 10, stand);
   cylinder('Sign stand base', 0.2, 0.22, 0.03, [0, 0.015, 0], M.brass, 20, stand);
   box('Sign stand board', [0.74, 0.5, 0.03], [0, 1.35, -0.02], cabinMat.panel, { parent: stand });
@@ -1498,7 +1497,7 @@ function makeStairs() {
   world.remove(ropeSign); stand.add(ropeSign);
   remark(ropeSign, 'Read the sign', closedLine);
   rope.userData.noBatch = stand.userData.noBatch = true;
-  lockable('upperDeck', cx + S.x0, cx + S.x1, S.z1 - 0.5, ropeZ + 0.55, MAIN, () => { rope.visible = false; stand.visible = false; });
+  lockable('upperDeck', cx + S.x0, cx + S.x1, ropeZ - 0.55, S.z0 + 0.5, MAIN, () => { rope.visible = false; stand.visible = false; });
 }
 
 function makeUpperDeck() {
@@ -1517,15 +1516,15 @@ function makeUpperDeck() {
   box('Main deck light', [0.3, 0.02, B - S.z1 - 0.6], [cx, U - 0.31, (B + S.z1) / 2], deckLightMat, { cast: false });
   crossWall(front, cx - half, cx + half, U, 2.5, cabinMat.wall, UPPER, 'Upper deck front wall');
   bulkheadAbove(front, U, material('#e8eae6', 0.7, 0), 'Upper deck front bulkhead');
-  // Stairwell railing (glass with brass handrails along both sides and across the aft end) and its collider;
-  // you step on and off the stairs at the forward end
+  // Stairwell railing (glass with brass handrails along both sides and across the forward end) and its collider;
+  // you step on and off the stairs at the aft end
   for (const x of [S.x0 - 0.04, S.x1 + 0.04]) {
-    box('Stairwell glass', [0.03, 1.0, S.z1 - S.z0 - 0.85], [cx + x, U + 0.5, (S.z0 + 0.85 + S.z1) / 2], cabinMat.glassRail, { cast: false });
-    cylinder('Stairwell handrail', 0.025, 0.025, S.z1 - S.z0 - 0.85, [cx + x, U + 1.02, (S.z0 + 0.85 + S.z1) / 2], M.brass, 10).rotation.x = Math.PI / 2;
+    box('Stairwell glass', [0.03, 1.0, S.z1 - S.z0 - 0.85], [cx + x, U + 0.5, (S.z0 + S.z1 - 0.85) / 2], cabinMat.glassRail, { cast: false });
+    cylinder('Stairwell handrail', 0.025, 0.025, S.z1 - S.z0 - 0.85, [cx + x, U + 1.02, (S.z0 + S.z1 - 0.85) / 2], M.brass, 10).rotation.x = Math.PI / 2;
   }
-  box('Stairwell glass', [S.x1 - S.x0 + 0.08, 1.0, 0.03], [cx + (S.x0 + S.x1) / 2, U + 0.5, S.z1 + 0.02], cabinMat.glassRail, { cast: false });
-  cylinder('Stairwell handrail', 0.025, 0.025, S.x1 - S.x0 + 0.08, [cx + (S.x0 + S.x1) / 2, U + 1.02, S.z1 + 0.02], M.brass, 10).rotation.z = Math.PI / 2;
-  block(cx + S.x0 - 0.06, cx + S.x1 + 0.06, S.z0 + 0.85, S.z1 + 0.05, ...UPPER);
+  box('Stairwell glass', [S.x1 - S.x0 + 0.08, 1.0, 0.03], [cx + (S.x0 + S.x1) / 2, U + 0.5, S.z0 - 0.02], cabinMat.glassRail, { cast: false });
+  cylinder('Stairwell handrail', 0.025, 0.025, S.x1 - S.x0 + 0.08, [cx + (S.x0 + S.x1) / 2, U + 1.02, S.z0 - 0.02], M.brass, 10).rotation.z = Math.PI / 2;
+  block(cx + S.x0 - 0.06, cx + S.x1 + 0.06, S.z0 - 0.05, S.z1 - 0.85, ...UPPER);
   // Ceiling and lights
   box('Upper ceiling', [2 * skinX(UPPER_CEIL) - 0.05, 0.06, B - front], [cx, UPPER_CEIL, (B + front) / 2], cabinMat.bin, { cast: false });
   box('Upper ceiling light', [0.16, 0.02, B - front - 0.6], [cx, UPPER_CEIL - 0.03, (B + front) / 2], cabinMat.warmLight, { cast: false });
@@ -2105,8 +2104,8 @@ function makeCabin() {
   // Business bulkhead aft, so you step into a small lobby and not straight into the open cabin.
   const panelMat = material('#d9dcd8', 0.6, 0.05), leatherMat = material('#6e7378', 0.7, 0.05), bz = -17.7, fz = -21.3;
   const wall2 = (z, x0, x1, name) => { crossWall(z, x0, x1, 0, 1.6, panelMat, MAIN, name); crossWall(z, x0, x1, 1.6, MAIN_CEIL - 1.6, panelMat, MAIN, name); };
-  wall2(fz, cx + 1.5, cx + 4.3, 'Vestibule partition');
-  box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx + 1.5, MAIN_CEIL / 2, fz], cabinMat.bin);
+  wall2(fz, cx + 2.05, cx + 4.3, 'Vestibule partition');
+  box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx + 2.05, MAIN_CEIL / 2, fz], cabinMat.bin);
   wall2(bz, cx - 4.3, cx - 1.85, 'Business bulkhead'); wall2(bz, cx - 0.95, cx + CABIN.stair.x0 - 0.07, 'Business bulkhead'); wall2(bz, cx + CABIN.stair.x1 + 0.07, cx + 1.3, 'Business bulkhead'); // the staircase passes through the middle wall2(bz, cx + 2.45, cx + 4.3, 'Business bulkhead');
   for (const [a, b] of [[-1.85, -0.95], [1.3, 2.45]]) {
     box('Bulkhead header', [b - a, MAIN_CEIL - 2.15, 0.1], [cx + (a + b) / 2, (MAIN_CEIL + 2.15) / 2, bz], panelMat);
@@ -2160,8 +2159,8 @@ function makeCabin() {
     remark(leaf2, 'Look at door 2L', [null, 'Door 2L. Armed and locked for flight.'], 'rattle');
     block(lx - 0.2, lx + 0.12, door - dh - 0.2, door + dh + 0.2, ...MAIN);
     // port partition, mirrored from the starboard one, with a double jumpseat facing aft
-    wall2(fz, cx - 4.3, cx - 1.5, 'Vestibule partition');
-    box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx - 1.5, MAIN_CEIL / 2, fz], cabinMat.bin);
+    wall2(fz, cx - 4.3, cx - 2.05, 'Vestibule partition');
+    box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx - 2.05, MAIN_CEIL / 2, fz], cabinMat.bin);
     for (const x of [cx - 2.35, cx - 2.95]) {
       rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, fz + 0.1], leatherMat, 0.04);
       rbox('Jumpseat headrest', [0.42, 0.2, 0.1], [x, 1.72, fz + 0.1], leatherMat, 0.04);
@@ -2292,7 +2291,7 @@ function makeCabin() {
     for (let i = 0; i < 4; i++) { unit(end, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(end, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
     decal('Galley placard', placardTex, [0.12, 0.11], [0.56, 0.7, 0.03], end);
     // Port galley, mirrored and simpler: trolleys and drawers under a worktop, standard units above, an oven pair and
-    // a lit niche, and an end stack on the port lavatory's aft wall
+    // a lit niche; no end stack, to keep the lobby open
     {
       const lz0 = z0, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0;
       rbox('Galley counter', [0.7, 0.92, L], [cx - 3.0, 0.46, lm], greyLight, 0.02);
@@ -2316,12 +2315,6 @@ function makeCabin() {
       for (let i = 0; i < 3; i++) cylinder('Water bottle', 0.03, 0.03, 0.2, [cx - 3.15, 1.12, lz0 + 1.78 + i * 0.12], material('#7fb6e6', 0.1, 0.1), 12);
       rbox('Coffee maker', [0.34, 0.46, 0.34], [cx - 3.16, 1.27, lz0 + 2.6], greyDark, 0.03);
       plane('Galley placard', [cx - 3.33, 1.3, lz1 - 0.15], [0.12, 0.11], placardTex, [0, Math.PI / 2, 0]);
-      const endL = face(cx - 2.6, ez, 0);
-      for (let i = 0; i < 4; i++) trolley(endL, -0.45 + i * 0.3);
-      box('End worktop', [1.3, 0.04, 0.08], [0, 0.94, 0.02], work, { parent: endL });
-      box('End niche', [0.6, 0.4, 0.01], [0, 1.25, 0.002], material('#dfefff', 0.4, 0, '#cfe6ff', 1.4), { parent: endL, cast: false });
-      for (const u of [-0.47, 0.47]) { unit(endL, u, 1.13, 0.34, 0.36); unit(endL, u, 1.47, 0.34, 0.3); }
-      for (let i = 0; i < 4; i++) { unit(endL, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(endL, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
       box('Galley floor', [1.1, 0.008, 3.8], [cx - 2.1, 0.004, lm], material('#8c9299', 0.7, 0.1), { cast: false });
       block(cx - 4.1, cx - 2.6, lz0 + GALLEY_DZ, lz1 + GALLEY_DZ, ...MAIN); // colliders are not moved with the meshes
     }
@@ -3069,16 +3062,16 @@ const STAIR = CABIN.stair;
 function floorAt(x, z, from) {
   if (!checkedIn && x < ROOM.minX - 1) return null;
   const lx = x - AC.x;
-  // On the staircase: a ramp from the main deck (foot at the aft end, z1) up to the upper deck (forward, z0).
+  // On the staircase: a ramp from the main deck (foot at the forward end, z0) up to the upper deck (aft, z1).
   if (checkedIn && lx >= STAIR.x0 + RADIUS && lx <= STAIR.x1 - RADIUS && z >= STAIR.z0 && z <= STAIR.z1) {
-    const y = AC.upperY * (STAIR.z1 - z) / (STAIR.z1 - STAIR.z0);
+    const y = AC.upperY * (z - STAIR.z0) / (STAIR.z1 - STAIR.z0);
     if (Math.abs(y - from) < 0.5) return y;
   }
   for (const a of AREAS) {
     if ((a.boarding && !checkedIn) || Math.abs(a.y - from) >= 0.5) continue;
     if (x < a.minX || x > a.maxX || z < a.minZ || z > a.maxZ) continue;
     // On the main deck you can't walk into the side of the staircase.
-    if (a.main && lx > STAIR.x0 - RADIUS && lx < STAIR.x1 + RADIUS && z > STAIR.z0 - RADIUS && z < STAIR.z1 - 0.3) continue;
+    if (a.main && lx > STAIR.x0 - RADIUS && lx < STAIR.x1 + RADIUS && z > STAIR.z0 + 0.3 && z < STAIR.z1 + RADIUS) continue;
     return a.y;
   }
   return null;
