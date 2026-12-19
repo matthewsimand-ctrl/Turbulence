@@ -46,7 +46,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: !IS_SOFTWARE_GL, powerPref
 renderer.setPixelRatio(IS_SOFTWARE_GL ? 1 : Math.min(devicePixelRatio, 1.6));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = !IS_SOFTWARE_GL;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed in this three.js release (it falls back with a warning)
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.94;
@@ -2249,11 +2249,13 @@ function makeCrewStairs() {
   box('Crew stair door frame trim', [0.06, 2.04, 0.04], [innerX, 1.02, zDoor0], trimWood, { cast: false });
   box('Crew stair door frame trim', [0.06, 2.04, 0.04], [innerX, 1.02, zDoor1], trimWood, { cast: false });
   box('Crew stair door header trim', [0.07, 0.05, zDoor1 - zDoor0 + 0.08], [innerX, 2.02, (zDoor0 + zDoor1) / 2], trimWood, { cast: false });
-  // Hinged door leaf swung neatly open inside against the forward wall so the stairs invite the player up
-  const hinge = new THREE.Group(); hinge.position.set(innerX - 0.03, 0, zDoor0); world.add(hinge);
-  hinge.rotation.y = Math.PI * 0.48;
-  box('Crew stair door', [0.04, 2.0, zDoor1 - zDoor0], [0, 1.0, (zDoor1 - zDoor0) / 2], cabinMat.lavDoor, { parent: hinge });
+  // Hinged door leaf: closed and locked (crew only) until the upper deck opens, then it swings open into the hallway
+  const hinge = new THREE.Group(); hinge.position.set(innerX - 0.03, 0, zDoor0); hinge.userData.noBatch = true; world.add(hinge);
+  const leaf = box('Crew stair door', [0.04, 2.0, zDoor1 - zDoor0], [0, 1.0, (zDoor1 - zDoor0) / 2], cabinMat.lavDoor, { parent: hinge });
   box('Door handle', [0.04, 0.03, 0.14], [0.04, 1.0, zDoor1 - zDoor0 - 0.12], M.chrome, { parent: hinge, cast: false });
+  remark(leaf, 'Try the crew door', [null, 'Locked. Crew only.'], 'rattle');
+  lockable('crewStair', innerX - 0.1, innerX + 0.06, zDoor0, zDoor1, MAIN, () => { hinge.rotation.y = Math.PI * 0.48; leaf.userData.kind = null; });
+  { const deck = LOCKS.upperDeck, openDeck = deck.open; deck.open = () => { openDeck(); LOCKS.crewStair.open(); }; } // both ways up open together
   // Sign above the doorway matching the upper-deck Crew Rest theme
   wallSign('Crew stair sign', [innerX + 0.045, 2.34, (zDoor0 + zDoor1) / 2], [0.68, 0.19], signTexture('CREW REST  ↑', { bg: '#221b16', color: '#f3d58e', size: 62 }), Math.PI / 2);
 
@@ -2376,7 +2378,7 @@ function makeUpperDeck() {
   box('Crew stairwell shoe', [csW + 0.08, 0.05, 0.05], [cx + (CS.x0 + CS.x1) / 2, U + 0.025, CS.z0 - 0.02], M.brass, { cast: false });
   box('Crew stairwell glass', [csW + 0.06, 0.96, 0.026], [cx + (CS.x0 + CS.x1) / 2, U + 0.51, CS.z0 - 0.02], cabinMat.glassRail, { cast: false });
   cylinder('Crew stairwell handrail', 0.024, 0.024, csW + 0.06, [cx + (CS.x0 + CS.x1) / 2, U + 1.0, CS.z0 - 0.02], M.brass, 10).rotation.z = Math.PI / 2;
-  block(cx + CS.x0 - 0.05, cx + CS.x1 + 0.05, CS.z0 - 0.05, CS.z1 - 0.15, ...UPPER);
+  block(cx + CS.x0 - 0.05, cx + CS.x1 + 0.05, CS.z0 - 0.05, CS.z1 - 0.85, ...UPPER); // the last 0.85 m stays clear so you can step off at the top
   const deckLightMat = material('#ffffff', 0.3, 0, '#fff6e6', 0.9);
   box('Main deck light', [0.3, 0.02, S.z0 - CABIN.cockpitWall - 0.6], [cx, U - 0.31, (S.z0 + CABIN.cockpitWall) / 2], deckLightMat, { cast: false });
   box('Main deck light', [0.3, 0.02, B - S.z1 - 0.6], [cx, U - 0.31, (B + S.z1) / 2], deckLightMat, { cast: false });
