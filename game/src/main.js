@@ -15,7 +15,8 @@ import { renderDocument } from './story/documents.js';
 import { DOCS, CATEGORIES, LINES } from './story/content.js';
 import { createJournal } from './story/journal.js';
 import { createCargoScene } from './story/cargoScene.js';
-import { createGalleyPuzzle, SERVICE_LOG } from './story/galleyPuzzle.js';
+import { createGalleyPuzzle, SERVICE_LOG, CLEAR_SEQUENCE } from './story/galleyPuzzle.js';
+import { createDevPanel } from './devPanel.js'; // TESTING ONLY: remove before launch
 import { createGalleyMonitor } from './story/galleyMonitor.js';
 import {
   detectSoftwareGl, createSkyDome, createAirportPMREM,
@@ -404,8 +405,8 @@ const CABIN = {
   aisle: 1.85, // half-width of the aisle (edge of the seat blocks and overhead bins)
   // staircase to the upper deck, in the centre between the two halves of Business: foot forward (z0), top aft (z1)
   stair: { x0: -0.55, x1: 0.55, z0: -22.2, z1: -17.55 },
-  // crew staircase replacing the port forward lavatory: foot inside forward doorway (z0), climbs aft into Crew Rest (z1)
-  crewStair: { x0: -1.94, x1: -0.92, z0: -26.35, z1: -23.20 },
+  // crew ladder replacing the port forward lavatory: foot aft of the crew door (z0), climbs steeply aft to a hatch in the Crew Rest (z1)
+  crewStair: { x0: -1.94, x1: -0.92, z0: -26.5, z1: -25.45 },
 };
 // Forward lavatories, one each side of the short hallway to the flight deck door (inner walls at |x| = inner)
 const FWD_LAV = { z0: CABIN.cockpitWall + 0.04, z1: -25.4, inner: 0.8 };
@@ -2239,32 +2240,25 @@ function makeStairs() {
 }
 
 function makeCrewStairs() {
-  // Replaces the port forward lavatory (z = -27.46 .. -25.40, completely aft of the cockpit bulkhead at -27.50)
-  // with an enclosed flight-crew staircase climbing directly up into the upper-deck Crew Rest corridor.
+  // Replaces the port forward lavatory (z = -27.46 .. -25.40, aft of the cockpit bulkhead at -27.50) with a small
+  // crew-only enclosure the same length as the starboard lavatory: a steep aluminium crew ladder climbs aft from its
+  // foot to a hatch in the upper-deck floor, inside the Crew Rest. The crew door is at the forward end of the inner wall.
   const cx = AC.x, S = CABIN.crewStair, U = AC.upperY, h = MAIN_CEIL - 0.02;
-  const innerX = cx - FWD_LAV.inner, zFront = FWD_LAV.z0, zDoor0 = -26.90, zDoor1 = -26.05;
+  const innerX = cx - FWD_LAV.inner, zFront = FWD_LAV.z0, zBack = FWD_LAV.z1, zDoor0 = zFront + 0.1, zDoor1 = S.z0 - 0.04;
   const outerWallX = cx + S.x0 - 0.06, stairW = S.x1 - S.x0, xc = cx + (S.x0 + S.x1) / 2;
-  const riserMat = material('#222a3a', 0.85, 0.08);
-  const stepLedMat = new THREE.MeshStandardMaterial({ color: '#ffecd0', emissive: '#ffcf8f', emissiveIntensity: 0.75, roughness: 0.4 });
-  const trimWood = cabinMat.barWood;
+  const trimWood = cabinMat.barWood, alu = material('#c3c8ce', 0.35, 0.75), tread = material('#3a3f46', 0.8, 0.3);
 
-  // Inner corridor wall with an open framed doorway leading into the crew stair landing
-  // The inner wall stops level with the starboard lavatory's aft wall (FWD_LAV.z1); aft of that the flight is open to
-  // the lobby behind a glass balustrade, under a soffit that hides where it climbs through the ceiling
-  sideWallWithDoor(innerX, zFront, FWD_LAV.z1, zDoor0, zDoor1, 0, h, cabinMat.lavWall, MAIN);
-  box('Crew stair wall end', [0.1, h, 0.1], [innerX, h / 2, FWD_LAV.z1 - 0.05], trimWood);
-  box('Crew stair soffit', [0.08, h - 2.05, S.z1 - FWD_LAV.z1], [innerX, 2.05 + (h - 2.05) / 2, (FWD_LAV.z1 + S.z1) / 2], cabinMat.lavWall);
-  box('Crew stair soffit trim', [0.1, 0.04, S.z1 - FWD_LAV.z1], [innerX, 2.05, (FWD_LAV.z1 + S.z1) / 2], trimWood, { cast: false });
-  // Close off forward & outer stairwell walls cleanly around the bottom landing
+  // Walls: inner (with the crew door), forward, outer and aft, all ending level with the starboard lavatory
+  sideWallWithDoor(innerX, zFront, zBack, zDoor0, zDoor1, 0, h, cabinMat.lavWall, MAIN);
   crossWall(zFront, outerWallX, innerX, 0, h, cabinMat.lavWall, MAIN, 'Crew stair wall');
-  box('Crew stair outer wall', [0.06, h, S.z1 - zFront], [outerWallX, h / 2, (zFront + S.z1) / 2], cabinMat.lavWall);
-  // Block walking past the stairwell enclosure on the main deck
-  block(outerWallX - 0.05, outerWallX + 0.05, zFront, S.z1, ...MAIN);
-  block(cx + S.x1 - 0.04, cx + S.x1 + 0.04, zDoor1, S.z1, ...MAIN);
-  // Bottom landing floor + subtle warm recessed sconce light inside the doorway
-  box('Crew stair landing', [innerX - outerWallX, 0.012, S.z0 - zFront], [(outerWallX + innerX) / 2, 0.006, (zFront + S.z0) / 2], cabinMat.carpet, { cast: false });
+  crossWall(zBack, outerWallX, innerX + 0.04, 0, h, cabinMat.lavWall, [-1, 2.0], 'Crew ladder aft wall'); // collider stops below the climber's feet near the top
+  box('Crew stair outer wall', [0.06, h, zBack - zFront], [outerWallX, h / 2, (zFront + zBack) / 2], cabinMat.lavWall);
+  block(outerWallX - 0.05, outerWallX + 0.05, zFront, zBack, ...MAIN);
+  block(cx + S.x1 - 0.04, cx + S.x1 + 0.04, zDoor1, zBack, ...MAIN);
+  // Landing floor and a warm light inside the doorway
+  box('Crew stair landing', [innerX - outerWallX, 0.012, zBack - zFront], [(outerWallX + innerX) / 2, 0.006, (zFront + zBack) / 2], cabinMat.carpet, { cast: false });
   const landingLight = new THREE.PointLight('#ffe0b0', 2.4, 5.5, 2);
-  landingLight.position.set(xc, 2.25, (zFront + S.z0) / 2 + 0.15); world.add(landingLight); CABIN_LIGHTS.push(landingLight);
+  landingLight.position.set(xc, 2.25, (zFront + S.z0) / 2); world.add(landingLight); CABIN_LIGHTS.push(landingLight);
   box('Crew stair door frame trim', [0.06, 2.04, 0.04], [innerX, 1.02, zDoor0], trimWood, { cast: false });
   box('Crew stair door frame trim', [0.06, 2.04, 0.04], [innerX, 1.02, zDoor1], trimWood, { cast: false });
   box('Crew stair door header trim', [0.07, 0.05, zDoor1 - zDoor0 + 0.08], [innerX, 2.02, (zDoor0 + zDoor1) / 2], trimWood, { cast: false });
@@ -2275,41 +2269,22 @@ function makeCrewStairs() {
   remark(leaf, 'Try the crew door', [null, 'Locked. Crew only.'], 'rattle');
   lockable('crewStair', innerX - 0.1, innerX + 0.06, zDoor0, zDoor1, MAIN, () => { hinge.rotation.y = Math.PI * 0.48; leaf.userData.kind = null; });
   { const deck = LOCKS.upperDeck, openDeck = deck.open; deck.open = () => { openDeck(); LOCKS.crewStair.open(); }; } // both ways up open together
-  // Sign above the doorway matching the upper-deck Crew Rest theme
   wallSign('Crew stair sign', [innerX + 0.045, 2.34, (zDoor0 + zDoor1) / 2], [0.68, 0.19], signTexture('CREW REST  ↑', { bg: '#221b16', color: '#f3d58e', size: 62 }), Math.PI / 2);
 
-  // 14 solid carpeted steps climbing aft (+Z) from z0 = -26.35 to z1 = -23.20 into the upper-deck Crew Rest corridor
-  const n = 14, dz = (S.z1 - S.z0) / n, L = S.z1 - S.z0;
-  for (let i = 0; i < n; i++) {
-    const top = (i + 1) * (U / n), zc = S.z0 + (i + 0.5) * dz;
-    box('Crew stair body', [stairW, top - 0.02, dz], [xc, (top - 0.02) / 2, zc], riserMat);
-    box('Crew stair tread', [stairW, 0.022, dz + 0.015], [xc, top - 0.01, zc - 0.005], cabinMat.carpet, { cast: false });
-    box('Crew stair nosing', [stairW, 0.016, 0.026], [xc, top + 0.004, S.z0 + i * dz + 0.01], M.brass, { cast: false });
-    box('Crew stair LED', [stairW - 0.14, 0.008, 0.008], [xc, top - 0.024, S.z0 + i * dz - 0.003], stepLedMat, { cast: false });
+  // The ladder: two aluminium stiles from the foot (z0) to the hatch (z1, upper floor), flat ribbed treads every 0.3 m,
+  // and a brass grab rail either side that carries on above the hatch
+  const L = S.z1 - S.z0, len = Math.hypot(L, U), angle = Math.atan2(U, L), zm = (S.z0 + S.z1) / 2;
+  for (const sx of [S.x0 + 0.05, S.x1 - 0.05]) {
+    const stile = box('Crew ladder stile', [0.04, 0.12, len], [cx + sx, U / 2, zm], alu); stile.rotation.x = -angle;
+    const grab = cylinder('Crew ladder grab rail', 0.02, 0.02, len + 0.9, [cx + sx + Math.sign(sx - (S.x0 + S.x1) / 2) * 0.06, U / 2 + 0.75, zm + 0.12], M.brass, 10);
+    grab.rotation.x = Math.PI / 2 - angle;
   }
-  // Walnut stringers & brass handrails along both sides of the enclosed staircase
-  const len = Math.hypot(L, U), angle = Math.atan2(U, L), zm = (S.z0 + S.z1) / 2;
-  for (const sx of [S.x0 + 0.04, S.x1 - 0.04]) {
-    const rail = cylinder('Crew stair handrail', 0.022, 0.022, len, [cx + sx, U / 2 + 0.90, zm], M.brass, 10);
-    rail.rotation.x = Math.PI / 2 - angle;
+  for (let y = 0.28; y < U - 0.05; y += 0.3) {
+    const z = S.z0 + (y / U) * L;
+    box('Crew ladder tread', [stairW - 0.12, 0.03, 0.13], [xc, y, z + 0.02], tread);
+    box('Crew ladder tread nosing', [stairW - 0.12, 0.012, 0.02], [xc, y + 0.02, z - 0.04], material('#f3b234', 0.5, 0), { cast: false });
   }
-  for (const x of [S.x0 - 0.02, S.x1 + 0.02]) {
-    const side = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(L, U), new THREE.Vector2(L, U - 0.28), new THREE.Vector2(0.32, 0), new THREE.Vector2(0, 0)]);
-    const panel = new THREE.Mesh(new THREE.ExtrudeGeometry(side, { depth: 0.05, bevelEnabled: false }), trimWood);
-    panel.rotation.y = -Math.PI / 2; panel.position.set(cx + x + 0.025, 0.002, S.z0); panel.name = 'Crew stair stringer'; world.add(panel);
-  }
-  // Inboard side of the open part of the flight: a panel under the stringer, a glass balustrade cut square at the
-  // wall end, and a brass handrail, all following the pitch of the steps
-  {
-    const x = cx + S.x1 + 0.045, za = FWD_LAV.z1 - S.z0, pitch = U / L;
-    const under = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(0.32, 0), new THREE.Vector2(L, U - 0.28), new THREE.Vector2(L, 0)]), { depth: 0.04, bevelEnabled: false }), trimWood);
-    under.rotation.y = -Math.PI / 2; under.position.set(x + 0.02, 0, S.z0); under.name = 'Crew stair side panel'; world.add(under);
-    const glass = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(za, za * pitch + 0.02), new THREE.Vector2(L, U + 0.02), new THREE.Vector2(L, U + 0.9), new THREE.Vector2(za, za * pitch + 0.9)]), { depth: 0.02, bevelEnabled: false }), cabinMat.glassRail);
-    glass.rotation.y = -Math.PI / 2; glass.position.set(x + 0.03, 0, S.z0); glass.name = 'Crew stair balustrade'; world.add(glass);
-    const rl = Math.hypot(L - za, U - za * pitch), rz = S.z0 + (za + L) / 2, ry = (za * pitch + U) / 2 + 0.92;
-    const rail = cylinder('Crew stair balustrade rail', 0.024, 0.024, rl, [x + 0.02, ry, rz], M.brass, 10); rail.rotation.x = Math.PI / 2 - angle;
-    cylinder('Crew stair newel', 0.03, 0.03, za * pitch + 0.94, [x + 0.02, (za * pitch + 0.94) / 2, FWD_LAV.z1 + 0.03], M.brass, 12);
-  }
+  cylinder('Crew ladder foot', 0.03, 0.03, stairW - 0.08, [xc, 0.03, S.z0 + 0.02], tread, 8).rotation.z = Math.PI / 2;
 }
 
 function makeMidGalley() {
@@ -3221,7 +3196,7 @@ function makeCabin() {
     // from a hinge arm just forward of the opening and starts swung fully out, square to the fuselage, inside the
     // jet bridge cab; the crew swing it shut and arm it before take-off.
     {
-      const hx = cx + skinX(1.2) + 0.05, hz = door - doorW / 2 - 0.4, OPEN = 1.75;
+      const hx = cx + skinX(1.2) + 0.02, hz = door - doorW / 2 - 0.12, OPEN = 1.75;
       const pivot = new THREE.Group(); pivot.name = 'Boarding door'; pivot.position.set(hx, 0, hz); world.add(pivot);
       const offset = new THREE.Group(); offset.position.set(-hx, 0, -hz); pivot.add(offset);
       const mirror = new THREE.Group(); mirror.scale.x = -1; mirror.position.x = 2 * cx; offset.add(mirror);
@@ -3234,10 +3209,16 @@ function makeCabin() {
       [pivot, offset, mirror].forEach(o => { o.userData.noBatch = true; });
       // the mirror would read the placard backwards: flip it back, and show it disarmed while we are at the gate
       placard.scale.x = -1; placard.material = placard.material.clone(); placard.material.map = armTexFor('2R', false);
-      // hinge arm from the skin to the door's forward edge
-      rbox('Door 2R hinge arm', [0.07, 0.12, 0.46], [0, 1.15, 0.23], kickMat, 0.02, pivot);
+      // the hinge: a post on the frame's forward edge (in a fairing on the skin) and two arms out to the leaf's edge,
+      // so the open door is visibly carried by the aircraft
+      rbox('Door 2R hinge fairing', [0.1, 1.9, 0.18], [hx - 0.02, 1.2, hz - 0.03], M.fuselage, 0.03);
+      cylinder('Door 2R hinge post', 0.045, 0.045, 1.7, [0, 1.2, 0], kickMat, 14, pivot);
+      for (const y of [0.62, 1.2, 1.78]) {
+        const arm = rbox('Door 2R hinge arm', [0.07, 0.11, 0.36], [-0.085, y, 0.15], kickMat, 0.02, pivot); arm.rotation.y = -0.515;
+        cylinder('Door 2R hinge knuckle', 0.06, 0.06, 0.13, [0, y, 0], M.darkSteel, 14, pivot);
+      }
       pivot.rotation.y = OPEN;
-      block(hx + 0.2, hx + 1.75, hz - 0.1, hz + 0.3, ...MAIN); // the open leaf, so you cannot walk through it on the bridge
+      block(hx + 0.05, hx + 1.6, hz - 0.2, hz + 0.25, ...MAIN); // the open leaf, so you cannot walk through it on the bridge
       block(jx - 0.15, jx + 0.4, door - dh - 0.1, door + dh + 0.1, ...MAIN); const seal = colliders[colliders.length - 1]; seal.on = false;
       BOARDING_DOOR.close = () => {
         if (BOARDING_DOOR.closed) return; BOARDING_DOOR.closed = true; seal.on = true;
@@ -3421,7 +3402,7 @@ function makeCabin() {
     // Port station (door 2L), mirrored and simpler: lockers and drawers under a worktop, standard units above, the panel and
     // emergency kit; no end stack, to keep the lobby open
     {
-      const lz0 = CABIN.crewStair.z1 + 0.12 - GALLEY_DZ, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0; // starts aft of the crew stair enclosure
+      const lz0 = z0, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0; // mirrors the starboard station, aft of the crew ladder enclosure
       box('Galley counter', [0.64, 0.978, L], [cx - 3.03, 0.489, lm], greyLight);
       box('Galley worktop', [0.74, 0.045, L + 0.04], [cx - 2.99, 1.0, lm], work);
       box('Galley worktop edge', [0.016, 0.045, L + 0.04], [cx - 2.612, 1.0, lm], greyDark, { cast: false });
@@ -3430,9 +3411,11 @@ function makeCabin() {
       box('Galley cabinet sill', [0.47, 0.02, L], [cx - 3.38, 1.648, lm], greyDark, { cast: false });
       box('Galley task light', [0.04, 0.012, L - 0.1], [cx - 3.175, 1.628, lm], serviceLightMat, { cast: false });
       const lowL = face(cx - 2.65, 0, Math.PI / 2), upL = face(cx - 3.125, 0, Math.PI / 2); // local x runs along -z
-      locker(lowL, -(lz0 + 0.3), 0.6, 'CREW\nBAGGAGE'); locker(lowL, -(lz0 + 1.2), 0.6, 'EMERGENCY\nEQUIPMENT');
+      locker(lowL, -(lz0 + 0.3), 0.6, 'CREW\nBAGGAGE');
+      [['EMERGENCY\nEQUIPMENT', 1.2], ['LIFE VESTS\nSPARE', 1.8], ['DEMO\nKIT', 2.4], ['CABIN\nSPARES', 3.0]].forEach(([t, d]) => locker(lowL, -(lz0 + d), 0.6, t));
+      locker(lowL, -(lz0 + 3.45), 0.3, 'O2');
       for (const [y, h] of [[0.12, 0.22], [0.36, 0.24], [0.62, 0.26]]) unit(lowL, -(lz0 + 0.75), y, 0.3, h);
-      for (let i = 0; i < 4; i++) { const zc = lz0 + 0.2 + i * 0.4; unit(upL, -zc, 2.1, 0.4, 0.28); unit(upL, -zc, 1.8, 0.4, 0.3); }
+      for (let i = 0; i < 9; i++) { const zc = lz0 + 0.2 + i * 0.4; unit(upL, -zc, 2.1, 0.4, 0.28); unit(upL, -zc, 1.8, 0.4, 0.3); }
       // the door 2L station: flight attendant panel and handset, extinguisher, portable oxygen, a torch and the megaphone
       fap(cx - 3.365, lz0 + 0.55, -1, '2L');
       handset(cx - 3.36, lz0 + 0.98, -1);
@@ -4148,7 +4131,7 @@ function submitSeat() {
     const sign = scene.userData.gateSign;
     sign.material.map = screenTexture('EV-312 · HALIFAX', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
-    // The view turns to the gate doors as they slide open once the pass is pocketed.
+    // The gate doors slide open once the pass is pocketed (the camera stays where you are).
     // Take the mouse back right away (this runs inside the Enter key or click, so the browser allows it)
     controls.lock(); renderer.domElement.style.cursor = 'none';
     // The gate doors open once the pass is put away (T), see pocketTicket
@@ -4163,9 +4146,8 @@ function pocketTicket() {
   ticketGroup.visible = false;
   if (!pendingReveal) return;
   pendingReveal = false;
-  const start = performance.now() + 400;
-  const vantage = new THREE.Vector3(0, EYE, -4.4); // square to the middle of the doors and the roped lane
-  doorReveal = { start, end: start + 1900, vantage, to: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(vantage, new THREE.Vector3(0, 1.3, -9.75), camera.up)) };
+  // the gate doors open where you stand; the camera stays yours (no reveal move)
+  setTimeout(() => { doorsOpening = true; hideInspect(); }, 400);
 }
 
 // ---------------------------------------------------------------------------
@@ -5316,3 +5298,36 @@ tick();
   for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
   window.__loading?.finish();
 })();
+
+// TESTING ONLY (remove before launch): the dev settings panel (devPanel.js). F8 or the DEV button opens it.
+{
+  const go = (x, z, tx, ty, tz, feet = 0) => {
+    checkedIn = true; seated = false; terminalActive = false; ifeActive = false;
+    const p = toCabinSpace(new THREE.Vector3(x, feet + EYE, z)); feetY = feet; camera.position.copy(p);
+    camera.lookAt(toCabinSpace(new THREE.Vector3(tx, ty, tz))); camera.updateMatrixWorld();
+  };
+  const cx = AC.x, U = AC.upperY;
+  createDevPanel([
+    { title: 'Puzzles', items: [
+      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); document.exitPointerLock?.(); setTimeout(() => pocketTicket(), 50); } },
+      { label: '2 · Open bin 5D and stow the briefcase', run: () => { if (!binOpen) openBin(); } },
+      { label: 'Take your seat (starts the take-off)', run: () => { checkedIn = true; sitDown(); } },
+      { label: '3 · Seat-back screen solved (call board live)', run: () => { screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); } },
+      { label: '4 · Clear the call board', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); } },
+    ] },
+    { title: 'Rooms', items: [
+      { label: 'Unlock upper deck and crew rest', run: () => LOCKS.upperDeck.open() },
+      { label: 'Unlock Economy', run: () => LOCKS.economy.open() },
+      { label: 'Unlock flight deck', run: () => LOCKS.flightDeck.open() },
+      { label: 'Unlock the lavatories', run: () => openLavatories() },
+    ] },
+    { title: 'Go to', items: [
+      { label: 'Gate 03', run: () => { feetY = 0; seated = false; camera.position.copy(toCabinSpace(new THREE.Vector3(0, EYE, 2))); camera.lookAt(toCabinSpace(new THREE.Vector3(0, 1.3, -9))); } },
+      { label: 'Boarding door', run: () => go(cx + 1.4, AC.doorZ, cx - 1, 1.5, AC.doorZ) },
+      { label: 'Forward lobby (crew stations)', run: () => go(cx, -20.6, cx, 1.4, -24) },
+      { label: 'Seat 5D aisle', run: () => go(cx + 1.85, CABIN.rowZ(5), cx + 1.85, 1.4, CABIN.rowZ(5) - 4) },
+      { label: 'Upper deck (top of the main stairs)', run: () => go(cx, -16.6, cx, U + 1.4, -8, U) },
+      { label: 'Crew rest', run: () => go(cx, -24.2, cx, U + 1.3, -26, U) },
+    ] },
+  ]);
+}
