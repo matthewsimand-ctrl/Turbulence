@@ -397,7 +397,7 @@ const AC = { x: -23, cy: 2.6, r: 4.2, sy: 1.24, noseZ: -31.5, tailZ: 24, doorZ: 
 // Windows sit every 0.8 m; Business rows are two windows apart and Economy rows one, so every seat lines up with a window.
 const WIN_PITCH = 0.8, WIN_Z0 = -16.1;
 const CABIN = {
-  front: -31, back: 6, cockpitWall: -27.5, upperFront: -31,
+  front: -31, back: 15, cockpitWall: -27.5, upperFront: -31,
   rowZ(row) { return row <= 7 ? WIN_Z0 + 0.1 + (row - 1) * 2 * WIN_PITCH : -1.85 + (row - 10) * 1.1; }, // Economy: 1.1 m pitch so you can walk between rows
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
   business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
@@ -681,7 +681,7 @@ const DOORS_Z = [AC.doorZ, -3.7]; // door positions on both decks and sides; win
 // A seat's key window is the one just ahead of its row, so it faces the gap you can step into and you look straight out of it.
 const keyWindowZ = seat => CABIN.rowZ(+seat.slice(0, -1)) - 0.9;
 const WINDOW_Z = [];
-for (let k = -13; k <= 27; k++) { const z = +(WIN_Z0 + k * WIN_PITCH).toFixed(3); if (DOORS_Z.every(d => Math.abs(z - d) > 0.95)) WINDOW_Z.push(z); }
+for (let k = -13; k <= 38; k++) { const z = +(WIN_Z0 + k * WIN_PITCH).toFixed(3); if ([...DOORS_Z, 13].every(d => Math.abs(z - d) > 0.95)) WINDOW_Z.push(z); } // 13: doors 4L/4R
 function hullAngle(y, side, r = WIN.rMid) { const a = Math.asin(THREE.MathUtils.clamp((y - AC.cy) / (r * AC.sy), -1, 1)); return side > 0 ? a : Math.PI - a; }
 function hullPoint(r, phi, z) { return new THREE.Vector3(AC.x + r * Math.cos(phi), AC.cy + r * AC.sy * Math.sin(phi), z); }
 function hullNormal(phi) { return new THREE.Vector3(Math.cos(phi) / AC.r, Math.sin(phi) / (AC.r * AC.sy), 0).normalize(); }
@@ -1957,15 +1957,12 @@ function makeCockpit() {
   fdLight.position.set(cx, U + 1.95, F + 1.6); world.add(fdLight); CABIN_LIGHTS.push(fdLight);
 }
 
-// Upper-deck Flight Crew Rest Compartment (OFCR) directly behind the cockpit door — inspired by real
-// Boeing 747-8 & Airbus A380 pilot rest layouts: twin two-tier capsule bunk pods, pleated navy privacy
-// curtains, individual reading sconces, brass safety rails, oak-and-brass access ladders, and crew lockers.
+// Upper-deck crew rest directly behind the cockpit door: a two-tier crew bunk on the starboard side (cream laminate,
+// navy belted cushions, curtains, steps and grab bars, after real crew rests), uniform lockers, and the hatch from the
+// port crew ladder.
 function makeCrewRest() {
   const cx = AC.x, U = AC.upperY, zFront = -26.75, zAft = -23.05;
   const wood = cabinMat.barWood, cream = material('#e4dfd4', 0.68, 0.04), slate = material('#2e343d', 0.6, 0.2);
-  const mattressMat = material('#22304c', 0.92, 0), sheetMat = material('#f1eee8', 0.88, 0), pillowMat = material('#f6f3ec', 0.9, 0);
-  const blanketMat = material('#1e2c4a', 0.95, 0), curtainMat = material('#1c2a46', 0.95, 0);
-  curtainMat.side = THREE.DoubleSide;
   const bunkLightMat = material('#fff5df', 0.3, 0, '#ffd99a', 1.25);
 
   // Framed walnut-and-brass portal widened flush to the bunk pods so the port crew stair landing opens cleanly into the corridor
@@ -1984,79 +1981,67 @@ function makeCrewRest() {
   const restLight = new THREE.PointLight('#ffe2b5', 3.2, 7.5, 2);
   restLight.position.set(cx, U + 2.05, -24.9); world.add(restLight); CABIN_LIGHTS.push(restLight);
 
-  // Helper: build one two-tier stacked capsule bunk pod flush inside the curved fuselage flank
+  // Helper: a two-tier crew bunk against the fuselage flank, after the reference photos: cream laminate frames with
+  // rounded edges, navy patterned cushions with seat belts, a low lower bunk, an upper bunk behind a rounded surround
+  // with grey-blue curtains tied back, reading lights, and two carpeted steps with grey grab bars at the foot.
+  const bunkFabric = canvasTexture((g, w, h) => {
+    g.fillStyle = '#1d2a55'; g.fillRect(0, 0, w, h);
+    for (let y = 8; y < h; y += 22) for (let x = (y / 22) % 2 ? 6 : 17; x < w; x += 22) { g.fillStyle = '#6f86c8'; g.fillRect(x, y, 3, 3); }
+  }, 256, 256);
+  bunkFabric.wrapS = bunkFabric.wrapT = THREE.RepeatWrapping; bunkFabric.repeat.set(3, 6);
+  const cushionMat = new THREE.MeshStandardMaterial({ map: bunkFabric, roughness: 0.95 });
+  const laminate = material('#ece8de', 0.5, 0.05), greyBar = material('#a9aeb4', 0.35, 0.6), beltMat = material('#1a1c20', 0.8, 0);
+  const stepCarpet = material('#3c4048', 0.95, 0), curtainGrey = material('#6e7f93', 0.95, 0); curtainGrey.side = THREE.DoubleSide;
   const buildBunkPod = (side, z0, z1) => {
     const L = z1 - z0, zm = (z0 + z1) / 2;
     const xOut = cx + side * 3.18, xIn = cx + side * 1.98, xm = (xOut + xIn) / 2, W = Math.abs(xOut - xIn);
-    // Outer privacy hull backing, end bulkheads, mid-deck divider & upper cap (stays safely inside skinX(5.22)=3.55)
-    box('Bunk back wall', [0.08, 2.22, L], [xOut + side * 0.02, U + 1.11, zm], cream);
-    for (const bz of [z0, z1]) {
-      box('Bunk end wall', [W + 0.08, 2.24, 0.07], [xm, U + 1.12, bz], wood);
-      box('Bunk end trim', [0.035, 2.24, 0.085], [xIn, U + 1.12, bz], M.brass, { cast: false });
-    }
-    box('Bunk toe kick', [W, 0.24, L - 0.04], [xm, U + 0.12, zm], slate);
-    for (let d = 0; d < 2; d++) {
-      const dz = z0 + 0.56 + d * (L - 1.12);
-      box('Bunk storage drawer', [0.025, 0.16, 0.72], [xIn - side * 0.015, U + 0.12, dz], wood, { cast: false });
-      box('Drawer pull', [0.02, 0.018, 0.14], [xIn - side * 0.032, U + 0.12, dz], M.brass, { cast: false });
-    }
-    box('Bunk base deck', [W + 0.04, 0.05, L - 0.04], [xm, U + 0.26, zm], wood);
-    box('Bunk mid deck', [W + 0.04, 0.07, L - 0.04], [xm, U + 1.24, zm], wood);
-    box('Bunk top fascia', [0.06, 0.12, L + 0.06], [xIn, U + 2.18, zm], wood);
-
-    // Lower & upper recessed capsule berths
-    for (const [tier, by] of [[0, U + 0.29], [1, U + 1.28]]) {
-      // Quilted mattress + crisp fitted sheet + padded headboard bolster + pillow + folded navy blanket
-      rbox('Bunk mattress', [W - 0.08, 0.13, L - 0.14], [xm + side * 0.02, by + 0.065, zm], mattressMat, 0.035);
-      box('Bunk sheet', [W - 0.10, 0.014, L - 0.18], [xm + side * 0.02, by + 0.135, zm], sheetMat, { cast: false });
-      rbox('Bunk pillow', [W - 0.34, 0.11, 0.36], [xm + side * 0.03, by + 0.18, z0 + 0.30], pillowMat, 0.045);
-      rbox('Bunk blanket', [W - 0.10, 0.045, L * 0.42], [xm + side * 0.01, by + 0.155, z1 - L * 0.24], blanketMat, 0.02);
-      box('Blanket piping', [W - 0.10, 0.012, 0.03], [xm + side * 0.01, by + 0.18, z1 - L * 0.44], M.brass, { cast: false });
-      // Padded leather back liner panel
-      box('Bunk backrest', [0.05, 0.38, L - 0.12], [xOut - side * 0.05, by + 0.34, zm], material('#8c7a66', 0.72, 0.04), { cast: false });
-      // Individual warm reading sconce, air gasper & USB/power panel mounted flush to back wall
-      rbox('Bunk sconce bezel', [0.045, 0.06, 0.12], [xOut - side * 0.04, by + 0.62, z0 + 0.26], M.brass, 0.01);
-      box('Bunk sconce lens', [0.02, 0.03, 0.08], [xOut - side * 0.065, by + 0.60, z0 + 0.26], bunkLightMat, { cast: false });
-      box('Bunk power panel', [0.025, 0.10, 0.16], [xOut - side * 0.03, by + 0.34, z0 + 0.26], slate, { cast: false });
-      // Brushed-brass safety retention rail (upper bunk taller so crew cannot roll out in turbulence)
-      const railH = tier === 1 ? 0.24 : 0.16;
-      const rx = xIn + side * 0.04;
-      cylinder('Bunk safety rail', 0.014, 0.014, L - 0.62, [rx, by + 0.14 + railH, zm - 0.14], M.brass, 10).rotation.x = Math.PI / 2;
-      for (const rz of [z0 + 0.28, z1 - 0.56]) cylinder('Bunk rail post', 0.013, 0.013, railH + 0.04, [rx, by + 0.12 + railH / 2, rz], M.brass, 10);
-      if (tier === 1) {
-        box('Bunk safety strap', [0.012, 0.14, L - 0.88], [rx, by + 0.22, zm - 0.14], material('#2a313c', 0.85, 0), { cast: false });
+    box('Bunk back wall', [0.08, 2.2, L], [xOut + side * 0.02, U + 1.1, zm], laminate);
+    for (const bz of [z0, z1]) rbox('Bunk end panel', [W + 0.08, 2.2, 0.07], [xm, U + 1.1, bz], laminate, 0.03);
+    // lower bunk: low, open, on a cream plinth
+    const lowY = U + 0.3, upY = U + 1.22;
+    rbox('Bunk plinth', [W, 0.28, L - 0.06], [xm, U + 0.14, zm], laminate, 0.03);
+    // upper bunk deck and its rounded front surround (top rail, side posts, sill)
+    rbox('Bunk upper deck', [W, 0.08, L - 0.06], [xm, upY - 0.04, zm], laminate, 0.03);
+    rbox('Bunk surround top', [0.1, 0.22, L + 0.02], [xIn, U + 2.05, zm], laminate, 0.05);
+    rbox('Bunk surround sill', [0.12, 0.1, L + 0.02], [xIn, upY + 0.02, zm], laminate, 0.04);
+    for (const bz of [z0 + 0.05, z1 - 0.05]) rbox('Bunk surround post', [0.12, 0.86, 0.1], [xIn, upY + 0.45, bz], laminate, 0.04);
+    for (const [tier, by] of [[0, lowY], [1, upY]]) {
+      rbox('Bunk cushion', [W - 0.1, 0.12, L - 0.16], [xm + side * 0.02, by + 0.06, zm], cushionMat, 0.04);
+      if (tier === 0) rbox('Bunk back cushion', [0.1, 0.5, L - 0.2], [xOut - side * 0.07, by + 0.38, zm], cushionMat, 0.04);
+      // seat belts across the cushion, with buckles
+      for (const bz of [zm - L * 0.18, zm + L * 0.22]) {
+        box('Bunk seat belt', [W - 0.12, 0.012, 0.05], [xm + side * 0.02, by + 0.127, bz], beltMat, { cast: false });
+        box('Bunk belt buckle', [0.08, 0.016, 0.06], [xm, by + 0.13, bz], M.chrome, { cast: false });
       }
-      // Curtain track & half-drawn pleated navy privacy curtain tied cleanly toward the foot end
-      const topY = by + (tier === 1 ? 0.86 : 0.90);
-      box('Curtain track', [0.025, 0.025, L - 0.08], [xIn, topY, zm], M.chrome, { cast: false });
-      const cw = 0.62, ch = topY - by - 0.02;
-      const geo = new THREE.PlaneGeometry(cw, ch, 18, 6), pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const px = pos.getX(i);
-        pos.setZ(i, Math.sin((px + cw / 2) / cw * Math.PI * 6) * 0.024);
-      }
+      // pillow and a folded blanket in its pack
+      rbox('Bunk pillow', [W - 0.5, 0.1, 0.34], [xm + side * 0.08, by + 0.17, z0 + 0.3], material('#f2efe8', 0.9, 0), 0.04);
+      rbox('Bunk blanket pack', [0.34, 0.08, 0.26], [xm, by + 0.16, zm + 0.2], material('#24335f', 0.9, 0), 0.02);
+      // reading light and call/attendant panel on the back wall
+      rbox('Bunk light panel', [0.03, 0.12, 0.3], [xOut - side * 0.03, by + 0.62, z0 + 0.32], laminate, 0.01);
+      box('Bunk reading light', [0.012, 0.03, 0.06], [xOut - side * 0.046, by + 0.62, z0 + 0.25], bunkLightMat, { cast: false });
+      box('Bunk call key', [0.012, 0.03, 0.03], [xOut - side * 0.046, by + 0.62, z0 + 0.38], material('#2f6fd0', 0.4, 0.2, '#2f6fd0', 0.5), { cast: false });
+    }
+    // grey-blue curtains for the upper bunk, gathered and tied back at each end
+    for (const [cz, dir] of [[z0 + 0.22, 1], [z1 - 0.22, -1]]) {
+      const cw = 0.28, ch = 0.8, geo = new THREE.PlaneGeometry(cw, ch, 10, 4), pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin((pos.getX(i) + cw / 2) / cw * Math.PI * 5) * 0.03);
       geo.computeVertexNormals();
-      const dr = new THREE.Mesh(geo, curtainMat);
-      dr.name = 'Bunk privacy curtain';
-      dr.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-      dr.position.set(xIn - side * 0.01, by + ch / 2 + 0.01, z1 - cw / 2 - 0.05);
-      world.add(dr);
+      const cur = new THREE.Mesh(geo, curtainGrey); cur.name = 'Bunk curtain';
+      cur.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2; cur.position.set(xIn - side * 0.08, upY + 0.5, cz); world.add(cur);
+      box('Curtain tie', [0.05, 0.04, 0.3], [xIn - side * 0.1, upY + 0.4, cz], material('#c8262a', 0.6, 0), { cast: false });
     }
-
-    // Integrated vertical brass-and-oak access ladder bolted near the aft edge of the bunk pod
-    const ladZ = z1 - 0.34, ladX = xIn - side * 0.08;
-    for (const dz of [-0.17, 0.17]) {
-      cylinder('Bunk ladder rail', 0.016, 0.016, 1.56, [ladX, U + 0.80, ladZ + dz], M.brass, 10);
-    }
-    for (let r = 0; r < 5; r++) {
-      rbox('Bunk ladder rung', [0.04, 0.028, 0.34], [ladX, U + 0.30 + r * 0.28, ladZ], wood, 0.008);
-    }
+    // two carpeted steps and grey grab bars at the foot end, up to the upper bunk
+    const sx = xIn - side * 0.25;
+    rbox('Bunk step', [0.5, 0.3, 0.44], [sx, U + 0.15, z1 - 0.32], stepCarpet, 0.02);
+    rbox('Bunk step', [0.25, 0.6, 0.44], [xIn - side * 0.125, U + 0.3, z1 - 0.32], stepCarpet, 0.02);
+    for (const bz of [z1 - 0.06, z0 + 0.06]) cylinder('Bunk grab bar', 0.018, 0.018, 0.9, [xIn - side * 0.09, upY + 0.4, bz], greyBar, 10);
+    wallSign('Bunk occupancy placard', [xIn - side * 0.065, upY + 0.68, z1 + 0.04], [0.16, 0.1], signTexture('BUNK 1 · 2', { size: 60, bg: '#ece8de', color: '#2b2f36' }), side < 0 ? Math.PI / 2 : -Math.PI / 2);
     block(Math.min(xIn, xOut) - 0.04, Math.max(xIn, xOut) + 0.08, z0 - 0.04, z1 + 0.04, ...UPPER);
   };
 
-  // Port & Starboard twin 2-tier stacked bunk pods + crew uniform wardrobes & bench
+  // Bunks on the starboard side only (the crew ladder hatch is on the port side); uniform lockers on both sides
   for (const side of [-1, 1]) {
-    buildBunkPod(side, zFront, zFront + 2.24);
+    if (side > 0) { buildBunkPod(side, zFront, zFront + 2.24); block(cx + 1.5, cx + 1.98, zFront + 1.7, zFront + 2.2, ...UPPER); } // + its steps
     // Uniform locker / wardrobe & small crew bench right beside each bunk pod
     const lz0 = zFront + 2.30, lz1 = zAft, lm = (lz0 + lz1) / 2;
     const xOut = cx + side * 3.16, xIn = cx + side * 2.18, xm = (xOut + xIn) / 2, W = Math.abs(xOut - xIn);
@@ -2287,10 +2272,10 @@ function makeCrewStairs() {
   cylinder('Crew ladder foot', 0.03, 0.03, stairW - 0.08, [xc, 0.03, S.z0 + 0.02], tread, 8).rotation.z = Math.PI / 2;
 }
 
-function makeMidGalley() {
+function makeMidGalley(z0 = -4.95, z1 = -2.54, signs = ['GALLEY  ·  LAVATORIES', 'ECONOMY  10 – 14']) {
   // Double-sided mid-cabin island galley positioned between the two mid washrooms (lavMidPort / lavMidStarboard at |x|=2.5, z=-5.4..-2.5),
   // creating two symmetrical 1.65 m wide hallways along the washroom doors leading aft to Economy.
-  const cx = AC.x, xHalf = 0.85, z0 = -4.95, z1 = -2.54, zm = (z0 + z1) / 2, len = z1 - z0, h = MAIN_CEIL;
+  const cx = AC.x, xHalf = 0.85, zm = (z0 + z1) / 2, len = z1 - z0, h = MAIN_CEIL;
   const grey = material('#b4bac0', 0.45, 0.35), greyLight = material('#bfc4c9', 0.55, 0.2), greyDark = material('#8e959c', 0.45, 0.4);
   const red = material('#c8262a', 0.45, 0.05), black = material('#1d2024', 0.5, 0.2), work = material('#3b3f45', 0.35, 0.3);
   const steelBack = material('#cfd4da', 0.48, 0.32), wood = cabinMat.barWood;
@@ -2305,8 +2290,8 @@ function makeMidGalley() {
     if (ry === Math.PI) {
       // Forward end facing Business Class row 7: clean wood fascia strip, GALLEY header & Economy 10-14 wayfinding sign
       box('Mid galley fascia band', [2 * xHalf - 0.08, 0.05, 0.02], [cx, 2.02, z0 - 0.006], M.brass, { cast: false });
-      wallSign('Mid galley sign', [cx, 2.26, z0 - 0.008], [0.92, 0.20], signTexture('GALLEY  ·  LAVATORIES', { size: 54 }), Math.PI);
-      wallSign('Divider sign', [cx, 1.56, z0 - 0.008], [0.68, 0.17], signTexture('ECONOMY  10 – 14', { size: 68 }), Math.PI);
+      wallSign('Mid galley sign', [cx, 2.26, z0 - 0.008], [0.92, 0.20], signTexture(signs[0], { size: 54 }), Math.PI);
+      wallSign('Divider sign', [cx, 1.56, z0 - 0.008], [0.68, 0.17], signTexture(signs[1], { size: 68 }), Math.PI);
     }
   }
   box('Mid galley floor pad', [2 * xHalf + 0.06, 0.008, len], [cx, 0.004, zm], material('#6e757d', 0.72, 0.12), { cast: false });
@@ -2462,9 +2447,9 @@ function makeUpperDeck() {
   // Spa bathrooms behind the bar (port has a shower) and an aft lounge with club chairs
   bathroom(-1, -10.0, -7.2, U, { shower: true, label: 'SPA · SHOWER' });
   bathroom(1, -10.0, -7.2, U);
-  for (const z of [-4.5, -2.0, 0.5, 3.0]) for (const s of [-1, 1]) {
+  for (const z of [-4.5, -2.0, 0.5, 3.0, 6.0, 8.5, 11.0, 13.5]) for (const s of [-1, 1]) {
     const chair = cabinSeat(cx + s * 2.4, z, true, 'Club chair', U, cabinMat.leather);
-    if (z === -2.0 || z === 3.0) chair.rotation.y = Math.PI;
+    if ([-2.0, 3.0, 8.5, 13.5].includes(z)) chair.rotation.y = Math.PI;
     block(cx + s * 2.4 - 0.45, cx + s * 2.4 + 0.45, z - 0.5, z + 0.5, ...UPPER);
   }
   hangingSign('Lounge sign', [cx, U + 2.05, -6.4], [1.4, 0.26], signTexture('UPPER DECK LOUNGE', { size: 72 }), 0, UPPER_CEIL);
@@ -2807,6 +2792,7 @@ function makeCabin() {
   makeStairs();
   makeCrewStairs();
   makeMidGalley();
+  makeMidGalley(7.2, 9.61, ['AFT GALLEY', 'DOORS 4L · 4R']); // aft galley behind the aft lavatories, ahead of doors 4
   makeUpperDeck();
 
   // Window bezels on both decks; main deck windows also get shades (see cabinWindow)
@@ -3232,6 +3218,37 @@ function makeCabin() {
         step();
       };
     }
+    // Doors 4L and 4R in the aft door bay (z 13, where the outside shows door 4): copies of door 2L's frame, gasket and
+    // leaf, closed and armed, with an EXIT sign over each and a double jumpseat on the aft wall beside it
+    {
+      const D4 = 13, frameParts = world.children.filter(o => o.name === 'Door 2L frame' || o.name === 'Door 2L gasket');
+      for (const side of [-1, 1]) {
+        const tag = side < 0 ? '4L' : '4R', g = new THREE.Group(); g.name = `Door ${tag}`; world.add(g);
+        g.position.z = D4 - door;
+        if (side > 0) { g.scale.x = -1; g.position.x = 2 * cx; }
+        for (const p of [leafG, ...frameParts]) g.add(p.clone(true));
+        g.traverse(o => {
+          o.name = o.name.replace('Door 2L', `Door ${tag}`);
+          if (side > 0) o.userData = { ...o.userData, noBatch: true }; // mirrored: keep it out of the static batch
+          if (o.name === `Door ${tag} armed placard`) { if (side > 0) o.scale.x = -1; o.material = o.material.clone(); o.material.map = armTexFor(tag, true); }
+        });
+        const holder = new THREE.Group(); world.add(holder); if (side > 0) { holder.scale.x = -1; holder.position.x = 2 * cx; holder.userData.noBatch = true; }
+        const ey = 2.46, eg = new THREE.Group(); eg.position.set(wallX(ey) + 0.035, ey, D4); eg.rotation.z = hullTilt(ey); holder.add(eg);
+        const exSign = plane('Door EXIT sign', [0, 0, 0], [0.42, 0.15], exitTex2(), [0, Math.PI / 2, 0]); world.remove(exSign); eg.add(exSign);
+        const numSign = plane('Door number', [0, 0, -0.52], [0.19, 0.13], signTexture(tag, { size: 90, bg: '#ece6d6', color: '#1d2a44' }), [0, Math.PI / 2, 0]); world.remove(numSign); eg.add(numSign);
+        if (side > 0) { for (const o of [eg, exSign, numSign]) o.userData.noBatch = true; exSign.scale.x = numSign.scale.x = -1; }
+        const wx = side < 0 ? wallX(0) : 2 * cx - wallX(0);
+        block(Math.min(wx - side * 0.25, wx + side * 0.16), Math.max(wx - side * 0.25, wx + side * 0.16), D4 - doorW / 2 - framePad, D4 + doorW / 2 + framePad, ...MAIN);
+        // aft-facing double jumpseat on the aft wall, inboard of the door
+        for (const x of [cx + side * 1.6, cx + side * 2.2]) {
+          rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, CABIN.back - 0.12], leatherMat, 0.04);
+          rbox('Jumpseat headrest', [0.42, 0.2, 0.1], [x, 1.72, CABIN.back - 0.12], leatherMat, 0.04);
+          rbox('Jumpseat pan (folded up)', [0.5, 0.42, 0.12], [x, 0.78, CABIN.back - 0.2], leatherMat, 0.04);
+          for (const dx of [-0.12, 0.12]) box('Jumpseat harness', [0.05, 0.62, 0.012], [x + dx, 1.25, CABIN.back - 0.18], M.darkSteel, { cast: false });
+        }
+        block(cx + side * 1.3 - 0.3, cx + side * 2.5 + 0.3, CABIN.back - 0.4, CABIN.back, ...MAIN);
+      }
+    }
     remark(leaf2, 'Look at door 2L', [null, 'Door 2L. Armed and locked for flight.'], 'rattle');
     block(wallX(0) - 0.25, wallX(0) + 0.16, door - doorW / 2 - framePad, door + doorW / 2 + framePad, ...MAIN);
     // Port vestibule partition, contoured flush into the curved hull wall, with a double jumpseat facing aft
@@ -3394,8 +3411,27 @@ function makeCabin() {
     const ez = FWD_LAV.z1 + 0.082 - GALLEY_DZ, end = face(cx + 2.6, ez, 0); // clean clearance from starboard lavatory aft wall
     locker(end, -0.3, 0.6, 'CREW\nCOATS'); locker(end, 0.3, 0.6, 'SPARE\nO2 MASKS');
     box('End worktop', [1.3, 0.04, 0.08], [0, 0.94, 0.02], work, { parent: end });
-    box('Equipment chart board', [0.62, 0.42, 0.01], [0, 1.25, 0.004], greyLight, { parent: end, cast: false });
-    decal('Emergency equipment chart', stencil('EMERGENCY EQUIPMENT\nDOORS 2L · 2R', '#f4f4f0', '#c8262a'), [0.56, 0.36], [0, 1.25, 0.011], end);
+    // Emergency equipment location chart, drawn at a high resolution so its text stays sharp up close
+    const chartTex = canvasTexture((g, w, h) => {
+      g.fillStyle = '#f6f5f0'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#c8262a'; g.fillRect(0, 0, w, 120);
+      g.fillStyle = '#ffffff'; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('EMERGENCY EQUIPMENT', w / 2, 62);
+      g.fillStyle = '#23262b'; g.font = '600 34px "Segoe UI", Arial, sans-serif'; g.fillText('MAIN DECK · DOORS 2L / 2R STATIONS', w / 2, 168);
+      g.strokeStyle = '#c9c6bc'; g.lineWidth = 3; g.beginPath(); g.moveTo(40, 205); g.lineTo(w - 40, 205); g.stroke();
+      const rows = [['#c8262a', 'FIRE EXTINGUISHER', 'stations 2L · 2R'], ['#2f7d4f', 'FIRST AID KIT', 'station 2R'], ['#e2701d', 'SMOKE HOOD (PBE)', 'station 2R'],
+        ['#2f7d4f', 'PORTABLE OXYGEN', 'station 2L'], ['#f3b234', 'TORCH', 'stations 2L · 2R'], ['#e9e4d8', 'MEGAPHONE', 'station 2L']];
+      g.textAlign = 'left';
+      rows.forEach(([c, name, where], i) => {
+        const col = i % 2, row = Math.floor(i / 2), x = 60 + col * (w / 2), y = 270 + row * 120;
+        g.fillStyle = c; g.strokeStyle = '#23262b'; g.lineWidth = 3; g.beginPath(); g.roundRect(x, y - 36, 72, 72, 12); g.fill(); g.stroke();
+        g.fillStyle = '#23262b'; g.font = '700 32px "Segoe UI", Arial, sans-serif'; g.fillText(name, x + 92, y - 12);
+        g.fillStyle = '#5a606a'; g.font = '500 28px "Segoe UI", Arial, sans-serif'; g.fillText(where, x + 92, y + 24);
+      });
+    }, 1200, 640);
+    chartTex.anisotropy = 8;
+    box('Equipment chart board', [0.5, 0.29, 0.01], [0, 1.33, 0.004], greyDark, { parent: end, cast: false });
+    decal('Emergency equipment chart', chartTex, [0.48, 0.256], [0, 1.33, 0.011], end);
     for (const u of [-0.47, 0.47]) { unit(end, u, 1.13, 0.34, 0.36); unit(end, u, 1.47, 0.34, 0.3); }
     for (let i = 0; i < 4; i++) { unit(end, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(end, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
     decal('Galley placard', placardTex, [0.12, 0.11], [0.56, 0.7, 0.028], end);
@@ -3489,7 +3525,7 @@ function makeCabin() {
   // Cabin lighting: main deck and upper deck
   // Five warm lights along the main deck (with the service light by the door: six, the same count as the terminal,
   // so swapping light sets between zones never recompiles a shader). The upper deck stays on its glowing strips while it is closed.
-  for (const z of [-25, -17, -9, -1, 5]) { const l = new THREE.PointLight('#ffe8cc', 7, 11, 2); l.position.set(cx, 2.45, z); world.add(l); CABIN_LIGHTS.push(l); }
+  for (const z of [-25, -16, -7, 2, 11]) { const l = new THREE.PointLight('#ffe8cc', 7, 11, 2); l.position.set(cx, 2.45, z); world.add(l); CABIN_LIGHTS.push(l); }
   AIRCRAFT_PARTS.push(...world.children.slice(cabinStart));
 }
 
