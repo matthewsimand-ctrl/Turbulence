@@ -8,7 +8,7 @@ import { buildGroundVehicle } from './gse/index.js';
 import { createIFE, TRAINING_CHANNEL } from './ife.js';
 import { SURFACES, boxUV, dress, tuneSurfaceAnisotropy } from './surfaces.js';
 import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
-import { staticBatch, createQuality } from './perf.js';
+import { staticBatch, compactGroup, auditBatches, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
 import { renderDocument } from './story/documents.js';
@@ -82,7 +82,8 @@ journalHud?.addEventListener('click', e => { e.stopPropagation(); journal.open()
 scene.add(camera);
 const clock = new THREE.Timer();
 clock.connect(document);
-const raycaster = new THREE.Raycaster();
+const AIM_LAYER = 6; // things you can aim at that are drawn some other way (instanced)
+const raycaster = new THREE.Raycaster(); raycaster.layers.enable(AIM_LAYER);
 const pointer = new THREE.Vector2(0, 0);
 const keys = new Set();
 const world = new THREE.Group();
@@ -1005,7 +1006,7 @@ function fanFace(parent, x, y, z, rFan, lipR, spin = true) {
   const lip = new THREE.Mesh(new THREE.TorusGeometry(lipR, lipR * 0.095, 16, 56), lipMat); lip.name = 'Inlet lip'; g.add(lip);
   const tunnel = cylinder('Inlet tunnel', rFan * 1.03, rFan * 1.03, rFan * 0.56, [0, 0, rFan * 0.28], material('#272c32', 0.68, 0.35), 44, g);
   tunnel.rotation.x = Math.PI / 2; tunnel.material.side = THREE.BackSide;
-  const rotor = new THREE.Group(); rotor.position.set(0, 0, rFan * 0.36); rotor.userData.noBatch = true; g.add(rotor);
+  const rotor = new THREE.Group(); rotor.position.set(0, 0, rFan * 0.36); if (spin) rotor.userData.noBatch = true; g.add(rotor);
   const disc = cylinder('Fan disc', rFan, rFan, 0.03, [0, 0, rFan * 0.1], material('#171a1e', 0.5, 0.72), 40, rotor); disc.rotation.x = Math.PI / 2;
   // Satin, not mirror: polished blades caught the sun as they turned and flashed through the bloom
   const bladeMat = new THREE.MeshStandardMaterial({ color: '#6f7780', roughness: 0.55, metalness: 0.6 });
@@ -1301,7 +1302,7 @@ function makeApronVehicles() {
     const spot = VEHICLE_SPOTS[w.view], scale = spot.scale || 1;
     const g = buildGroundVehicle(w.view);
     g.name = `Apron ${w.view}`; g.scale.setScalar(scale);
-    g.traverse(o => { o.userData.noBatch = true; }); // kept apart so the window view can show it alone (see startPeer)
+    g.userData.noBatch = true; // kept apart so the window view can show it alone (see startPeer)
     // Side-on to the window: the vehicle's +z side faces the aircraft (nose forward on the port side, aft on the starboard)
     g.rotation.y = (w.side < 0 ? Math.PI / 2 : -Math.PI / 2) + (spot.flip ? Math.PI : 0); // flipped: nose the other way (the belt loader's boom rises aft, clear of the fuel truck)
     g.position.set(AC.x + w.side * spot.dist, APRON_Y, keyWindowZ(w.seat) + (spot.dz || 0));
@@ -1450,7 +1451,7 @@ function makeGate() {
   }, 512, 272));
   const gateSign = plane('Gate departures monitor', [1.6, 3.55, -9.68], [2.6, 0.9], screenTexture('EV-312 · HALIFAX', [{ text: 'Departs 20:40 · Now boarding', color: '#7fe3d8', size: 40 }, { text: 'Boarding pass with seat required', size: 30 }], { titleSize: 62 }));
   box('Gate monitor bezel', [2.7, 1.0, 0.08], [1.6, 3.55, -9.73], M.black);
-  scene.userData.gateSign = gateSign;
+  scene.userData.gateSign = gateSign; gateSign.userData.noBatch = true;
 
   // Stainless double doors to the jet bridge
   const doorL = rbox('Jet bridge door left', [1.2, 2.55, 0.08], [-0.6, 1.3, -9.74], M.steel, 0.02);
@@ -1717,7 +1718,7 @@ const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0',
 function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
   const sw = screenW, sh = screenW * 0.6;
   rbox(`${name} screen bezel`, [sw + 0.04, sh + 0.04, 0.025], [x, screenY, z], M.black, 0.01, parent);
-  const tex = screenTexture('EV AIR', [{ text: 'Welcome aboard', size: 40 }], { titleSize: 70 });
+  const tex = kitMat.idleTex ||= screenTexture('EV AIR', [{ text: 'Welcome aboard', size: 40 }], { titleSize: 70 }); // one picture for every idle screen
   const scr = plane(`${name} seat-back screen`, [x, screenY, z + 0.014], [sw, sh], tex, [0, 0, 0], parent);
   scr.material.side = THREE.FrontSide; scr.userData.seat = name.replace('Seat ', '');
   seatScreens[scr.userData.seat] = scr;
@@ -1901,7 +1902,7 @@ function bathroom(side, z0, z1, y0, opts = {}) {
     const vac = wallSign('Vacancy sign', [inner - side * 0.07, y0 + 2.12, mid], [0.34, 0.1], vacancyTexture('LOCKED'), rotIn);
     const ind = wallSign('Lock indicator', [inner - side * 0.045, y0 + 1.2, mid - 0.25], [0.16, 0.06], vacancyTexture('LOCKED'), rotIn);
     door.userData.lav = { lock: opts.lock, vac, ind, door, open: false };
-    LAVS.push(door.userData.lav);
+    LAVS.push(door.userData.lav); vac.userData.noBatch = ind.userData.noBatch = true;
   } else swing();
 
   // Floor extended to the fuselage curve at floor level with brushed stainless threshold strip
@@ -3831,7 +3832,9 @@ function cabinWindow(side, z, open, tabHex) {
   if (tabHex) { // a coloured dot sticker above key windows, so they stand out down the cabin
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), new THREE.MeshBasicMaterial({ color: tabHex })); dot.position.set(0, WIN.h / 2 + 0.1, 0.02); dot.name = 'Window colour sticker'; g.add(dot);
   }
-  const s = { group: g, shade, tab, open, t: open ? 1 : 0, side, z };
+  // Drawn as instances (see drawWindows): these meshes stay only so the window can be aimed at
+  for (const o of tabHex ? [pane, shade] : [pane, shade, tab]) o.layers.set(AIM_LAYER);
+  const s = { group: g, shade, tab, open, t: open ? 1 : 0, side, z, key: !!tabHex, i: shades.length };
   g.userData.kind = 'window'; g.userData.shade = s;
   updateShade(s); shades.push(s);
   return s;
@@ -3839,7 +3842,21 @@ function cabinWindow(side, z, open, tabHex) {
 function updateShade(s) {
   const k = 1 - 0.88 * s.t;
   s.shade.scale.y = k; s.tab.position.y = SHADE_H / 2 - SHADE_H * k + 0.02;
+  if (windowDraw) windowDraw.place(s);
   s.group.userData.label = s.open ? 'Look outside' : 'Raise the shade';
+}
+// Every pane, shade and plain pull tab in three draw calls instead of over two hundred
+let windowDraw = null;
+function drawWindows() {
+  const n = shades.length, m4 = new THREE.Matrix4(), parts = { pane: new THREE.InstancedMesh(windowPaneGeo, paneInMat, n), shade: new THREE.InstancedMesh(shadeGeo, shadeMat, n), tab: new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.035, 0.02), material('#c9c4b8', 0.5, 0), n) };
+  const put = (inst, i, s, child) => { child.updateMatrix(); inst.setMatrixAt(i, m4.multiplyMatrices(s.group.matrix, child.matrix)); inst.instanceMatrix.needsUpdate = true; };
+  for (const [k, inst] of Object.entries(parts)) { inst.name = `Cabin window ${k}s`; inst.raycast = () => {}; inst.receiveShadow = k !== 'pane'; inst.userData.noBatch = inst.userData.noSettle = true; world.add(inst); AIRCRAFT_PARTS.push(inst); }
+  windowDraw = { place(s) { put(parts.shade, s.i, s, s.shade); if (!s.key) put(parts.tab, s.i, s, s.tab); } };
+  for (const s of shades) {
+    s.group.updateMatrix(); put(parts.pane, s.i, s, s.group.getObjectByName('Window pane')); windowDraw.place(s);
+    if (s.key) parts.tab.setMatrixAt(s.i, m4.makeScale(0, 0, 0)); // the six coloured tabs draw themselves
+  }
+  for (const inst of Object.values(parts)) inst.computeBoundingSphere();
 }
 function toggleShade(s) { s.open = !s.open; updateShade(s); }
 // Looking out of a window: the view moves right up to the glass (mouse still looks around), so whatever is
@@ -4089,7 +4106,6 @@ function updateStow(now) {
 }
 
 // Cabin signs: NO SMOKING (always lit) and FASTEN SEAT BELT (lit during take-off). On the bulkhead and above every row.
-const seatbeltSigns = [];
 function cabinSignTexture(beltOn) {
   return canvasTexture((g, w, h) => {
     g.fillStyle = '#1b1f26'; g.fillRect(0, 0, w, h);
@@ -4111,24 +4127,28 @@ function cabinSignTexture(beltOn) {
   }, 512, 160);
 }
 const SIGN_TEX = { on: cabinSignTexture(true), off: cabinSignTexture(false) };
+const SIGN_MAT = new THREE.MeshBasicMaterial({ map: SIGN_TEX.off, toneMapped: false }); SIGN_MAT.userData.live = true; // shared by every sign, so they all change together
 function cabinSign(pos, rot, size = [0.36, 0.11]) {
   const m = plane('Cabin sign: no smoking / seat belt', pos, size, SIGN_TEX.off, rot);
-  m.material.side = THREE.FrontSide; seatbeltSigns.push(m); return m;
+  m.material = SIGN_MAT; return m;
 }
-function setSeatbeltSign(on) { for (const m of seatbeltSigns) { m.material.map = on ? SIGN_TEX.on : SIGN_TEX.off; m.material.needsUpdate = true; } }
+function setSeatbeltSign(on) { SIGN_MAT.map = on ? SIGN_TEX.on : SIGN_TEX.off; }
 const AIRCRAFT_PARTS = [];
 const READING_LIGHTS = {};
 const CABIN_LIGHTS = [], TERMINAL_LIGHTS = [], SUITE_SLIDES = []; // virtual light descriptors pooled into a fixed 6-light rig
 const BOARDING_DOOR = { closed: false, close() {} };
 function setReadingLight(seat, on) {
   const lens = READING_LIGHTS[seat]; if (!lens) return;
-  lens.material.emissiveIntensity = on ? 3 : 0;
-  if (on && !lens.userData.spot) { // a narrow warm cone onto the seat below
-    const s = new THREE.SpotLight('#ffe2a8', 6, 3, 0.42, 0.6, 1.6); s.position.copy(lens.position); s.target.position.set(lens.position.x, 0, lens.position.z + 0.15);
-    lens.parent.add(s, s.target); lens.userData.spot = s;
+  lens.material.emissiveIntensity = on ? 3 : 0; lens.visible = on;
+  if (on) { // a narrow warm cone onto the seat below
+    READING_SPOT.position.copy(lens.position); READING_SPOT.target.position.set(lens.position.x, 0, lens.position.z + 0.15);
+    lens.parent.add(READING_SPOT, READING_SPOT.target);
   }
-  if (lens.userData.spot) lens.userData.spot.visible = on;
+  READING_SPOT.intensity = on ? 6 : 0;
 }
+// The one reading light that shines. It is in the scene from the start, switched off: adding a light during play
+// makes the browser rebuild every shader, which freezes the picture.
+const READING_SPOT = new THREE.SpotLight('#ffe2a8', 0, 3, 0.42, 0.6, 1.6); scene.add(READING_SPOT, READING_SPOT.target);
 function makeCabin() {
   const cabinStart = world.children.length;
   const cx = AC.x, front = CABIN.front, back = CABIN.mainBack, door = AC.doorZ, dh = AC.doorHalf, A = CABIN.aisle;
@@ -4974,10 +4994,11 @@ function makeCabin() {
 
   // Reading lights: a small lens under the bins above every seat (switched by the seat-back screen, see puzzle 4)
   {
-    const lensGeo = new THREE.CircleGeometry(0.035, 20), rimGeo = new THREE.RingGeometry(0.035, 0.05, 20), rimMat = material('#cfd3d8', 0.35, 0.6);
+    const lensGeo = new THREE.CircleGeometry(0.035, 20), rimGeo = new THREE.RingGeometry(0.035, 0.05, 20), rimMat = material('#cfd3d8', 0.35, 0.6), lensOff = material('#e9e4d6', 0.3, 0);
     for (const cabin of CABINS) for (const row of cabin.rows) for (const [L, x] of Object.entries(cabin.name === 'Business' ? CABIN.business : CABIN.economy)) {
       const z = CABIN.rowZ(row) - 0.12, y = BIN.y0 - 0.008;
-      const lens = new THREE.Mesh(lensGeo, material('#e9e4d6', 0.3, 0, '#ffe3a0', 0)); lens.rotation.x = Math.PI / 2; lens.position.set(cx + x * 0.92, y, z); lens.name = `Reading light ${row}${L}`; world.add(lens);
+      const dark = new THREE.Mesh(lensGeo, lensOff); dark.rotation.x = Math.PI / 2; dark.position.set(cx + x * 0.92, y, z); world.add(dark);
+      const lens = new THREE.Mesh(lensGeo, material('#e9e4d6', 0.3, 0, '#ffe3a0', 0)); lens.rotation.x = Math.PI / 2; lens.position.set(cx + x * 0.92, y - 0.001, z); lens.name = `Reading light ${row}${L}`; lens.visible = false; world.add(lens); // the lit lens, shown over the dark one
       const rim = new THREE.Mesh(rimGeo, rimMat); rim.rotation.x = Math.PI / 2; rim.position.set(cx + x * 0.92, y + 0.001, z); world.add(rim);
       READING_LIGHTS[`${row}${L}`] = lens;
     }
@@ -6080,7 +6101,7 @@ function updateDoorReveal() {
 // The aircraft's parts move together in one group; the camera rides along inside it, so the cabin keeps working.
 // ---------------------------------------------------------------------------
 let flight = null, seatbeltOn = false;
-const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)';
+const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)'; planeGroup.userData.carrier = true;
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
 function seatTarget() { const t = rayTarget(false); return ['window', 'ife', 'clue', 'jack'].includes(t?.userData.kind) ? t : null; }
@@ -6115,7 +6136,7 @@ function startTakeoff() {
   planeGroup.add(camera);
   // The jet bridge pulls away and the ramp clears: nothing may be left in the aircraft's path (the terminal itself is clear of the wingtip).
   // The old backdrop ring of mountains is replaced by the country built below.
-  for (const o of inTakeoffPath().out) if (o.name !== 'Terminal facade below gate level' && !o.userData.batched) o.visible = false;
+  for (const o of inTakeoffPath().out) if (o.name !== 'Terminal facade below gate level' && !o.userData.batched) { o.visible = false; o.userData.cleared = true; }
   for (const o of world.children) if (o.userData.takeoffHide) o.visible = false;
   for (const o of world.children) if (o.name === 'Mountain') o.visible = false;
   // The airfield and country ahead: runway with markings and lights, a parallel taxiway, hangars, fields, woods, a town and hills
@@ -6318,7 +6339,7 @@ const skyscreen = createIFE({
   onLight: () => {
     setReadingLight('5D', true); playTone([660], 0.12, 0.1);
     // A few rows ahead, another reading light answers: 2A, three short blinks, then dark again
-    [0, 500, 900, 1400, 1800, 2300].forEach((ms, i) => setTimeout(() => { const l = READING_LIGHTS['2A']; if (l) l.material.emissiveIntensity = i % 2 === 0 ? 4 : 0; if (i % 2 === 0) playTone([1320], 0.05, 0.03); }, 1600 + ms));
+    [0, 500, 900, 1400, 1800, 2300].forEach((ms, i) => setTimeout(() => { const l = READING_LIGHTS['2A']; if (l) { l.material.emissiveIntensity = i % 2 === 0 ? 4 : 0; l.visible = i % 2 === 0; } if (i % 2 === 0) playTone([1320], 0.05, 0.03); }, 1600 + ms));
     showCaption(null, 'Click. Your reading light comes on. A moment later, a few rows ahead, another light blinks back at you three times, then goes dark.', 6500);
   },
   onRecording: line => { if (line === 0) keep('recording'); if (line > 0 && line < 6) { playVoice(); setTimeout(playVoice, 1100); } },
@@ -6468,6 +6489,9 @@ function initLightPool() {
   };
   for (const l of CABIN_LIGHTS) addDesc(l, 'aircraft');
   for (const l of TERMINAL_LIGHTS) addDesc(l, 'terminal');
+  // The pool stands in for these now. Forget them, or take-off would put all 22 back in the scene with the rest of the
+  // aircraft: that recompiled every shader (a freeze of ten seconds or more) and lit the whole flight with 28 lights.
+  for (let i = AIRCRAFT_PARTS.length - 1; i >= 0; i--) if (AIRCRAFT_PARTS[i].isPointLight) AIRCRAFT_PARTS.splice(i, 1);
   CABIN_LIGHTS.length = 0;
   TERMINAL_LIGHTS.length = 0;
   for (let i = 0; i < RIG_SIZE; i++) {
@@ -6762,7 +6786,7 @@ const galleyDrawer = (() => {
   const front = rbox('Drawer front', [0.02, 0.064, 0.5], [0, 0, 0], M.steel, 0.006, g);
   rbox('Drawer handle', [0.02, 0.016, 0.22], [-0.016, 0.004, 0], M.darkSteel, 0.006, g);
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.006, 0.46), M.darkSteel); tray.position.set(0.19, -0.028, 0); g.add(tray);
-  const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.006, 10), material('#300', 0.3, 0, '#ff3b2a', 2)); lamp.position.set(-0.011, 0.02, 0.2); lamp.rotation.y = -Math.PI / 2; g.add(lamp);
+  const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.006, 10), material('#300', 0.3, 0, '#ff3b2a', 2)); lamp.position.set(-0.011, 0.02, 0.2); lamp.rotation.y = -Math.PI / 2; lamp.userData.noBatch = true; g.add(lamp);
   for (const m of [front, g]) { m.userData.kind = 'galleyDrawer'; m.userData.label = 'Open the drawer'; }
   AIRCRAFT_PARTS.push(g);
   let open = false;
@@ -7014,6 +7038,7 @@ settleGround();
     if (Math.max(sz.x, sz.y, sz.z) < 0.65) o.castShadow = false;
   });
 }
+drawWindows();
 initLightPool();
 // Static batching: every fixed, non-interactive piece is folded into one mesh per material (thousands of draw
 // calls become a few hundred). Things that move, hide or respond to you are left alone. Pieces cleared from the
@@ -7021,10 +7046,13 @@ initLightPool();
 const BATCH = (() => {
   const path = new Set(inTakeoffPath().out.filter(o => o.name !== 'Terminal facade below gate level'));
   const aircraft = new Set(AIRCRAFT_PARTS), movers = new Set(PEOPLE_ANIM);
-  const report = [];
+  for (const [seat, scr] of Object.entries(seatScreens)) if (seat !== '4D') delete scr.userData.seat; // only 4D's screen is ever used
+  // Cut into patches, so what is behind you (or on the other deck) is skipped: 10 m lengths of cabin, 30 m squares outside
+  const cell = (c, size, bucket) => Math.max(size.x, size.z) > 40 ? 'big' : bucket === 'aircraft' ? `${c.y > AC.upperY - 0.1 ? 'U' : c.y > -0.1 ? 'M' : 'L'}${Math.floor(c.z / 10)}` : `${Math.floor(c.x / 60)},${Math.floor(c.z / 60)}`;
   const result = staticBatch(world, {
     skip: o => o === planeGroup || o.isLight || movers.has(o) || o.userData.noBatch,
     bucketOf: top => aircraft.has(top) ? 'aircraft' : path.has(top) ? 'path' : top.name === 'Mountain' ? 'mountain' : 'world',
+    cell, atlas: true,
   });
   for (const { mesh, bucket } of result.merged) {
     mesh.userData.batched = true;
@@ -7033,20 +7061,34 @@ const BATCH = (() => {
   }
   const gone = new Set(result.removed);
   for (let i = AIRCRAFT_PARTS.length - 1; i >= 0; i--) if (gone.has(AIRCRAFT_PARTS[i])) AIRCRAFT_PARTS.splice(i, 1);
-  return { ...result, report };
+  // Things that move or hide as one piece (ground vehicles, doors): merge the parts inside each
+  const rigid = [];
+  (function find(o) { for (const c of o.children) { if (movers.has(c) || c === planeGroup) continue; if (c.userData.noBatch && !c.isMesh) rigid.push(c); find(c); } })(world);
+  for (const g of rigid) compactGroup(g, c => c.userData.noBatch || movers.has(c));
+  return { ...result, audit: auditBatches };
 })();
 
 // Quality: a preset for this machine (ultra, high, medium, low) that steps down by itself if the frame rate sags.
 // G cycles the presets by hand (and remembers your choice).
 const quality = createQuality({ renderer, composer, gtao, bloom: bloomPass, sun, isSoftwareGl: IS_SOFTWARE_GL });
 addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
-tick();
-// Loading screen (index.html): wait for the character models, then a few frames so the shaders compile, then show the start screen
+// Loading screen (index.html). Everything the game will ever draw is prepared here, behind the loading screen, so nothing
+// has to be compiled or uploaded in the middle of play: models, then every shader (the browser builds them side by side),
+// then every texture, a few at a time.
 (async () => {
-  window.__loading?.stage('Boarding passengers', 0.7);
+  const frame = () => new Promise(r => requestAnimationFrame(r));
+  window.__loading?.stage('Boarding passengers', 0.6);
   await loadPeople().catch(() => {});
-  window.__loading?.stage('Preparing the cabin', 0.9);
-  for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
+  updateLightZone(true); toOverlay(ticketGroup); toOverlay(inspectFace); // the lights and layers as they will be in play
+  window.__loading?.stage('Preparing the cabin', 0.75); await frame();
+  await renderer.compileAsync(scene, camera).catch(() => {});
+  window.__loading?.stage('Polishing the windows', 0.9); await frame();
+  const textures = new Set();
+  scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && v.image && !v.isRenderTargetTexture) textures.add(v); });
+  let t0 = performance.now();
+  for (const t of textures) { renderer.initTexture(t); if (performance.now() - t0 > 40) { await frame(); t0 = performance.now(); } }
+  tick();
+  for (let i = 0; i < 4; i++) await frame();
   window.__loading?.finish();
 })();
 

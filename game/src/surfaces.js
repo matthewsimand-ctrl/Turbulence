@@ -26,13 +26,18 @@ function fbm(size, { octaves = 5, base = 4, seed = 1, gain = 0.5, stretchX = 1, 
 }
 // Cellular grain (leather): distance to the nearest of a set of tileable points
 function cells(size, count, seed) {
-  const r = rng(seed), pts = []; for (let i = 0; i < count; i++) pts.push([r() * size, r() * size]);
+  // points sorted into a coarse grid, so each pixel only looks at its neighbours
+  const r = rng(seed), n = Math.max(3, Math.floor(Math.sqrt(count / 2))), cw = size / n, grid = Array.from({ length: n * n }, () => []);
+  for (let i = 0; i < count; i++) { const x = r() * size, y = r() * size; grid[Math.min(n - 1, (y / cw) | 0) * n + Math.min(n - 1, (x / cw) | 0)].push(x, y); }
   const out = new Float32Array(size * size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    let d1 = 1e9, d2 = 1e9;
-    for (const [px, py] of pts) {
-      let dx = Math.abs(px - x), dy = Math.abs(py - y); dx = Math.min(dx, size - dx); dy = Math.min(dy, size - dy);
-      const d = dx * dx + dy * dy; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    let d1 = 1e9, d2 = 1e9; const gx = (x / cw) | 0, gy = (y / cw) | 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const c = grid[((gy + j + n) % n) * n + ((gx + i + n) % n)];
+      for (let k = 0; k < c.length; k += 2) {
+        let dx = Math.abs(c[k] - x), dy = Math.abs(c[k + 1] - y); dx = Math.min(dx, size - dx); dy = Math.min(dy, size - dy);
+        const d = dx * dx + dy * dy; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
     }
     out[y * size + x] = Math.sqrt(d2) - Math.sqrt(d1);
   }
@@ -72,6 +77,10 @@ function surface({ size = 256, height, tone, colorA, colorB, roughA, roughB, nor
 }
 
 const cache = {};
+// Surfaces that come in many colours share one set of maps: the maps hold the light and dark, `tint` the colour.
+// Fewer textures to paint and upload, and parts in different colours can be drawn together (see perf.js).
+const grey = v => '#' + Math.round(v).toString(16).padStart(2, '0').repeat(3);
+const lift = (color, by) => '#' + hex(color).map(v => Math.min(255, v + by).toString(16).padStart(2, '0')).join('');
 export const SURFACES = {
   // Cut-pile carpet: tight fibre noise plus a faint woven diamond pattern in the airline's colours
   carpet(colorA = '#26345a', colorB = '#34477a') {
@@ -87,33 +96,33 @@ export const SURFACES = {
   },
   // Premium composite / moulded plastic wall panels: a fine orange-peel texture, almost no colour change
   composite(color = '#eceee9') {
-    const k = 'comp' + color; if (cache[k]) return cache[k];
+    const k = 'comp'; if (cache[k]) return { ...cache[k], tint: color };
     const S = 256, h = fbm(S, { octaves: 3, base: 64, seed: 5, gain: 0.5 });
-    const c = hex(color), darker = '#' + c.map(v => Math.max(0, v - 10).toString(16).padStart(2, '0')).join('');
-    return (cache[k] = surface({ size: S, height: h, colorA: color, colorB: darker, roughA: 0.52, roughB: 0.62, normal: 0.35 }));
+    cache[k] = surface({ size: S, height: h, colorA: '#ffffff', colorB: grey(244), roughA: 0.52, roughB: 0.62, normal: 0.35 });
+    return { ...cache[k], tint: color };
   },
   // Pebbled leather for the seats
   leather(colorA = '#22346f') {
-    const k = 'leather' + colorA; if (cache[k]) return cache[k];
+    const k = 'leather', tint = lift(colorA, 22); if (cache[k]) return { ...cache[k], tint };
     const S = 256, g = cells(S, 900, 11), w = fbm(S, { octaves: 3, base: 3, seed: 4 });
-    const c = hex(colorA), lighter = '#' + c.map(v => Math.min(255, v + 22).toString(16).padStart(2, '0')).join('');
     const tone = new Float32Array(S * S); for (let i = 0; i < tone.length; i++) tone[i] = g[i] * 0.45 + w[i] * 0.55;
-    return (cache[k] = surface({ size: S, height: g, tone, colorA, colorB: lighter, roughA: 0.62, roughB: 0.5, normal: 0.45 }));
+    cache[k] = surface({ size: S, height: g, tone, colorA: grey(188), colorB: '#ffffff', roughA: 0.62, roughB: 0.5, normal: 0.45 });
+    return { ...cache[k], tint };
   },
   // Woven upholstery (economy seats, curtains)
   fabric(colorA = '#3a5d8f') {
-    const k = 'fabric' + colorA; if (cache[k]) return cache[k];
+    const k = 'fabric', tint = lift(colorA, 18); if (cache[k]) return { ...cache[k], tint };
     const S = 256, n = fbm(S, { octaves: 3, base: 16, seed: 21 }), h = new Float32Array(S * S);
     for (let i = 0; i < h.length; i++) { const x = i % S, y = (i / S) | 0; h[i] = 0.5 + 0.25 * Math.sin(x * Math.PI / 2) * Math.sin(y * Math.PI / 2) + 0.25 * (n[i] - 0.5); }
-    const c = hex(colorA), lighter = '#' + c.map(v => Math.min(255, v + 18).toString(16).padStart(2, '0')).join('');
-    return (cache[k] = surface({ size: S, height: h, tone: n, colorA, colorB: lighter, roughA: 0.95, roughB: 0.85, normal: 3 }));
+    cache[k] = surface({ size: S, height: h, tone: n, colorA: grey(205), colorB: '#ffffff', roughA: 0.95, roughB: 0.85, normal: 3 });
+    return { ...cache[k], tint };
   },
   // Brushed aluminium: long streaks in one direction
   brushed(color = '#c9ced2') {
-    const k = 'brushed' + color; if (cache[k]) return cache[k];
+    const k = 'brushed'; if (cache[k]) return { ...cache[k], tint: color };
     const S = 256, h = fbm(S, { octaves: 4, base: 64, seed: 8, stretchY: 1 / 32 });
-    const c = hex(color), darker = '#' + c.map(v => Math.max(0, v - 12).toString(16).padStart(2, '0')).join('');
-    return (cache[k] = surface({ size: S, height: h, colorA: darker, colorB: color, roughA: 0.4, roughB: 0.3, normal: 0.5 }));
+    cache[k] = surface({ size: S, height: h, colorA: grey(240), colorB: '#ffffff', roughA: 0.4, roughB: 0.3, normal: 0.5 });
+    return { ...cache[k], tint: color };
   },
   // Wood veneer: stretched grain with growth rings
   wood(colorA = '#5b3a26', colorB = '#7a5236') {
@@ -327,10 +336,11 @@ export function boxUV(mesh, metersPerTile = 1) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.userData.boxUV = true;
 }
 
+const _tint = new THREE.Color();
 // Apply a surface set to a material: keeps its colour as a tint (white = the map's own colour).
 export function dress(mat, set, { tint = '#ffffff', normalScale = 1, envIntensity } = {}) {
   mat.map = set.map; mat.roughnessMap = set.roughnessMap; mat.normalMap = set.normalMap;
-  mat.normalScale = new THREE.Vector2(normalScale, normalScale); mat.color.set(tint); mat.roughness = 1;
+  mat.normalScale = new THREE.Vector2(normalScale, normalScale); mat.color.set(set.tint || '#ffffff').multiply(_tint.set(tint)); mat.roughness = 1;
   if (envIntensity !== undefined) mat.envMapIntensity = envIntensity;
   mat.userData.tiled = true; mat.needsUpdate = true;
 }
