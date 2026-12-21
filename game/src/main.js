@@ -18,6 +18,10 @@ import { createCargoScene } from './story/cargoScene.js';
 import { createGalleyPuzzle, SERVICE_LOG, CLEAR_SEQUENCE } from './story/galleyPuzzle.js';
 import { createDevPanel } from './devPanel.js'; // TESTING ONLY: remove before launch
 import { createGalleyMonitor } from './story/galleyMonitor.js';
+import { createOrderPuzzle, ORDERS, SEATS as MEAL_SEATS } from './story/mealOrders.js';
+import { createGalleyService, HEAT } from './story/galleyService.js';
+import { createGalleyStations } from './story/galleyStations.js';
+import { createOrderTerminal, createTicketHud } from './story/galleyUI.js';
 import {
   detectSoftwareGl, createSkyDome, createAirportPMREM,
   createGlowSprite, createContactShadow, createMountainRange, createApronLightingRig,
@@ -2876,10 +2880,8 @@ function makeCrewGalley() {
   for (let i = 0; i < 6; i++) {
     cylinder('CG glass tumbler', 0.03, 0.026, 0.11, [cx - 0.30 + i * 0.12, 1.078, F + 0.28], material('#bfe0f5', 0.1, 0.2), 12);
   }
-  const potGlass = material('#0d1013', 0.08, 0.6);
   for (const bx of [0.82, 1.34]) {
     rbox('CG coffee brewer', [0.36, 0.46, 0.34], [cx + bx, 1.26, F + 0.28], greyDark, 0.025);
-    addGalleyCarafe(cx + bx, 1.022, F + 0.44, potGlass);
     box('CG brewer LED', [0.02, 0.02, 0.008], [cx + bx + 0.12, 1.43, F + 0.455], material('#200', 0.3, 0, '#ff3b2a', 2), { cast: false });
   }
   block(cx - 2.3, cx + 2.3, F, F + 0.78, ...MAIN);
@@ -2912,10 +2914,10 @@ function makeCrewGalley() {
       rbox('CG soap dispenser', [0.08, 0.18, 0.08], [xBack - 0.24, 1.38, wingZm + 0.26], M.chrome, 0.015);
       rbox('CG towel box', [0.12, 0.24, 0.26], [xBack - 0.22, 1.44, wingZm - 0.56], grey, 0.015);
     } else {
-      // Starboard plating station: meal tray stack, porcelain plates, stainless thermos carafes
-      for (let i = 0; i < 4; i++) box('CG meal tray', [0.34, 0.022, 0.44], [xm, 1.033 + i * 0.024, wingZm - 0.45], material('#1d2a44', 0.5, 0.1));
-      for (let i = 0; i < 5; i++) cylinder('CG dinner plate', 0.12, 0.10, 0.016, [xm, 1.03 + i * 0.017, wingZm + 0.15], cabinMat.porcelain, 18);
-      for (let i = 0; i < 3; i++) cylinder('CG thermos jug', 0.062, 0.068, 0.24, [xm + 0.06, 1.142, wingZm + 0.55 + i * 0.17], M.chrome, 16);
+      // Starboard plating station (the two trays of puzzle 5 are laid at its forward end, story/galleyStations.js): meal tray stack, porcelain plates, stainless thermos carafes
+      for (let i = 0; i < 4; i++) box('CG meal tray', [0.34, 0.022, 0.44], [xm, 1.033 + i * 0.024, wingZm + 1.0], material('#1d2a44', 0.5, 0.1));
+      for (let i = 0; i < 5; i++) cylinder('CG dinner plate', 0.12, 0.10, 0.016, [xm, 1.03 + i * 0.017, wingZm - 0.02], cabinMat.porcelain, 18);
+      for (let i = 0; i < 3; i++) cylinder('CG thermos jug', 0.062, 0.068, 0.24, [xm + 0.06, 1.142, wingZm + 0.38 + i * 0.17], M.chrome, 16);
     }
     block(Math.min(xFront, xBack + side * 0.35), Math.max(xFront, xBack + side * 0.35), wingZ0 - 0.04, wingZ1 + 0.04, ...MAIN);
   }
@@ -5673,13 +5675,14 @@ function updatePrompt() {
   if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
   if (doorReveal) return setPrompt('');
   if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>Esc</kbd> look up');
+  if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Esc</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
   if (seated && !target) return setPrompt(seatbeltOn ? 'Seat belt sign on &nbsp; <kbd>Mouse</kbd> look around, aim at the window to look out' : '<kbd>E</kbd> stand up');
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
-  if (target) return setPrompt(`<kbd>E</kbd> ${target.userData.label}`);
+  if (target) return setPrompt(target.userData.idle ? target.userData.label : `<kbd>E</kbd> ${target.userData.label}`);
   if (ticketGroup.visible) return setPrompt(pendingReveal ? '<kbd>T</kbd> pocket your boarding pass and board' : '<kbd>T</kbd> put away your boarding pass');
   setPrompt('');
 }
@@ -5725,7 +5728,9 @@ function toOverlay(o) { o.traverse(c => c.layers.set(OVERLAY)); }
 function renderOverlay() {
   if (heldHeadphones.visible && performance.now() > headphonesUntil) heldHeadphones.visible = false;
   if (heldHeadphones.visible) { toOverlay(heldHeadphones); heldHeadphones.rotation.y = -0.5 + 0.15 * Math.sin(performance.now() / 600); }
-  if (!ticketGroup.visible && !inspectFace.visible && !heldHeadphones.visible) return;
+  const carrying = galleyStations.held.visible && !ticketGroup.visible && !inspectFace.visible; // one thing in your hands at a time
+  galleyStations.held.traverse(c => c.layers.set(carrying ? OVERLAY : 5));
+  if (!ticketGroup.visible && !inspectFace.visible && !heldHeadphones.visible && !carrying) return;
   toOverlay(ticketGroup); toOverlay(inspectFace); // cheap, and catches anything added to them since
   const bg = scene.background, fog = scene.fog, env = scene.environment;
   scene.background = null; scene.fog = null;
@@ -5761,6 +5766,9 @@ function interact(obj) {
   if (kind === 'jack') useJack();
   if (kind === 'galleyDrawer') galleyDrawer.use();
   if (kind === 'callButton') pressCallButton();
+  if (kind === 'orderTerminal') useOrderTerminal();
+  if (kind === 'station') mealService.use(obj.userData.station);
+  if (kind === 'mealSeat') useMealSeat(obj.userData.seat);
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -5781,7 +5789,7 @@ function standUp() {
 
 renderer.domElement.addEventListener('mousemove', updatePointer);
 renderer.domElement.addEventListener('click', () => {
-  if (ifeActive) return;
+  if (ifeActive || orderTerminal.isOpen) return;
   if (terminalActive) {
     const hit = rayTarget(true);
     if (hit) enterKey(hit.userData.value);
@@ -5875,7 +5883,7 @@ function resumeLook() {
 }
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) lockedAt = performance.now(); });
 window.addEventListener('mousemove', e => { if (performance.now() - lockedAt < 150 && Math.abs(e.movementX) + Math.abs(e.movementY) > 60) e.stopImmediatePropagation(); }, true);
-controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); journal.close(); });
+controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); orderTerminal.close(); journal.close(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
 addEventListener('keydown', e => {
@@ -5883,6 +5891,7 @@ addEventListener('keydown', e => {
   if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
   if (journal.isOpen) { journal.key(e); return; }
   if (ifeActive) { ifeKey(e); return; }
+  if (orderTerminal.isOpen) { orderTerminal.key(e); return; }
   if (terminalActive) {
     if (e.key === 'Escape') { closeTerminal(); resumeLook(); return; }
     if (e.key === 'Enter') { submitSeat(); return; }
@@ -6262,6 +6271,7 @@ function openLavatories() {
   for (const l of LAVS) { l.open = true; LOCKS[l.lock].open(); l.door.userData.kind = null; l.ind.visible = false; }
 }
 // Two attendants push trolleys up and down the Business aisles, stopping at each row and keeping out of your way
+let crewResting = false; // puzzle 5 done: each attendant and trolley goes off on break once out of your sight
 const SERVICE = [];
 function trolley(parent) {
   const t = new THREE.Group(), steel = material('#c3c8ce', 0.35, 0.6), blue = material('#13294f', 0.6, 0.1);
@@ -6284,8 +6294,12 @@ function startCabinService() {
     SERVICE.push({ p, cart, col, x, z, dir, face: dir, pause: 2, last: performance.now() });
   });
 }
+const _sv = new THREE.Vector3(), _sd = new THREE.Vector3();
+function outOfSight(o) { o.getWorldPosition(_sv).sub(camera.getWorldPosition(_sd)); const d = _sv.length(); return d > 5 && _sv.normalize().dot(camera.getWorldDirection(_sd)) < 0.2; }
 function updateService(now) {
   for (const s of SERVICE) {
+    if (s.gone) continue;
+    if (crewResting && outOfSight(s.p)) { s.gone = true; s.p.visible = s.cart.visible = false; s.col.on = false; continue; }
     const dt = Math.min(0.05, (now - s.last) / 1000); s.last = now;
     const cartZ = s.z + s.face * 0.62; // the cart is on the side the attendant faces
     // keep clear of the player: wait while you're close in the same aisle
@@ -6528,12 +6542,13 @@ function tick() {
   }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
-  reticle.hidden = terminalActive || ifeActive || !!doorReveal || introT >= 0;
-  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || terminalActive || ifeActive || journal.isOpen;
+  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || !!doorReveal || introT >= 0;
+  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || terminalActive || ifeActive || orderTerminal.isOpen || journal.isOpen;
   cargo.update(nowMs);
   waitingVan.visible = !flight && cargo.state.started && (cargo.state.done || cargo.state.t > 82); // after loading it waits out on the open apron
   jack.update();
   updateGalleyMonitor(nowMs);
+  updateMealService(dt);
   animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateService(nowMs); updateIFE(nowMs);
   updatePrompt();
   animateShades(dt);
@@ -6606,6 +6621,7 @@ window.__gate = {
   get seatbelt() { return { seatbeltOn, climbDone, screenPuzzleSolved }; },
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
+  meal: () => ({ orders: orderPuzzle, service: mealService, terminal: orderTerminal, stations: galleyStations, dev: devMeals }),
   galley: () => ({ puzzle: galleyPuzzle, lit: Object.keys(CALL_LIT), select: s => galleyPuzzle.select(s), unlock: unlockGalley, drawer: galleyDrawer, aimedSeat: callButtonAimed, press: pressCallButton }),
 };
 // ---------------------------------------------------------------------------
@@ -6724,10 +6740,10 @@ waitingVan.visible = false; waitingVan.userData.noBatch = true; waitingVan.userD
 // over every seat. Both the monitor and the drawer come alive once puzzle 3 is solved (the CH 90 reel found).
 // The player walks to each serviced seat and presses its lit blue call button to clear it, in the order the report
 // lists the deliveries. One state object (story/galleyPuzzle.js) drives the monitor, the report and the buttons.
-// When the four delivered calls are cleared, PUZZLE4_NEXT runs: set what it unlocks once puzzle 5 is decided.
+// When the four delivered calls are cleared, PUZZLE4_NEXT runs: it opens puzzle 5 (its event is set further down).
 const PUZZLE4_NEXT = {
   unlock: null, // a key of LOCKS to open, once the next area is chosen (or call openLavatories() from event)
-  event: () => setTimeout(() => { playVoice(); showCaption(...LINES.boardNearlyQuiet, 6000); }, 2600),
+  event: () => {},
 };
 const galleyPuzzle = createGalleyPuzzle({
   onChange: () => updateCallButtons(),
@@ -6839,6 +6855,128 @@ function updateGalleyMonitor(now) {
   if (camera.getWorldPosition(_camPos2).distanceTo(galleyMonitor.getWorldPosition(_monPos)) > 9 || now - galleyDrawnAt < 100) return;
   galleyDrawnAt = now; galleyScreen.draw(now, null, !galleyUnlocked); galleyTex.needsUpdate = true;
 }
+// Puzzle 5: the last two calls, 4B and 5D, want their meals. In the crew galley in the nose: work out both orders from the
+// noticeboard (story/mealOrders.js), enter them at the terminal, then make the trays against the clock (story/galleyService.js)
+// and carry them to the seats. Serving both empties the call board, which is what releases the crew to their rest break.
+// Then PUZZLE5_NEXT runs: set what it opens once puzzle 6 is decided.
+const PUZZLE5_NEXT = {
+  unlock: null, // a key of LOCKS to open (LOCKS.upperDeck is the main staircase)
+  event: () => {},
+};
+PUZZLE4_NEXT.event = () => {
+  setTimeout(() => { playVoice(); showCaption(...LINES.boardNearlyQuiet, 6000); }, 2600);
+  setTimeout(() => { playVoice(); showCaption(...LINES.trayRequest, 7500); }, 9200);
+  openOrders();
+};
+const mealSounds = {
+  take: () => playTone([620], 0.05, 0.03), place: () => playTone([300], 0.06, 0.05), oven: () => playRattle(), pour: () => noiseBurst(0.9, 0.03, 1400), bin: () => noiseBurst(0.2, 0.06, 500),
+  trayReady: () => playTone([660, 990], 0.12, 0.05), ovenReady: () => playTone([1320, 1320, 1320], 0.1, 0.06), cupFull: () => playTone([1040, 1040], 0.07, 0.04),
+};
+let jolt = 0;
+const mealService = createGalleyService({ onEvent(type, d) {
+  mealSounds[type]?.();
+  if (type === 'refuse') { playTone([260, 220], 0.09, 0.05); showCaption(null, d.text, 2600); }
+  if (type === 'burnt') { playTone([330, 247], 0.14, 0.06); showCaption(null, `Something is burning in oven ${d.oven + 1}.`, 2800); }
+  if (type === 'overflow') { noiseBurst(0.5, 0.05, 900); showCaption(null, 'A cup has run over at the brewer.', 2600); }
+  if (type === 'bumpWarn') { ding(); showCaption('Cabin', 'Seat belt chime. Stand still.', 2400); }
+  if (type === 'bump') { jolt = performance.now(); noiseBurst(1.3, 0.09, 120); playRattle(); }
+  if (type === 'spill') { noiseBurst(0.3, 0.06, 1100); showCaption(null, d.on === 'tray' ? 'The drink goes over the tray. Back for another.' : 'The cup goes over. Empty again.', 3200); }
+  if (type === 'timeout') { playVoice(); showCaption(...LINES.serviceRetry, 6500); }
+  if (type === 'served') mealServed(d.seat, d.tray, d.done);
+} });
+const orderPuzzle = createOrderPuzzle({ onComplete: () => mealService.unlock() });
+const mealSeats = { '4B': world.getObjectByName('Seat 4B'), '5D': scene.userData.mySeat };
+const galleyStations = createGalleyStations({
+  kit: { rbox, box, cylinder, material, canvasTexture, plane, M, world, add: o => { world.add(o); AIRCRAFT_PARTS.push(o); } },
+  service: mealService, camera, cx: AC.x, F: CABIN.front, W: CABIN.cockpitWall, seats: mealSeats,
+});
+const orderTerminal = createOrderTerminal({
+  puzzle: orderPuzzle, service: mealService, onStart: () => mealService.start(), onClose: () => resumeLook(),
+  beep: k => playTone(k === 'ok' ? [660, 880, 1320] : k === 'bad' ? [330, 247] : [900], k === 'key' ? 0.03 : 0.12, k === 'key' ? 0.02 : 0.05),
+});
+const updateTickets = createTicketHud(mealService);
+// The noticeboard and the terminal, on the aft wall of the crew galley either side of the archway
+const mealNote = (() => {
+  const cx = AC.x, z = CABIN.cockpitWall - 0.045, parts = [];
+  parts.push(rbox('Crew galley noticeboard', [1.24, 0.86, 0.02], [cx - 1.52, 1.5, z - 0.005], material('#7d6a50', 0.95, 0), 0.01));
+  const pin = (id, x, y, w, h, tilt, label) => {
+    const m = docSheet(id, [cx + x, y, z - 0.019], [w, h], [0, Math.PI, tilt], label); parts.push(m);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), M.amber); p.position.set(cx + x, y + h / 2 - 0.014, z - 0.022); world.add(p); parts.push(p);
+  };
+  pin('orderRoll', -1.05, 1.5, 0.25, 0.408, 0.02, 'Read the order roll');
+  pin('specialMeals', -1.4, 1.69, 0.36, 0.281, -0.02, 'Read the special meals list');
+  pin('purserSlip', -1.42, 1.32, 0.36, 0.281, 0.03, 'Read the purser\'s slip');
+  pin('returnSheet', -1.88, 1.52, 0.38, 0.297, -0.015, 'Read the catering return sheet');
+  AIRCRAFT_PARTS.push(...parts);
+  // the envelope's note, on your own tray once it is served
+  const note = docSheet('mealNote', [0, 0, 0], [0.12, 0.101], [-Math.PI / 2, 0, 0.12], 'Open the envelope');
+  galleyStations.guests['5D'].table.add(note); note.position.set(-0.02, 0.027, -0.1); note.layers.set(5);
+  return note;
+})();
+const orderScreen = (() => {
+  const cx = AC.x, z = CABIN.cockpitWall - 0.05, w = 0.56, h = 0.35, c = document.createElement('canvas'); c.width = 640; c.height = 400;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const bezel = rbox('Order terminal', [w + 0.05, h + 0.05, 0.03], [cx + 1.36, 1.46, z], M.darkSteel, 0.012);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); scr.position.set(cx + 1.36, 1.46, z - 0.017); scr.rotation.y = Math.PI; scr.name = 'Order terminal screen'; world.add(scr);
+  for (const m of [bezel, scr]) { m.userData.noBatch = true; m.userData.kind = 'orderTerminal'; m.userData.label = 'Use the order terminal'; }
+  AIRCRAFT_PARTS.push(bezel, scr);
+  let last = '';
+  return () => {
+    const s = mealService.state, on = orderPuzzle.state.open, left = MEAL_SEATS.filter(x => !s.served[x]).length;
+    const [head, sub, col] = !on ? ['STANDBY', '', '#2b3a50'] : s.phase === 'locked' ? [`${left} TRAYS OUTSTANDING`, 'Re-enter orders', '#ffb020'] : s.phase === 'ready' ? ['ORDERS ON FILE', 'Start service', '#36d07a'] : s.phase === 'running' ? ['SERVICE RUNNING', `${left} to serve`, '#ffb020'] : ['SERVICE COMPLETE', 'Nothing outstanding', '#36d07a'];
+    if (head + sub === last) return; last = head + sub;
+    const g = c.getContext('2d'); g.fillStyle = '#0a0f16'; g.fillRect(0, 0, 640, 400); g.fillStyle = '#132c5a'; g.fillRect(0, 0, 640, 64);
+    g.fillStyle = '#f3b234'; g.font = '700 25px "DM Mono", Consolas, monospace'; g.fillText('GALLEY ORDER TERMINAL', 26, 42);
+    g.textAlign = 'center'; g.fillStyle = col; g.font = '700 44px "DM Mono", Consolas, monospace'; g.fillText(head, 320, 220); g.fillStyle = '#9fb1c8'; g.font = '500 28px "DM Mono", Consolas, monospace'; g.fillText(sub, 320, 272); g.textAlign = 'left'; tex.needsUpdate = true;
+  };
+})();
+function openOrders() { orderPuzzle.state.open = true; }
+function useOrderTerminal() {
+  if (!orderPuzzle.state.open) { showCaption(null, 'On standby. Nothing outstanding for the crew to enter yet.', 2800); return; }
+  hideInspect(); orderTerminal.show(); controls.unlock(); renderer.domElement.style.cursor = 'default';
+}
+function useMealSeat(seat) {
+  if (mealService.state.hand?.type === 'tray') { mealService.deliver(seat); return; }
+  playVoice(); showCaption(...LINES.guest4B, 6500);
+}
+function mealServed(seat, tray, done) {
+  galleyStations.served(seat, tray); galleyPuzzle.serve(seat); playTone([880, 1175], 0.12, 0.05);
+  if (seat === '4B') { playVoice(); showCaption(...LINES.served4B, 5500); }
+  else { mealNote.layers.set(0); showCaption(...LINES.served5D, 5000); }
+  if (!done) return;
+  crewResting = true;
+  setTimeout(() => {
+    playVoice(); showCaption(...LINES.boardClear, 7000);
+    if (PUZZLE5_NEXT.unlock) LOCKS[PUZZLE5_NEXT.unlock]?.open?.();
+    PUZZLE5_NEXT.event?.();
+  }, 6000);
+}
+const _mealPrev = new THREE.Vector3(); let mealMoving = 0;
+function updateMealService(dt) {
+  // moving: walked in the last tenth of a second (a small grace, so letting go of the key counts at once)
+  const step = Math.hypot(camera.position.x - _mealPrev.x, camera.position.z - _mealPrev.z); _mealPrev.copy(camera.position);
+  mealMoving = step > 0.004 && step < 1 ? 0.1 : Math.max(0, mealMoving - dt);
+  // the clock only runs while you are in control (not behind a menu)
+  if (gameStarted && controls.isLocked && !journal.isOpen) mealService.update(dt, mealMoving > 0);
+  galleyStations.update({ talk: orderPuzzle.state.open });
+  updateTickets(gameStarted && !orderTerminal.isOpen && !journal.isOpen && !ifeActive);
+  orderScreen();
+  // the jolt: the picture shakes for a moment, the player does not move
+  const k = jolt ? 1 - (performance.now() - jolt) / 1500 : 0, el = renderer.domElement;
+  if (k > 0) { const t = performance.now(); el.style.transform = `translate(${(Math.sin(t / 31) * 7 * k).toFixed(1)}px, ${(Math.sin(t / 23) * 9 * k).toFixed(1)}px) scale(1.02)`; }
+  else if (jolt) { jolt = 0; el.style.transform = ''; }
+}
+// TESTING: finish a stage of puzzle 5 at once (dev panel)
+function devMeals(stage) {
+  openOrders();
+  if (!orderPuzzle.state.done) for (const s of MEAL_SEATS) { orderPuzzle.state.entry[s] = { ...ORDERS[s] }; orderPuzzle.submit(s); }
+  if (stage === 'orders') return;
+  if (mealService.state.phase === 'ready') mealService.start();
+  const S = mealService.state, hot = id => ({ type: 'food', id, heat: (HEAT[id] ?? 0) + 1 });
+  for (const t of Object.values(S.tickets)) { const o = ORDERS[t.seat]; Object.assign(t.tray, { main: hot(o.main), side: hot(o.side), drink: { type: 'cup', liquid: o.drink === 'coffee' ? 'coffee' : 'water', tea: o.drink === 'coffee' ? null : o.drink, fill: 1, over: 0 } }); }
+  S.version++;
+  if (stage === 'served') for (const s of MEAL_SEATS) if (S.tickets[s]) { S.tickets[s].out = true; S.hand = { type: 'tray', seat: s }; mealService.deliver(s); }
+}
 // Ground layers (apron, grass, taxiway and runway paint, lines and markings) sit only a centimetre or two apart,
 // which flickers at a distance. Each thin horizontal piece near ground level gets a depth offset by its height
 // above the apron: higher layers always win, at any range. Anything sunk below the apron is pushed back.
@@ -6896,7 +7034,7 @@ const BATCH = (() => {
 // Quality: a preset for this machine (ultra, high, medium, low) that steps down by itself if the frame rate sags.
 // G cycles the presets by hand (and remembers your choice).
 const quality = createQuality({ renderer, composer, gtao, bloom: bloomPass, sun, isSoftwareGl: IS_SOFTWARE_GL });
-addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
 tick();
 // Loading screen (index.html): wait for the character models, then a few frames so the shaders compile, then show the start screen
 (async () => {
@@ -6911,8 +7049,8 @@ tick();
 {
   const go = (x, z, tx, ty, tz, feet = 0) => {
     checkedIn = true; seated = false; terminalActive = false; ifeActive = false;
-    const p = toCabinSpace(new THREE.Vector3(x, feet + EYE, z)); feetY = feet; camera.position.copy(p);
-    camera.lookAt(toCabinSpace(new THREE.Vector3(tx, ty, tz))); camera.updateMatrixWorld();
+    feetY = feet; camera.position.set(x, feet + EYE, z); // aircraft coordinates: the camera rides inside the aircraft once it moves
+    camera.lookAt(toWorldFromCabin(new THREE.Vector3(tx, ty, tz))); camera.updateMatrixWorld();
   };
   const cx = AC.x, U = AC.upperY;
   createDevPanel([
@@ -6922,6 +7060,9 @@ tick();
       { label: 'Take your seat (starts the take-off)', run: () => { checkedIn = true; sitDown(); } },
       { label: '3 · Seat-back screen solved (call board live)', run: () => { screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); } },
       { label: '4 · Clear the call board', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); } },
+      { label: '5 · Orders entered (service ready to start)', run: () => { unlockGalley(); devMeals('orders'); } },
+      { label: '5 · Both trays made', run: () => { unlockGalley(); devMeals('trays'); } },
+      { label: '5 · Both trays served', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); devMeals('served'); } },
     ] },
     { title: 'Rooms', items: [
       { label: 'Unlock upper deck and crew rest', run: () => LOCKS.upperDeck.open() },
@@ -6934,6 +7075,7 @@ tick();
       { label: 'Gate 03', run: () => { feetY = 0; seated = false; camera.position.copy(toCabinSpace(new THREE.Vector3(0, EYE, 2))); camera.lookAt(toCabinSpace(new THREE.Vector3(0, 1.3, -9))); } },
       { label: 'Boarding door', run: () => go(cx + 1.4, AC.doorZ, cx - 1, 1.5, AC.doorZ) },
       { label: 'Forward lobby (crew stations)', run: () => go(cx, -20.6, cx, 1.4, -24) },
+      { label: 'Crew galley (nose)', run: () => go(cx, -28.2, cx, 1.2, -31) },
       { label: 'Seat 5D aisle', run: () => go(cx + 1.85, CABIN.rowZ(5), cx + 1.85, 1.4, CABIN.rowZ(5) - 4) },
       { label: 'Upper deck (top of the main stairs)', run: () => go(cx, -16.6, cx, U + 1.4, -8, U) },
       { label: 'Crew rest', run: () => go(cx - 1.45, -23.7, cx - 2.3, U + 1.3, -25.9, U) },

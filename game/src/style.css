@@ -116,3 +116,39 @@
 .loading-bar{height:4px;background:rgba(220,233,239,.12);border-radius:2px;overflow:hidden}
 .loading-fill{height:100%;width:0;background:linear-gradient(90deg,#d4ab63,#f3d58e);border-radius:2px}
 .loading-row{display:flex;justify-content:space-between;margin-top:12px;color:#8fa3ad;font:500 11px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase}
+/* Puzzle 5: the galley order terminal and the service tickets (story/galleyUI.js) */
+#orderTerminal{position:fixed;z-index:4;left:50%;top:48%;transform:translate(-50%,-50%);width:min(560px,92vw);max-height:90vh;overflow:auto;box-sizing:border-box;padding:18px 20px 20px;border-radius:16px;background:#0b1119;border:3px solid #23292f;box-shadow:0 18px 60px rgba(0,0,0,.55);color:#e7edf5;font:600 16px Manrope,sans-serif}
+#orderTerminal[hidden],#serviceTickets[hidden]{display:none}
+#orderTerminal button{border:0;border-radius:8px;background:#1f2a38;color:#f1f4f7;font:700 15px 'DM Mono',monospace;cursor:pointer;min-height:42px}
+#orderTerminal button:hover:not(:disabled){filter:brightness(1.2)}
+#orderTerminal .ot-top{display:flex;justify-content:space-between;gap:12px;margin-bottom:14px;font:700 12px 'DM Mono',monospace;letter-spacing:.08em;color:#f3b234}
+#orderTerminal .ot-esc{color:#8a97a8;letter-spacing:.02em}
+#orderTerminal .ot-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+#orderTerminal .ot-tab.on{background:#f3b234;color:#13294f}
+#orderTerminal .ot-tab.ok::after{content:' ✓'}
+#orderTerminal .ot-row{display:grid;grid-template-columns:140px 42px 1fr 42px;align-items:center;gap:8px;padding:5px 8px;border-radius:10px;border:1px solid transparent}
+#orderTerminal .ot-row.on{border-color:rgba(243,178,52,.5);background:rgba(243,178,52,.06)}
+#orderTerminal .ot-row label{color:#9fb1c8;font-size:14px}
+#orderTerminal .ot-row output{text-align:center}
+#orderTerminal .ot-row .ot-time{grid-column:2/5;font:700 30px 'DM Mono',monospace;letter-spacing:.12em;color:#7fe3d8}
+#orderTerminal .ot-keys{display:grid;grid-template-columns:repeat(11,1fr);gap:5px;margin:8px 0 12px}
+#orderTerminal .ot-keys [data-n="back"]{font-size:11px}
+#orderTerminal .ot-send{width:100%;min-height:48px;background:#f3b234;color:#13294f}
+#orderTerminal .ot-send:disabled{background:#1c4a33;color:#9fe8bd;cursor:default}
+#orderTerminal .ot-msg{min-height:22px;margin-top:12px;color:#9fb1c8;font-size:14px;text-align:center}
+#orderTerminal .ot-msg.bad{color:#ff8a5c}
+#orderTerminal .ot-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#orderTerminal .ot-card{display:grid;gap:3px;padding:12px 14px;border-radius:10px;background:#f4f0e6;color:#23292f;font-size:15px}
+#orderTerminal .ot-card b{font:700 24px 'DM Mono',monospace}
+#orderTerminal .ot-card i{margin-top:6px;font:500 12px 'DM Mono',monospace;color:#5b6570}
+#orderTerminal .ot-card.served{opacity:.5}
+#orderTerminal .ot-rules{margin:14px 0;padding-left:20px;color:#c9d6e2;font:500 14px/1.6 Manrope,sans-serif}
+#serviceTickets{position:fixed;z-index:3;left:22px;top:20px;display:flex;gap:10px;pointer-events:none}
+#serviceTickets .st{width:172px;padding:10px 12px 12px;border-radius:4px;background:#f4f0e6;color:#23292f;font:600 14px/1.6 Manrope,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+#serviceTickets .st-top{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px dashed #b5a98d;margin-bottom:5px;font:700 20px 'DM Mono',monospace}
+#serviceTickets time{font-size:16px}
+#serviceTickets .st-item.ok{color:#2a7a48;text-decoration:line-through}
+#serviceTickets .st-bar{height:5px;margin-top:7px;border-radius:3px;background:#d9d1bc;overflow:hidden}
+#serviceTickets .st-bar i{display:block;height:100%;background:#2a7a48}
+#serviceTickets .late .st-bar i{background:#c8262a}
+#serviceTickets .late time{color:#c8262a}

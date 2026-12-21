@@ -5,6 +5,7 @@
 // Styles:
 //   notice   printed airline notice on letterhead (title, body paragraphs, optional fields and a footer)
 //   memo     internal form (tech log, handling instruction): a grid of labelled fields and free-text boxes
+//   roll     thermal order roll with a coffee stain over the seat column (rows, amend)
 //   receipt  narrow thermal till receipt (items, total, card line, signature)
 //   note     handwritten note on a torn notebook page
 //   tag      baggage tag strip (barcode, flight, route, date)
@@ -149,6 +150,34 @@ const STYLES = {
     }
     if (d.stamp) stamp(g, d.stamp, w - 300, h - 90, '#2a5d3a', -0.08);
   },
+  roll(g, w, h, d) {
+    // A thermal order roll: one docket per order. A coffee cup has been stood on the seat column.
+    paper(g, w, h, '#fbfaf6', { seed: seedOf(d.title), fold: false, grain: 0.6 });
+    g.fillStyle = '#2b2b2b'; g.textAlign = 'center'; g.font = `700 38px ${FONT.mono}`; g.fillText(d.title, w / 2, 70);
+    g.font = `24px ${FONT.mono}`; g.fillText(d.sub, w / 2, 106); g.textAlign = 'left';
+    let y = 160; const seatX = 470;
+    for (const [docket, time, seat, ...items] of d.rows) {
+      g.fillStyle = '#8a8a86'; g.fillRect(36, y - 30, w - 72, 1.5);
+      g.fillStyle = '#2b2b2b'; g.font = `700 28px ${FONT.mono}`; g.fillText(`#${docket}  ${time}`, 40, y + 8); g.fillText('SEAT', seatX - 90, y + 8);
+      g.save(); g.filter = 'blur(9px)'; g.globalAlpha = 0.55; g.font = `700 34px ${FONT.mono}`; g.fillText(seat, seatX, y + 8); g.restore(); // run ink
+      g.font = `26px ${FONT.mono}`; items.forEach((t, i) => g.fillText(t, 64, y + 44 + i * 32)); y += 158;
+    }
+    const a = d.amend;
+    g.fillStyle = '#2b2b2b'; g.fillRect(36, y - 32, w - 72, 3); g.font = `700 28px ${FONT.mono}`; g.fillText(`${a.time}  AMENDED  #${a.docket}`, 40, y + 8);
+    g.font = `26px ${FONT.mono}`; a.text.forEach((t, i) => g.fillText(t, 64, y + 46 + i * 32));
+    g.font = `20px ${FONT.mono}`; g.fillStyle = '#6a6a66'; g.fillText(a.from, 64, y + 116);
+    // the coffee: one spill that has run down over the seat numbers, dried darker at its edge
+    const end = 120 + d.rows.length * 158, L = [], R = [];
+    for (let i = 0; i <= 26; i++) { const t = i / 26, yy = 118 + t * (end - 150); L.push([seatX - 26 + Math.sin(i * 1.7) * 9 + Math.sin(i * 0.6) * 12, yy]); R.unshift([seatX + 84 + Math.sin(i * 1.3 + 2) * 10 + Math.sin(i * 0.5) * 9, yy]); }
+    const pts = [...L, ...R];
+    g.beginPath(); pts.forEach(([a, b], i) => { const [c, e] = pts[(i + 1) % pts.length], mx = (a + c) / 2, my = (b + e) / 2; i ? g.quadraticCurveTo(a, b, mx, my) : g.moveTo(mx, my); }); g.closePath();
+    const wash = g.createLinearGradient(0, 118, 0, end); wash.addColorStop(0, 'rgba(120,72,30,.42)'); wash.addColorStop(0.5, 'rgba(120,72,30,.6)'); wash.addColorStop(1, 'rgba(104,60,24,.72)');
+    g.fillStyle = wash; g.fill(); g.lineJoin = 'round';
+    for (const [lw, al] of [[9, 0.12], [5, 0.2], [2, 0.4]]) { g.lineWidth = lw; g.strokeStyle = `rgba(78,42,14,${al})`; g.stroke(); }
+    g.strokeStyle = 'rgba(96,54,20,.45)';
+    for (const [cx, cy, r] of [[seatX - 6, 330, 118], [seatX + 20, 520, 104]]) for (let i = 0; i < 5; i++) { g.lineWidth = 2 + i; g.globalAlpha = 0.5; g.beginPath(); g.arc(cx + i, cy - i, r - i, 0.3 * i, Math.PI * 1.75 + 0.1 * i); g.stroke(); }
+    g.globalAlpha = 1;
+  },
   receipt(g, w, h, d) {
     paper(g, w, h, '#fbfaf6', { seed: seedOf(d.title), fold: true, grain: 0.6 });
     // torn top and bottom edges
@@ -210,7 +239,7 @@ const STYLES = {
 };
 
 // Render a document spec to a canvas. Size defaults to A-series proportions per style.
-const SIZE = { notice: [1000, 1300], memo: [1100, 1250], receipt: [560, 1100], note: [900, 760], tag: [1100, 420], transcript: [1100, 760], sticker: [700, 380] };
+const SIZE = { notice: [1000, 1300], memo: [1100, 1250], receipt: [560, 1100], roll: [600, 1130], note: [900, 760], tag: [1100, 420], transcript: [1100, 760], sticker: [700, 380] };
 export function renderDocument(d) {
   const [w, h] = d.size || SIZE[d.style] || [1000, 1000];
   const c = document.createElement('canvas'); c.width = w; c.height = h;

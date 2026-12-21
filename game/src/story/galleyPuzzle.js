@@ -51,11 +51,18 @@ export function createGalleyPuzzle({ onChange, onComplete, onInterrupt, onStep }
     say('Clear sequence interrupted. Review service report.'); onInterrupt?.(); changed();
     return 'reset';
   }
+  // Puzzle 5: a pending request is cleared by serving it. The board is empty, and crew rest released, after the last one.
+  function serve(seat) {
+    if (!PENDING.includes(seat) || state.requests[seat] !== 'active') return false;
+    state.requests[seat] = 'cleared'; state.flash[seat] = performance.now();
+    const left = PENDING.filter(s => state.requests[s] === 'active').length;
+    say(left ? `${seat} served · ${left} still pending` : 'No active requests · crew rest released'); changed(); return true;
+  }
   // what a seat looks like now: 'clear' | 'active' | 'confirm' (green for 0.9 s after clearing)
   function look(seat, now = performance.now()) {
     const st = state.requests[seat];
     if (st === 'cleared') return now - (state.flash[seat] || 0) < 900 ? 'confirm' : 'clear';
     return st === 'active' ? 'active' : 'clear';
   }
-  return { state, select, look, isActive: seat => state.requests[seat] === 'active' };
+  return { state, select, serve, look, isActive: seat => state.requests[seat] === 'active' };
 }
