@@ -145,10 +145,23 @@ function attach(p) {
     const sk = mesh.skeleton, inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), umw = mesh.updateMatrixWorld.bind(mesh);
     mesh.updateMatrixWorld = force => { umw(force); mesh.bindMatrixInverse.identity(); };
     mesh.boundingSphere = g.boundingSphere.clone();
-    sk.update = function () {
-      inv.copy(mesh.matrixWorld).invert();
-      for (let i = 0; i < this.bones.length; i++) { rel.multiplyMatrices(inv, this.bones[i].matrixWorld).multiply(this.boneInverses[i]); rel.toArray(this.boneMatrices, i * 16); }
-      if (this.boneTexture) this.boneTexture.needsUpdate = true;
+    // The pose only changes when updatePeople() poses this person. Because the bones are relative to the mesh, a moving
+    // aircraft needs nothing recalculated, so the renderer's per-frame visit to ~60 bones per person is skipped:
+    // the scene only refreshes the few nodes between the person and their mesh, and `bake` uploads a new pose.
+    const chain = []; for (let a = mesh; a !== model; a = a.parent) chain.unshift(a);
+    const full = model.updateMatrixWorld.bind(model);
+    model.updateMatrixWorld = force => {
+      if (model.matrixAutoUpdate) model.updateMatrix();
+      model.matrixWorld.multiplyMatrices(p.matrixWorld, model.matrix);
+      for (const n of chain) { if (n === mesh) continue; if (n.matrixAutoUpdate) n.updateMatrix(); n.matrixWorld.multiplyMatrices(n.parent.matrixWorld, n.matrix); }
+      mesh.updateMatrixWorld(true);
+    };
+    sk.update = () => {};
+    p.userData.solve = () => full(true);
+    p.userData.bake = () => {
+      full(true); inv.copy(mesh.matrixWorld).invert();
+      for (let i = 0; i < sk.bones.length; i++) { rel.multiplyMatrices(inv, sk.bones[i].matrixWorld).multiply(sk.boneInverses[i]); rel.toArray(sk.boneMatrices, i * 16); }
+      if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
     };
   }
   const bones = {}; model.traverse(b => { if (b.isBone) bones[b.name] = b; }); // names as GLTFLoader gives them: 'UpperArm.R' -> 'UpperArmR'
@@ -177,7 +190,7 @@ function attach(p) {
   }
   Object.assign(p.userData, { model, mesh, mixer, actions, bones, track, ankleOffset, current: idle });
   if (o.seated) { // settle the hips onto the cushion
-    mixer.update(0); model.updateMatrixWorld(true);
+    mixer.update(0); p.updateWorldMatrix(true, false); p.userData.solve();
     const hips = new THREE.Vector3(); bones.Hips.getWorldPosition(hips); p.worldToLocal(hips);
     model.position.y = SEAT_HIP_Y - hips.y - 0.02;
     model.position.z = -hips.z;
@@ -232,7 +245,7 @@ const ease = k => k * k * (3 - 2 * k);
 
 function pose(p, now) {
   const u = p.userData, b = u.bones, t = now / 1000;
-  u.model.updateMatrixWorld(true);
+  u.solve();
   if (u.seated) {
     const up = u.opts.feetUp;
     // lean back into the seat a touch
@@ -285,14 +298,16 @@ function play(p, name, fade = 0.35) {
 }
 
 // Call every frame
-const _cam = new THREE.Vector3(), _pp = new THREE.Vector3();
+const _cam = new THREE.Vector3(), _pp = new THREE.Vector3(), _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _ball = new THREE.Sphere(new THREE.Vector3(), 1.4);
 export function updatePeople(dt, now, camera) {
-  camera.getWorldPosition(_cam);
+  camera.getWorldPosition(_cam); // (also brings the camera's matrices up to date)
+  _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert()));
   for (const p of PEOPLE) {
-    const u = p.userData; if (!u.model || !p.parent) continue;
+    const u = p.userData; if (!u.model || !p.parent || (!p.visible && u.lastAnim)) continue;
     p.getWorldPosition(_pp);
     const d2 = _pp.distanceToSquared(_cam);
-    if (d2 > 22 * 22) continue; // nobody to see them: skip
+    _ball.center.copy(_pp); _ball.center.y += 0.9;
+    if (u.lastAnim && (d2 > 22 * 22 || !_frustum.intersectsSphere(_ball))) continue; // nobody to see them: skip (after a first pose)
     // Seated cabin passengers barely move: update them at ~10 Hz (instead of 60 Hz × 12 recursive updateMatrixWorld calls)
     if (u.seated && u.lastAnim && now - u.lastAnim < 100) continue;
     const step = u.lastAnim ? Math.min(0.12, (now - u.lastAnim) / 1000) : dt;
@@ -308,5 +323,6 @@ export function updatePeople(dt, now, camera) {
     for (const t of u.track) { if (t.b.quaternion.equals(t.posed)) t.b.quaternion.copy(t.anim); else t.anim.copy(t.b.quaternion); }
     pose(p, now);
     for (const t of u.track) t.posed.copy(t.b.quaternion);
+    u.bake();
   }
 }

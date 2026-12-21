@@ -21,7 +21,7 @@ export function paint(color, { rough = 0.38, clearcoat = 0.7, metal = 0.1 } = {}
   return once('paint' + color + rough, () => {
     const s = SURFACES.composite(color);
     const m = new THREE.MeshPhysicalMaterial({
-      color: '#ffffff', map: s.map, roughness: rough / 0.57, roughnessMap: s.roughnessMap, normalMap: s.normalMap,
+      color: s.tint, map: s.map, roughness: rough / 0.57, roughnessMap: s.roughnessMap, normalMap: s.normalMap,
       metalness: metal, clearcoat, clearcoatRoughness: 0.22, vertexColors: true,
     });
     m.normalScale.set(0.25, 0.25);
@@ -39,7 +39,7 @@ export const MAT = {
   get steel() {
     return once('steel', () => {
       const s = SURFACES.brushed('#b5bbc0');
-      return new THREE.MeshStandardMaterial({ color: '#ffffff', map: s.map, roughnessMap: s.roughnessMap, normalMap: s.normalMap, roughness: 1, metalness: 0.85, vertexColors: true });
+      return new THREE.MeshStandardMaterial({ color: s.tint, map: s.map, roughnessMap: s.roughnessMap, normalMap: s.normalMap, roughness: 1, metalness: 0.85, vertexColors: true });
     });
   },
   // Aluminium diamond (checker) plate for steps, walkways and platforms
@@ -80,7 +80,7 @@ export const MAT = {
   get canvasCurtain() {
     return once('curtain', () => {
       const s = SURFACES.fabric('#33455e');
-      return new THREE.MeshStandardMaterial({ color: '#ffffff', map: s.map, normalMap: s.normalMap, roughness: 0.95, metalness: 0, vertexColors: true });
+      return new THREE.MeshStandardMaterial({ color: s.tint, map: s.map, normalMap: s.normalMap, roughness: 0.95, metalness: 0, vertexColors: true });
     });
   },
 };

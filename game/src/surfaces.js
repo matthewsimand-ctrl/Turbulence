@@ -26,13 +26,18 @@ function fbm(size, { octaves = 5, base = 4, seed = 1, gain = 0.5, stretchX = 1, 
 }
 // Cellular grain (leather): distance to the nearest of a set of tileable points
 function cells(size, count, seed) {
-  const r = rng(seed), pts = []; for (let i = 0; i < count; i++) pts.push([r() * size, r() * size]);
+  // points sorted into a coarse grid, so each pixel only looks at its neighbours
+  const r = rng(seed), n = Math.max(3, Math.floor(Math.sqrt(count / 2))), cw = size / n, grid = Array.from({ length: n * n }, () => []);
+  for (let i = 0; i < count; i++) { const x = r() * size, y = r() * size; grid[Math.min(n - 1, (y / cw) | 0) * n + Math.min(n - 1, (x / cw) | 0)].push(x, y); }
   const out = new Float32Array(size * size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    let d1 = 1e9, d2 = 1e9;
-    for (const [px, py] of pts) {
-      let dx = Math.abs(px - x), dy = Math.abs(py - y); dx = Math.min(dx, size - dx); dy = Math.min(dy, size - dy);
-      const d = dx * dx + dy * dy; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    let d1 = 1e9, d2 = 1e9; const gx = (x / cw) | 0, gy = (y / cw) | 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const c = grid[((gy + j + n) % n) * n + ((gx + i + n) % n)];
+      for (let k = 0; k < c.length; k += 2) {
+        let dx = Math.abs(c[k] - x), dy = Math.abs(c[k + 1] - y); dx = Math.min(dx, size - dx); dy = Math.min(dy, size - dy);
+        const d = dx * dx + dy * dy; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
     }
     out[y * size + x] = Math.sqrt(d2) - Math.sqrt(d1);
   }
@@ -72,55 +77,60 @@ function surface({ size = 256, height, tone, colorA, colorB, roughA, roughB, nor
 }
 
 const cache = {};
+// Surfaces that come in many colours share one set of maps: the maps hold the light and dark, `tint` the colour.
+// Fewer textures to paint and upload, and parts in different colours can be drawn together (see perf.js).
+const grey = v => '#' + Math.round(v).toString(16).padStart(2, '0').repeat(3);
+const lift = (color, by) => '#' + hex(color).map(v => Math.min(255, v + by).toString(16).padStart(2, '0')).join('');
 export const SURFACES = {
-  // Cut-pile carpet: tight fibre noise plus a faint woven diamond pattern in the airline's colours
+  // Cut-pile wool carpet: short tufts, a heathered mix of light and dark yarn, and a quiet woven lattice
   carpet(colorA = '#26345a', colorB = '#34477a') {
     const k = 'carpet' + colorA; if (cache[k]) return cache[k];
-    const S = 256, fib = fbm(S, { octaves: 3, base: 64, seed: 3 }), soft = fbm(S, { octaves: 4, base: 4, seed: 9 });
+    const S = 512, tuft = cells(S, 9000, 3), yarn = fbm(S, { octaves: 2, base: 128, seed: 7 }), soft = fbm(S, { octaves: 3, base: 4, seed: 9 });
     const h = new Float32Array(S * S), tone = new Float32Array(S * S);
     for (let i = 0; i < h.length; i++) {
-      const x = i % S, y = (i / S) | 0, d = (Math.abs(((x + y) % 64) - 32) + Math.abs(((x - y + 512) % 64) - 32)) / 64;
-      const motif = d < 0.12 ? 1 : 0;
-      h[i] = fib[i] * 0.8 + soft[i] * 0.2; tone[i] = Math.min(1, fib[i] * 0.5 + soft[i] * 0.35 + motif * 0.45);
+      const x = i % S, y = (i / S) | 0, a = Math.abs(((x + y) % 128) - 64), b = Math.abs(((x - y + S) % 128) - 64);
+      const line = Math.min(a, b) < 2.5 ? 1 : 0, dot = a + b < 13 ? 1 : 0;
+      h[i] = tuft[i] * 0.7 + yarn[i] * 0.3; tone[i] = Math.min(1, Math.max(0, tuft[i] * 0.3 + yarn[i] * 0.45 + (soft[i] - 0.5) * 0.2 - 0.12 + line * 0.16 + dot * 0.3));
     }
-    return (cache[k] = surface({ size: S, height: h, tone, colorA, colorB, roughA: 0.86, roughB: 1, normal: 6 }));
+    return (cache[k] = surface({ size: S, height: h, tone, colorA, colorB, roughA: 1, roughB: 1, normal: 1.1 }));
   },
-  // Premium composite / moulded plastic wall panels: a fine orange-peel texture, almost no colour change
+  // Premium composite / moulded plastic wall panels: a satin finish with a grain you only catch in a glancing light
   composite(color = '#eceee9') {
-    const k = 'comp' + color; if (cache[k]) return cache[k];
-    const S = 256, h = fbm(S, { octaves: 3, base: 64, seed: 5, gain: 0.5 });
-    const c = hex(color), darker = '#' + c.map(v => Math.max(0, v - 10).toString(16).padStart(2, '0')).join('');
-    return (cache[k] = surface({ size: S, height: h, colorA: color, colorB: darker, roughA: 0.52, roughB: 0.62, normal: 0.35 }));
+    const k = 'comp'; if (cache[k]) return { ...cache[k], tint: color };
+    const S = 256, h = fbm(S, { octaves: 2, base: 64, seed: 5, gain: 0.5 });
+    cache[k] = surface({ size: S, height: h, colorA: '#ffffff', colorB: grey(250), roughA: 0.5, roughB: 0.58, normal: 0.35 });
+    return { ...cache[k], tint: color };
   },
-  // Pebbled leather for the seats
+  // Soft full-grain leather: fine pebble a millimetre or two across, a few faint creases, almost no colour change
   leather(colorA = '#22346f') {
-    const k = 'leather' + colorA; if (cache[k]) return cache[k];
-    const S = 256, g = cells(S, 900, 11), w = fbm(S, { octaves: 3, base: 3, seed: 4 });
-    const c = hex(colorA), lighter = '#' + c.map(v => Math.min(255, v + 22).toString(16).padStart(2, '0')).join('');
-    const tone = new Float32Array(S * S); for (let i = 0; i < tone.length; i++) tone[i] = g[i] * 0.45 + w[i] * 0.55;
-    return (cache[k] = surface({ size: S, height: g, tone, colorA, colorB: lighter, roughA: 0.62, roughB: 0.5, normal: 0.45 }));
+    const k = 'leather', tint = lift(colorA, 8); if (cache[k]) return { ...cache[k], tint };
+    const S = 512, g = cells(S, 5200, 11), w = fbm(S, { octaves: 4, base: 4, seed: 4 }), h = new Float32Array(S * S);
+    const tone = new Float32Array(S * S); for (let i = 0; i < tone.length; i++) { h[i] = Math.min(1, g[i] * 1.6) * (0.6 + w[i] * 0.4); tone[i] = Math.min(1, 0.35 + h[i] * 0.4 + w[i] * 0.25); }
+    cache[k] = surface({ size: S, height: h, tone, colorA: grey(212), colorB: '#ffffff', roughA: 0.66, roughB: 0.48, normal: 0.8 });
+    return { ...cache[k], tint };
   },
   // Woven upholstery (economy seats, curtains)
   fabric(colorA = '#3a5d8f') {
-    const k = 'fabric' + colorA; if (cache[k]) return cache[k];
+    const k = 'fabric', tint = lift(colorA, 18); if (cache[k]) return { ...cache[k], tint };
     const S = 256, n = fbm(S, { octaves: 3, base: 16, seed: 21 }), h = new Float32Array(S * S);
     for (let i = 0; i < h.length; i++) { const x = i % S, y = (i / S) | 0; h[i] = 0.5 + 0.25 * Math.sin(x * Math.PI / 2) * Math.sin(y * Math.PI / 2) + 0.25 * (n[i] - 0.5); }
-    const c = hex(colorA), lighter = '#' + c.map(v => Math.min(255, v + 18).toString(16).padStart(2, '0')).join('');
-    return (cache[k] = surface({ size: S, height: h, tone: n, colorA, colorB: lighter, roughA: 0.95, roughB: 0.85, normal: 3 }));
+    cache[k] = surface({ size: S, height: h, tone: n, colorA: grey(205), colorB: '#ffffff', roughA: 0.95, roughB: 0.85, normal: 3 });
+    return { ...cache[k], tint };
   },
   // Brushed aluminium: long streaks in one direction
   brushed(color = '#c9ced2') {
-    const k = 'brushed' + color; if (cache[k]) return cache[k];
+    const k = 'brushed'; if (cache[k]) return { ...cache[k], tint: color };
     const S = 256, h = fbm(S, { octaves: 4, base: 64, seed: 8, stretchY: 1 / 32 });
-    const c = hex(color), darker = '#' + c.map(v => Math.max(0, v - 12).toString(16).padStart(2, '0')).join('');
-    return (cache[k] = surface({ size: S, height: h, colorA: darker, colorB: color, roughA: 0.4, roughB: 0.3, normal: 0.5 }));
+    cache[k] = surface({ size: S, height: h, colorA: grey(240), colorB: '#ffffff', roughA: 0.4, roughB: 0.3, normal: 0.5 });
+    return { ...cache[k], tint: color };
   },
   // Wood veneer: stretched grain with growth rings
   wood(colorA = '#5b3a26', colorB = '#7a5236') {
     const k = 'wood' + colorA; if (cache[k]) return cache[k];
-    const S = 256, n = fbm(S, { octaves: 5, base: 4, seed: 13, stretchY: 1 / 6 }), h = new Float32Array(S * S);
-    for (let i = 0; i < h.length; i++) { const x = i % S; h[i] = 0.5 + 0.5 * Math.sin((x / S) * 40 + n[i] * 18); }
-    return (cache[k] = surface({ size: S, height: h, colorA, colorB, roughA: 0.5, roughB: 0.38, normal: 0.9 }));
+    // Straight-grained veneer: long fine fibres, darker growth lines that drift slowly, and an even satin lacquer
+    const S = 512, fibre = fbm(S, { octaves: 4, base: 32, seed: 13, stretchY: 1 / 16 }), drift = fbm(S, { octaves: 3, base: 3, seed: 17, stretchY: 1 / 3 }), h = new Float32Array(S * S);
+    for (let i = 0; i < h.length; i++) { const x = i % S, ring = 0.5 + 0.5 * Math.sin((x / S) * Math.PI * 2 * 14 + drift[i] * 16); h[i] = Math.min(1, 0.55 * fibre[i] + 0.3 * Math.pow(ring, 3) + 0.25 * drift[i]); }
+    return (cache[k] = surface({ size: S, height: h, colorA, colorB, roughA: 0.46, roughB: 0.4, normal: 0.35 }));
   },
   // Square floor tiles with darker grout (lavatory floors)
   tile(colorA = '#3f454d') {
@@ -141,10 +151,14 @@ export const SURFACES = {
     const img = g.createImageData(S, S), A = hex(colorA);
     for (let i = 0; i < S * S; i++) { const v = (base[i] - 0.5) * 14; img.data[i * 4] = A[0] + v; img.data[i * 4 + 1] = A[1] + v; img.data[i * 4 + 2] = A[2] + v; img.data[i * 4 + 3] = 255; }
     g.putImageData(img, 0, 0);
-    const chips = ['#8f9396', '#b9b4aa', '#6d7377', '#e9e6df', '#a9a197', '#5b6166'];
-    for (let n = 0; n < 2600; n++) {
-      const x = r() * S, y = r() * S, s = 1 + r() * r() * 7; g.fillStyle = chips[(r() * chips.length) | 0];
-      g.beginPath(); for (let k2 = 0; k2 < 5; k2++) { const a = k2 / 5 * Math.PI * 2 + r(); const rr = s * (0.6 + r() * 0.5); g[k2 ? 'lineTo' : 'moveTo']((x + Math.cos(a) * rr + S) % S, (y + Math.sin(a) * rr + S) % S); } g.fill();
+    const chips = ['#a3a6a6', '#c4bfb4', '#8d9193', '#ece9e2', '#b7ada0', '#7f8486'];
+    for (let n = 0; n < 3400; n++) {
+      const x = r() * S, y = r() * S, s = 0.8 + r() * r() * 5; g.fillStyle = chips[(r() * chips.length) | 0];
+      const pts = Array.from({ length: 6 }, (_, k2) => { const a = k2 / 6 * Math.PI * 2 + r() * 0.8, rr = s * (0.6 + r() * 0.5); return [Math.cos(a) * rr, Math.sin(a) * rr]; });
+      // a chip on the edge is drawn again on the far side, so the tile repeats without a seam
+      for (const ox of x < 8 ? [0, S] : x > S - 8 ? [0, -S] : [0]) for (const oy of y < 8 ? [0, S] : y > S - 8 ? [0, -S] : [0]) {
+        g.beginPath(); pts.forEach(([px, py], k2) => g[k2 ? 'lineTo' : 'moveTo'](x + ox + px, y + oy + py)); g.fill();
+      }
     }
     const h = new Float32Array(S * S).fill(0.5), rough = fbm(S, { octaves: 3, base: 4, seed: 53 });
     return (cache[k] = {
@@ -327,10 +341,11 @@ export function boxUV(mesh, metersPerTile = 1) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.userData.boxUV = true;
 }
 
+const _tint = new THREE.Color();
 // Apply a surface set to a material: keeps its colour as a tint (white = the map's own colour).
 export function dress(mat, set, { tint = '#ffffff', normalScale = 1, envIntensity } = {}) {
   mat.map = set.map; mat.roughnessMap = set.roughnessMap; mat.normalMap = set.normalMap;
-  mat.normalScale = new THREE.Vector2(normalScale, normalScale); mat.color.set(tint); mat.roughness = 1;
+  mat.normalScale = new THREE.Vector2(normalScale, normalScale); mat.color.set(set.tint || '#ffffff').multiply(_tint.set(tint)); mat.roughness = 1;
   if (envIntensity !== undefined) mat.envMapIntensity = envIntensity;
   mat.userData.tiled = true; mat.needsUpdate = true;
 }

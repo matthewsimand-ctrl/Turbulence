@@ -16,8 +16,5 @@ const BUILDERS = {
 export function buildGroundVehicle(type, opts = {}) {
   const make = BUILDERS[type];
   if (!make) throw new Error(`No ground vehicle called ${type}`);
-  const g = make(opts);
-  // Already merged one mesh per material, and the grime lives in vertex colours that static batching would drop
-  g.userData.noBatch = true;
-  return g;
+  return make(opts); // (mark it userData.noBatch if it will move or hide on its own)
 }
