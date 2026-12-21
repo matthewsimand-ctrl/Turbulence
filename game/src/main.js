@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ANSWER, CABINS, AGENT_LINES, checkSeat, isTaken, allSolutions } from './seatPuzzle.js';
 import { PICTURES, DIALS, WINDOWS, TAB_COLOURS, RAMP_ORDER, BIN_ANSWER, checkDials, drawPicture } from './binLock.js';
 import { buildGroundVehicle } from './gse/index.js';
 import { createIFE, TRAINING_CHANNEL } from './ife.js';
 import { SURFACES, boxUV, dress, tuneSurfaceAnisotropy } from './surfaces.js';
 import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
-import { staticBatch, compactGroup, auditBatches, createQuality } from './perf.js';
+import { createView } from './view.js';
+import { staticBatch, compactGroup, fastAim, auditBatches, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
 import { renderDocument } from './story/documents.js';
@@ -26,11 +27,6 @@ import {
   detectSoftwareGl, createSkyDome, createAirportPMREM,
   createGlowSprite, createContactShadow, createMountainRange, createApronLightingRig,
 } from './realism.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------------------------------------------------------------------------
 // Renderer, camera, controls
@@ -109,7 +105,7 @@ const M = {
   steel: material('#c9ced2', 0.28, 0.85), chrome: material('#e2e6ea', 0.15, 1.0), darkSteel: material('#4a5157', 0.35, 0.8),
   mullion: material('#5b636a', 0.4, 0.6), navy: material('#132c5a', 0.45, 0.1), navyDeep: material('#0c1d3d', 0.5, 0.1),
   seatBlue: material('#1f63d6', 0.45, 0.05), seatPad: material('#1d2228', 0.6, 0.05), black: material('#0b0d10', 0.35, 0.2),
-  screenBlack: material('#050608', 0.2, 0.3), wood: material('#9b7653', 0.55, 0), stool: material('#1c3f86', 0.5, 0.1),
+  screenBlack: material('#050608', 0.2, 0.3), wood: material('#9b7653', 0.55, 0), stool: material('#22335a', 0.5, 0.1),
   uniform: material('#13294f', 0.6, 0.05), shirt: material('#eef1f4', 0.7, 0), skin: material('#c99a76', 0.7, 0), amber: material('#f3b234', 0.4, 0.1),
   apron: material('#a4aaa9', 0.9, 0), grass: material('#667e4f', 0.95, 0),
   fuselage: new THREE.MeshPhysicalMaterial({ color: '#f4f6f9', roughness: 0.28, metalness: 0.16, clearcoat: 0.85, clearcoatRoughness: 0.16 }),
@@ -1581,7 +1577,7 @@ const cabinMat = {
   brass: material('#c9a25a', 0.3, 0.9), leather: material('#7a4b2e', 0.55, 0.05), panel: material('#22262c', 0.5, 0.3),
   glassRail: new THREE.MeshPhysicalMaterial({ color: '#cfe8f2', roughness: 0.05, transparent: true, opacity: 0.25, depthWrite: false }),
   warmLight: material('#ffffff', 0.3, 0, '#fff1d6', 0.8), lavWall: material('#cbb99d', 0.5, 0.05), rope: material('#9b1f2a', 0.7, 0),
-  pillow: material('#b8862b', 0.8, 0),
+  pillow: material('#b8862b', 0.8, 0), runner: material('#1c2742', 0.95, 0),
 };
 cabinMat.reveal.side = THREE.DoubleSide; cabinMat.bezel.side = THREE.DoubleSide;
 // Ensure all interior fuselage, cabin, lavatory & partition materials render solidly from every angle (never see-through)
@@ -1589,6 +1585,13 @@ cabinMat.shell.side = THREE.DoubleSide; cabinMat.wall.side = THREE.DoubleSide;
 cabinMat.lavWall.side = THREE.DoubleSide; cabinMat.bin.side = THREE.DoubleSide;
 M.brass = cabinMat.brass;
 const serviceLightMat = material('#ffffff', 0.3, 0, '#e3edff', 1.2); // cooler light in crew and service areas
+// A flush ceiling light: a satin frame, the diffuser sitting just inside it, and two slim cross bars
+function lightPanel(name, size, pos, mat = serviceLightMat) {
+  const [w, , d] = size, [x, y, z] = pos;
+  rbox(`${name} frame`, [w + 0.05, 0.022, d + 0.05], [x, y + 0.004, z], podMat.console, 0.008).castShadow = false;
+  box(name, [w - 0.03, 0.012, d - 0.03], [x, y - 0.004, z], mat, { cast: false });
+  const long = d > w, n = 2; for (let i = 1; i <= n; i++) box(`${name} bar`, long ? [w, 0.006, 0.012] : [0.012, 0.006, d], long ? [x, y - 0.011, z - d / 2 + d * i / (n + 1)] : [x - w / 2 + w * i / (n + 1), y - 0.011, z], podMat.console, { cast: false });
+}
 const MAIN = [-1, 2.5], UPPER = [2.6, 6.5]; // collider height ranges per deck
 const MAIN_CEIL = AC.upperY - 0.3, UPPER_CEIL = AC.upperY + 2.38;
 function skinX(y) { const R = AC.r - 0.1, t = (AC.cy - y) / (R * AC.sy); return R * Math.sqrt(Math.max(0, 1 - t * t)); }
@@ -1622,12 +1625,12 @@ function hangingSign(name, pos, size, tex, rotY = 0, ceilingY = null, backTex = 
   }
   return g;
 }
-// Business pod (1-2-1): tall grey privacy shell with a blue top trim, dark blue seat, grey headrest, seatbelt,
+// Business pod (1-2-1): tall stone-coloured privacy shell with a champagne rail and inlay, deep navy leather seat, sand headrest, seatbelt,
 // a side console with a lamp and a little side table, and an ottoman in front. Faces -z; window pods angle
 // slightly toward their window. Returns the pod group (its position is the seat centre on the floor).
 const podMat = {
-  shell: material('#c6cacf', 0.55, 0.05), shellDark: material('#9aa0a7', 0.5, 0.1), trim: material('#2b4fc4', 0.4, 0.15),
-  cushion: material('#22346f', 0.85, 0), head: material('#8e959c', 0.7, 0), belt: material('#1c1e22', 0.6, 0.2),
+  shell: material('#d3cec4', 0.55, 0.05), shellDark: material('#a09a90', 0.5, 0.1), trim: material('#b79a6c', 0.34, 0.75),
+  cushion: material('#22346f', 0.85, 0), head: material('#b3a48f', 0.7, 0), kick: material('#2a2d33', 0.5, 0.3), stitch: material('#8f846f', 0.8, 0), belt: material('#1c1e22', 0.6, 0.2),
   console: material('#5c636b', 0.45, 0.25), table: material('#d9dcdf', 0.35, 0.1), lamp: material('#fff3d6', 0.3, 0, '#ffe6b0', 1.2),
   veneer: material('#6b4a33', 0.45, 0.05),
 };
@@ -1642,8 +1645,8 @@ function planWall(name, pts, t, h, mat, parent, y0 = 0, bevel = 0.012) {
   });
   const shape = new THREE.Shape([...L, ...R.reverse()]);
   const geo = new THREE.ExtrudeGeometry(shape, { depth: h - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: Math.min(bevel, t * 0.4), bevelSegments: 3, curveSegments: 6 });
-  geo.rotateX(-Math.PI / 2); geo.translate(0, y0 + bevel, 0); geo.computeVertexNormals();
-  return mesh(geo, mat, [0, 0, 0], name, parent);
+  geo.rotateX(-Math.PI / 2); geo.translate(0, y0 + bevel, 0);
+  return mesh(toCreasedNormals(geo, 0.7), mat, [0, 0, 0], name, parent);
 }
 // Rounded-corner centre line: straight runs joined by an arc of radius r at each inner corner
 function roundedPath(corners, r, seg = 8) {
@@ -1660,8 +1663,8 @@ function roundedPath(corners, r, seg = 8) {
 function profileSolid(name, prof, w, mat, parent, bevel = 0.025) {
   const shape = new THREE.Shape(prof.map(([z, y]) => new THREE.Vector2(-z, y)));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: w - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 12 });
-  geo.rotateY(Math.PI / 2); geo.translate(-w / 2 + bevel, 0, 0); geo.computeVertexNormals();
-  return mesh(geo, mat, [0, 0, 0], name, parent);
+  geo.rotateY(Math.PI / 2); geo.translate(-w / 2 + bevel, 0, 0);
+  return mesh(toCreasedNormals(geo, 0.7), mat, [0, 0, 0], name, parent);
 }
 function cabinPod(x, z, letter, name, hasBackKit = true) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.name = name; world.add(g);
@@ -1677,6 +1680,8 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
   const path = roundedPath([[-aisleSide * W / 2, zb], [aisleSide * W / 2, zb], [aisleSide * W / 2, zf]], 0.22);
   planWall(`${name} shell`, path, 0.06, H, podMat.shell, inner);
   planWall(`${name} shell trim`, path, 0.085, 0.04, podMat.trim, inner, H - 0.005, 0.015);
+  planWall(`${name} shell inlay`, path, 0.0865, 0.009, podMat.trim, inner, 0.72, 0.001); // a fine metal line, and a dark kick band where shoes scuff
+  planWall(`${name} shell kick`, path, 0.0845, 0.09, podMat.kick, inner, 0.004, 0.002);
   // Lower wall on the window side, with a wood-veneer cap
   planWall(`${name} low wall`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.05, 0.7, podMat.shellDark, inner);
   planWall(`${name} low wall cap`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.07, 0.03, podMat.veneer, inner, 0.7, 0.01);
@@ -1697,8 +1702,14 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
   const pipe = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.52, 4, 8), podMat.head); pipe.rotation.z = Math.PI / 2; pipe.position.set(0, 0.47, -0.275); sg.add(pipe);
   profileSolid(`${name} seat back`, [[0.25, 0.47], [0.33, 0.47], [0.4, 0.62], [0.42, 0.8], [0.47, 1.2], [0.33, 1.2], [0.29, 0.8], [0.26, 0.64]], 0.56, podMat.cushion, sg, 0.035);
   for (const s of [-1, 1]) { const bol = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.5, 4, 10), podMat.cushion); bol.position.set(s * 0.25, 0.86, 0.34); bol.rotation.x = 0.16; sg.add(bol); }
-  rbox(`${name} headrest`, [0.42, 0.2, 0.12], [0, 1.3, 0.42], podMat.head, 0.055, sg);
-  for (const s of [-1, 1]) { const wing = rbox(`${name} headrest wing`, [0.09, 0.2, 0.11], [s * 0.24, 1.3, 0.4], podMat.head, 0.045, sg); wing.rotation.y = -s * 0.35; }
+  // Channel-stitched back and cushion: soft raised pads with the seams between them
+  for (let i = 0; i < 4; i++) {
+    const pad = rbox(`${name} back pad`, [0.38, 0.105, 0.05], [0, 0.72 + i * 0.112, 0.3 + i * 0.017], podMat.cushion, 0.022, sg); pad.rotation.x = 0.15; pad.castShadow = false;
+  }
+  for (let i = 0; i < 3; i++) rbox(`${name} cushion pad`, [0.17, 0.03, 0.42], [(i - 1) * 0.178, 0.487, -0.03], podMat.cushion, 0.013, sg).castShadow = false;
+  // Headrest: one curved pad whose ends wrap forward, with a stitched seam and a paper-white cover
+  planWall(`${name} headrest`, roundedPath([[-0.27, 0.32], [-0.2, 0.42], [0.2, 0.42], [0.27, 0.32]], 0.06), 0.06, 0.21, podMat.head, sg, 1.2, 0.024);
+  planWall(`${name} headrest seam`, roundedPath([[-0.27, 0.32], [-0.2, 0.42], [0.2, 0.42], [0.27, 0.32]], 0.06), 0.107, 0.003, podMat.stitch, sg, 1.302, 0.0008);
   for (const s of [-1, 1]) box(`${name} seatbelt`, [0.06, 0.012, 0.46], [s * 0.12, 0.497, -0.02], podMat.belt, { parent: sg, cast: false });
   rbox(`${name} buckle`, [0.08, 0.02, 0.05], [0, 0.5, -0.24], M.chrome, 0.008, sg);
   for (const s of [-1, 1]) {
@@ -1736,7 +1747,7 @@ function centrePairConsole(x, z) {
   for (const dx of [-0.08, 0.08]) cylinder('Console lamp', 0.04, 0.05, 0.1, [x + dx, 0.75, z + 0.25], podMat.lamp, 12);
 }
 
-function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
+function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false, shellMat = cabinMat.bizShell, trimMat = cabinMat.barWood) {
   const g = new THREE.Group(); g.position.set(x, y0, z); g.name = name; world.add(g);
   const d = business ? { w: 0.72, depth: 0.8, backH: 1.0, backZ: 0.36, head: 1.5 } : { w: 0.46, depth: 0.5, backH: 0.75, backZ: 0.22, head: 1.22 };
   const mat = matOverride || (business ? cabinMat.bizSeat : cabinMat.ecoSeat);
@@ -1744,18 +1755,22 @@ function cabinSeat(x, z, business, name, y0 = 0, matOverride, lamp = false) {
   rbox(`${name} cushion`, [d.w, business ? 0.18 : 0.12, d.depth - 0.04], [0, business ? 0.42 : 0.4, -0.02], mat, business ? 0.07 : 0.04, g);
   const back = rbox(`${name} back`, [d.w, d.backH, business ? 0.2 : 0.1], [0, 0.45 + d.backH / 2, d.backZ], mat, business ? 0.08 : 0.04, g);
   back.rotation.x = 0.12;
-  rbox(`${name} headrest`, [d.w * 0.8, 0.18, 0.1], [0, d.head, d.backZ + 0.07], business ? cabinMat.bizShell : mat, 0.04, g);
+  rbox(`${name} headrest`, [d.w * 0.8, 0.18, 0.1], [0, d.head, d.backZ + 0.07], business ? shellMat : mat, 0.04, g);
   if (!business) {
+    // A leather headrest cover with folding ears, and stitched panels down the back
+    rbox(`${name} headrest cover`, [d.w * 0.7, 0.15, 0.05], [0, d.head, d.backZ + 0.03], podMat.head, 0.022, g).castShadow = false;
+    for (const s of [-1, 1]) { const ear = rbox(`${name} headrest ear`, [0.07, 0.15, 0.04], [s * d.w * 0.38, d.head, d.backZ - 0.005], podMat.head, 0.018, g); ear.rotation.y = -s * 0.6; ear.castShadow = false; }
+    for (let i = 0; i < 2; i++) { const p = rbox(`${name} back panel`, [d.w * 0.76, 0.22, 0.03], [0, 0.66 + i * 0.235, d.backZ - 0.066 + i * 0.028], mat, 0.013, g); p.rotation.x = 0.12; p.castShadow = false; }
     for (const s of [-1, 1]) box(`${name} armrest`, [0.05, 0.05, d.depth * 0.7], [s * (d.w / 2 + 0.02), 0.6, 0], M.darkSteel, { parent: g });
     seatBackKit(g, 0, d.backZ + 0.1, 0.98, 0.22, name, 0.56);
     return g;
   }
   // Business: a cream privacy shell with walnut trim, padded armrests, a cushion, and a reading lamp between pairs
-  rbox(`${name} shell`, [d.w + 0.1, 1.42, 0.06], [0, 0.71, d.backZ + 0.16], cabinMat.bizShell, 0.03, g);
-  box(`${name} shell trim`, [d.w + 0.12, 0.03, 0.08], [0, 1.43, d.backZ + 0.16], cabinMat.barWood, { parent: g });
+  rbox(`${name} shell`, [d.w + 0.1, 1.42, 0.06], [0, 0.71, d.backZ + 0.16], shellMat, 0.03, g);
+  box(`${name} shell trim`, [d.w + 0.12, 0.03, 0.08], [0, 1.43, d.backZ + 0.16], trimMat, { parent: g });
   for (const s of [-1, 1]) {
-    rbox(`${name} wing`, [0.04, 1.0, d.depth + 0.1], [s * (d.w / 2 + 0.03), 0.5, 0.02], cabinMat.bizShell, 0.015, g);
-    box(`${name} wing trim`, [0.06, 0.025, d.depth + 0.1], [s * (d.w / 2 + 0.03), 1.01, 0.02], cabinMat.barWood, { parent: g });
+    rbox(`${name} wing`, [0.04, 1.0, d.depth + 0.1], [s * (d.w / 2 + 0.03), 0.5, 0.02], shellMat, 0.015, g);
+    box(`${name} wing trim`, [0.06, 0.025, d.depth + 0.1], [s * (d.w / 2 + 0.03), 1.01, 0.02], trimMat, { parent: g });
     rbox(`${name} armrest`, [0.09, 0.07, d.depth * 0.7], [s * (d.w / 2 - 0.04), 0.66, 0], cabinMat.leather, 0.03, g);
   }
   rbox(`${name} cushion pillow`, [d.w * 0.55, 0.26, 0.09], [0, 0.82, d.backZ - 0.14], cabinMat.pillow, 0.04, g).rotation.x = 0.12;
@@ -1792,6 +1807,7 @@ function crossWall(z, x0, x1, y0, h, mat, level, name = 'Cabin partition') {
   block(x0, x1, z - 0.04, z + 0.04, ...level);
 }
 // Full-height transverse bulkhead whose outer edge hugs the elliptical fuselage inner wall seamlessly from floor to ceiling.
+const jointMat = material('#8d877c', 0.7, 0.1), PANELLED = new Set([cabinMat.lavWall, cabinMat.wall]);
 function curvedCrossWall(z, x0, x1, y0, h, mat, level, name = 'Cabin partition') {
   const s = new THREE.Shape(), steps = 20;
   const leftHull = x0 <= AC.x - 3.4, rightHull = x1 >= AC.x + 3.4;
@@ -1804,6 +1820,11 @@ function curvedCrossWall(z, x0, x1, y0, h, mat, level, name = 'Cabin partition')
   const geo = new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: false });
   geo.translate(0, 0, -0.04);
   mesh(geo, mat, [AC.x, 0, z], name);
+  // Panel joints, wherever the wall is tall enough to need them
+  if (h > 1.8 && PANELLED.has(mat)) {
+    const lim = Math.min(skinX(y0), skinX(y0 + h)) - 0.05, a = Math.max(x0, AC.x - lim), b = Math.min(x1, AC.x + lim), n = Math.round((b - a) / 0.8);
+    for (let i = 1; i < n; i++) { const j = box('Wall panel joint', [0.005, h - 0.02, 0.083], [a + (b - a) * i / n, y0 + h / 2, z], jointMat, { cast: false }); j.raycast = () => {}; }
+  }
   block(x0, x1, z - 0.04, z + 0.04, ...level);
 }
 // Bulkhead filling the fuselage cross-section above height y0 (e.g. the upper deck's front wall).
@@ -2371,7 +2392,7 @@ function makeCockpit() {
   const sheepMat = material('#cfc8b8', 0.92, 0.0);
   for (const s of [-1, 1]) {
     const dx = s * 0.76;
-    cabinSeat(cx + dx, F + 1.76, true, 'Pilot seat', U, sheepMat);
+    cabinSeat(cx + dx, F + 1.76, true, 'Pilot seat', U, sheepMat, false, podMat.kick, M.darkSteel);
     // Floor-mounted control column with pleated rubber boot & sculpted twin-horn yoke (TubeGeometry)
     cylinder('Yoke dust boot', 0.068, 0.095, 0.14, [cx + dx, U + 0.07, F + 1.04], rubberMat, 14);
     box('Yoke column', [0.055, 0.62, 0.06], [cx + dx, U + 0.42, F + 1.04], M.darkSteel).rotation.x = 0.08;
@@ -2839,7 +2860,7 @@ function makeCrewGalley() {
 
   // Composite anti-slip floor & overhead cool white-blue LED service lighting
   box('Crew galley floor', [2 * skinX(0.02) - 0.1, 0.012, W - F], [cx, 0.006, (F + W) / 2], floorMat, { cast: false });
-  for (const x of [-1.25, 0, 1.25]) box('Crew galley LED', [0.42, 0.02, 1.4], [cx + x, h - 0.02, (F + W) / 2 + 0.1], serviceLightMat, { cast: false });
+  for (const x of [-1.25, 0, 1.25]) lightPanel('Crew galley LED', [0.42, 0.02, 1.4], [cx + x, h - 0.02, (F + W) / 2 + 0.1]);
   const cgLight = new THREE.PointLight('#dceaff', 4.2, 7.5, 2);
   cgLight.position.set(cx, h - 0.28, (F + W) / 2 + 0.15); world.add(cgLight); CABIN_LIGHTS.push(cgLight);
 
@@ -3403,7 +3424,7 @@ function makeUpperDeck() {
 
   // Shared luxury A380 palette
   const pearlMat = material('#eef1f5', 0.3, 0.05);
-  const creamWall = material('#ece6da', 0.6, 0.03); creamWall.side = THREE.DoubleSide;
+  const creamWall = material('#ece6da', 0.6, 0.03); creamWall.side = THREE.DoubleSide; PANELLED.add(creamWall);
   const darkWalnut = material('#3c2618', 0.42, 0.06);
   const chrome = material('#d6dce2', 0.2, 0.88);
   const iceLed = new THREE.MeshStandardMaterial({ color: '#d8f2ff', emissive: '#62c4ff', emissiveIntensity: 1.5, roughness: 0.25 });
@@ -4162,7 +4183,7 @@ function makeCabin() {
   box('Cabin floor', [2 * skinX(0), 0.1, back - front], [cx, -0.05, (front + back) / 2], cabinMat.carpet);
   // Closed flat ceiling over the main-deck rear complex behind the upper deck's aft wall (15.0 .. 18.8)
   box('Rear main deck ceiling', [2 * skinX(MAIN_CEIL) - 0.02, 0.12, back - CABIN.back + 0.04], [cx, MAIN_CEIL + 0.06, (CABIN.back + back) / 2], cabinMat.bin, { cast: false });
-  const runnerMat = material('#2e3a5c', 0.95, 0), stripMat = material('#cfe2c0', 0.4, 0, '#d8f0c0', 0.6);
+  const runnerMat = cabinMat.runner, stripMat = material('#8e9484', 0.4, 0, '#dcebc8', 0.12);
   box('Aisle runner', [1.4, 0.012, -17 - CABIN.cockpitWall], [cx, 0.006, (-17 + CABIN.cockpitWall) / 2], runnerMat, { cast: false });
   for (const s of [-1, 1]) {
     box('Aisle runner', [1.1, 0.012, 30.9], [cx + s * 1.85, 0.006, -1.55], runnerMat, { cast: false });
@@ -4426,14 +4447,14 @@ function makeCabin() {
   cylinder('Assist handle', 0.018, 0.018, 0.7, [jx - 0.22, 1.35, door + dh + 0.04], M.chrome, 10);
   for (const y of [1.0, 1.7]) box('Assist handle mount', [0.06, 0.03, 0.03], [jx - 0.19, y, door + dh + 0.04], M.chrome, { cast: false });
   // Ceiling light panels over the entry lobby (kept cleanly forward of the open stairwell void)
-  for (let z = -24.9; z < CABIN.stair.z0 - 0.6; z += 1.3) box('Entry ceiling panel', [1.2, 0.02, 0.9], [cx, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
+  for (let z = -24.9; z < CABIN.stair.z0 - 0.6; z += 1.3) lightPanel('Entry ceiling panel', [1.2, 0.02, 0.9], [cx, MAIN_CEIL - 0.02, z]);
   for (let z = CABIN.stair.z0; z < -18.0; z += 1.5) for (const s of [-1, 1]) {
-    box('Lobby side ceiling panel', [0.85, 0.02, 0.95], [cx + s * 1.45, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
+    lightPanel('Lobby side ceiling panel', [0.85, 0.02, 0.95], [cx + s * 1.45, MAIN_CEIL - 0.02, z]);
   }
   { const l = new THREE.PointLight('#dfe9ff', 6, 8, 2); l.position.set(cx + 0.6, MAIN_CEIL - 0.25, -23.5); world.add(l); CABIN_LIGHTS.push(l); } // cool service light by the door and galley
   // Door vestibule: an enclosed bay at the door, with a forward partition (crew jumpseat and monitor) and the
   // Business bulkhead aft, so you step into a small lobby and not straight into the open cabin.
-  const panelMat = material('#d9dcd8', 0.6, 0.05), leatherMat = material('#6e7378', 0.7, 0.05), bz = -17.3, fz = -21.3; panelMat.side = THREE.DoubleSide;
+  const panelMat = material('#d9dcd8', 0.6, 0.05), leatherMat = material('#6e7378', 0.7, 0.05), bz = -17.3, fz = -21.3; panelMat.side = THREE.DoubleSide; PANELLED.add(panelMat);
   const wall2 = (z, x0, x1, name) => curvedCrossWall(z, x0, x1, 0, MAIN_CEIL, panelMat, MAIN, name);
   wall2(fz, cx + 2.05, cx + 4.3, 'Vestibule partition');
   box('Partition edge', [0.1, MAIN_CEIL, 0.12], [cx + 2.05, MAIN_CEIL / 2, fz], cabinMat.bin);
@@ -4948,7 +4969,7 @@ function makeCabin() {
     }
     // grey galley floor and flat LED panels overhead
     box('Galley floor', [1.1, 0.008, 5.2], [cx + 2.1, 0.004, -24.0], material('#8c9299', 0.7, 0.1), { cast: false });
-    for (const z of [-25.4, -23.4]) box('Galley LED panel', [0.55, 0.02, 1.0], [cx + 2.35, MAIN_CEIL - 0.02, z], serviceLightMat, { cast: false });
+    for (const z of [-25.4, -23.4]) lightPanel('Galley LED panel', [0.55, 0.02, 1.0], [cx + 2.35, MAIN_CEIL - 0.02, z]);
   }
   for (const o of world.children.slice(galleyStart)) o.position.z += GALLEY_DZ; // the galley sits aft of the forward lavatories
   { // close off the space outboard of the crew stair enclosure seamlessly to the curved hull wall
@@ -5016,10 +5037,13 @@ function makeCabin() {
 
 function makePodium() {
   // Modern white gate podium with steel top; agent behind it
-  rbox('Gate podium', [2.4, 1.05, 0.85], [2.6, 0.525, -7.25], M.white, 0.06);
+  rbox('Gate podium', [2.4, 0.97, 0.85], [2.6, 0.565, -7.25], M.white, 0.05);
+  for (let i = 0; i < 41; i++) { const x = 1.5 + i * 0.055; if (Math.abs(x - 2.6) > 0.56) rbox('Podium slat', [0.032, 0.84, 0.03], [x, 0.56, -6.815], M.wood, 0.006).castShadow = false; }
+  rbox('Podium sign backing', [1.1, 0.84, 0.03], [2.6, 0.56, -6.822], M.navyDeep, 0.008);
+  box('Podium inlay', [2.32, 0.012, 0.036], [2.6, 0.125, -6.815], podMat.trim, { cast: false });
   rbox('Gate podium top', [2.5, 0.06, 0.95], [2.6, 1.08, -7.25], M.steel, 0.02);
   box('Gate podium kick', [2.3, 0.1, 0.8], [2.6, 0.05, -7.25], M.darkSteel);
-  plane('Podium gate sign', [2.6, 0.7, -6.81], [1.0, 0.36], canvasTexture((g, w, h) => {
+  plane('Podium gate sign', [2.6, 0.62, -6.804], [1.0, 0.36], canvasTexture((g, w, h) => {
     g.fillStyle = '#0c1d3d'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234'; g.font = '700 150px "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GATE 03', w / 2, h / 2 + 8);
   }, 720, 260));
@@ -5559,7 +5583,7 @@ makeTotems();
 makeGateDressing();
 
 // Lighting: warm golden-dusk key sunlight paired with cool sky/apron hemisphere fill and warm interior ceiling glow
-scene.add(new THREE.HemisphereLight('#9dbde4', '#4d5560', 1.25));
+const roomFill = new THREE.HemisphereLight('#9dbde4', '#4d5560', 1.25); scene.add(roomFill); // follows the player: see updateRoomFill
 const sun = new THREE.DirectionalLight('#ffdfb0', 2.8);
 sun.position.copy(SUN_DIR).multiplyScalar(32); sun.target.position.set(-4, 0, 0); sun.castShadow = !IS_SOFTWARE_GL;
 sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
@@ -6536,6 +6560,16 @@ function updateLightZone(force = false) {
     rig.decay = vl.decay;
   }
 }
+// The bounced light of the room you are in: daylight at the gate, warm in the passenger cabins, cool and clean where
+// the crew work, low and amber upstairs. It only changes a colour, so it costs nothing.
+const ROOMS = Object.fromEntries(Object.entries({
+  terminal: ['#c3d2e6', '#a59c90', 1.45], cabin: ['#ffecd6', '#ddcdba', 1.6], service: ['#e2ebf7', '#b3bac4', 1.5], lounge: ['#ffdfba', '#a88768', 1.15], flightDeck: ['#9db6d6', '#5c6470', 0.95],
+}).map(([k, [a, b, i]]) => [k, { sky: new THREE.Color(a), ground: new THREE.Color(b), i }]));
+function updateRoomFill(dt) {
+  const p = _lPos, up = p.y > AC.upperY - 0.4, r = lightZone === 'terminal' ? ROOMS.terminal : up ? (p.z < CABIN.front + 5 ? ROOMS.flightDeck : p.z < -22.6 ? ROOMS.service : ROOMS.lounge) : p.z < -18.2 || p.z > 16.3 ? ROOMS.service : ROOMS.cabin;
+  const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 2.5);
+  roomFill.color.lerp(r.sky, k); roomFill.groundColor.lerp(r.ground, k); roomFill.intensity += (r.i - roomFill.intensity) * k;
+}
 function tick() {
   requestAnimationFrame(tick);
   clock.update();
@@ -6576,7 +6610,7 @@ function tick() {
     l.position.x = THREE.MathUtils.damp(l.position.x, -1.75, 2.4, dt);
     r.position.x = THREE.MathUtils.damp(r.position.x, 1.75, 2.4, dt);
   }
-  updateLightZone();
+  updateLightZone(); toCabinSpace(_lPos.copy(_lCam)); updateRoomFill(dt);
   // Ambient realism animation: drifting dusk sky clouds, idle/spooling turbofans, red beacons & wingtip strobes
   const tSec = nowMs * 0.001;
   skyDome.setTime(tSec);
@@ -6597,18 +6631,13 @@ function tick() {
     s.bulb.visible = true;
   }
   quality.tick(dt, controls.isLocked);
-  if (quality.useComposer) composer.render();
-  else renderer.render(scene, camera);
+  view.render();
   renderOverlay();
 }
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  if (quality.useComposer) {
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(innerWidth, innerHeight);
-    bloomPass.resolution.set(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));
-  }
+  view.resize();
 });
 
 renderMonitor();
@@ -6627,7 +6656,7 @@ window.__gate = {
   use() { interact(rayTarget(false)); },
   walkable(x, z, feet = 0) { return !blocked(x, z, feet); }, floorAt, get feetY() { return feetY; },
   get sky() { return skyscreen; },
-  get fx() { return { composer, gtao, renderer, scene, camera, quality, BATCH }; },
+  get fx() { return { view, renderer, scene, camera, quality, BATCH }; },
   boardingDoor: BOARDING_DOOR,
   cargo: () => cargo, holdDoor: () => holdDoor, journal: () => journal,
   get seatbelt() { return { seatbeltOn, climbDone, screenPuzzleSolved }; },
@@ -6639,56 +6668,62 @@ window.__gate = {
 // ---------------------------------------------------------------------------
 // Look: real material detail on the main surfaces, then ambient occlusion and soft shadows in a post pass
 // ---------------------------------------------------------------------------
+// Aircraft walls are made of panels, not one sheet: give every long partition its joints and a satin skirting
+function panelWalls() {
+  const walls = [], q = new THREE.Quaternion(), p = new THREE.Vector3();
+  world.updateMatrixWorld(true);
+  world.traverse(o => { if (o.isMesh && o.visible && PANELLED.has(o.material) && o.geometry.type === 'BoxGeometry') walls.push(o); });
+  for (const o of walls) {
+    const { width: w, height: h, depth: d } = o.geometry.parameters, along = w > d ? 'x' : 'z', len = Math.max(w, d), t = Math.min(w, d);
+    if (h < 1.8 || len < 0.9 || t > 0.3 || Object.keys(o.userData).length) continue;
+    o.getWorldPosition(p); o.getWorldQuaternion(q);
+    const n = Math.max(1, Math.round(len / 0.8));
+    const add = (name, size, a, y, mat) => { const m = box(name, along === 'x' ? size : [size[2], size[1], size[0]], [0, 0, 0], mat, { cast: false }); m.position.set(along === 'x' ? a : 0, y, along === 'x' ? 0 : a).applyQuaternion(q).add(p); m.quaternion.copy(q); m.raycast = () => {}; const top = topOf(o); if (AIRCRAFT_PARTS.includes(top)) AIRCRAFT_PARTS.push(m); };
+    for (let i = 1; i < n; i++) add('Wall panel joint', [0.005, h - 0.02, t + 0.003], -len / 2 + len * i / n, 0, jointMat);
+    add('Wall skirting', [len - 0.004, 0.09, t + 0.014], 0, -h / 2 + 0.05, podMat.console);
+  }
+}
+const topOf = o => { while (o.parent && o.parent !== world) o = o.parent; return o; };
 function dressSurfaces() {
   const set = (mat, s, tile, opts) => { dress(mat, s, opts); mat.userData.tile = tile; };
-  set(cabinMat.carpet, SURFACES.carpet('#22305a', '#31467d'), 0.9);
-  set(cabinMat.upperCarpet, SURFACES.carpet('#372b4c', '#4b3b66'), 0.9);
-  for (const k of ['shell', 'wall', 'bin', 'reveal', 'lavWall']) set(cabinMat[k], SURFACES.composite('#' + cabinMat[k].color.getHexString()), 1.2, { normalScale: 0.3 });
-  set(podMat.shell, SURFACES.composite('#c9cdd2'), 1.0, { normalScale: 0.25 });
-  set(podMat.shellDark, SURFACES.composite('#9da3aa'), 1.0, { normalScale: 0.25 });
-  set(podMat.cushion, SURFACES.leather('#22346f'), 0.32);
-  set(podMat.head, SURFACES.leather('#8e959c'), 0.32);
-  set(cabinMat.bizSeat, SURFACES.leather('#1d2a44'), 0.32);
-  set(cabinMat.pilotSeat, SURFACES.leather('#4a3424'), 0.32);
-  set(cabinMat.leather, SURFACES.leather('#7a4b2e'), 0.32);
-  set(cabinMat.ecoSeat, SURFACES.fabric('#3a5d8f'), 0.22);
-  set(cabinMat.curtain, SURFACES.fabric('#2b3a5e'), 0.22);
+  set(cabinMat.carpet, SURFACES.carpet('#141d33', '#33456b'), 0.55, { envIntensity: 0.25 });
+  set(cabinMat.upperCarpet, SURFACES.carpet('#1f1826', '#4a3d52'), 0.55, { envIntensity: 0.25 });
+  set(cabinMat.runner, SURFACES.carpet('#10172a', '#28375a'), 0.4, { envIntensity: 0.25 });
+  for (const k of ['shell', 'wall', 'bin', 'reveal', 'lavWall']) set(cabinMat[k], SURFACES.composite('#' + cabinMat[k].color.getHexString()), 0.4, { normalScale: 0.12 });
+  for (const m of PANELLED) if (!m.map) set(m, SURFACES.composite('#' + m.color.getHexString()), 0.4, { normalScale: 0.12 });
+  set(podMat.shell, SURFACES.composite('#d3cec4'), 0.4, { normalScale: 0.12 });
+  set(podMat.shellDark, SURFACES.composite('#a09a90'), 0.4, { normalScale: 0.12 });
+  set(podMat.cushion, SURFACES.leather('#1b2744'), 0.16, { normalScale: 0.55 });
+  set(podMat.head, SURFACES.leather('#a89a86'), 0.16, { normalScale: 0.55 });
+  set(cabinMat.bizSeat, SURFACES.leather('#1b2744'), 0.16, { normalScale: 0.55 });
+  set(cabinMat.pilotSeat, SURFACES.leather('#4a3424'), 0.16, { normalScale: 0.55 });
+  set(cabinMat.leather, SURFACES.leather('#7a4b2e'), 0.16, { normalScale: 0.55 });
+  set(cabinMat.ecoSeat, SURFACES.fabric('#2f466c'), 0.12, { normalScale: 0.5 });
+  set(cabinMat.curtain, SURFACES.fabric('#22304f'), 0.12, { normalScale: 0.5 });
   set(cabinMat.barWood, SURFACES.wood('#4f3221', '#6e4a31'), 0.9);
   set(cabinMat.lavDoor, SURFACES.wood('#a98b63', '#c2a47a'), 0.9);
   set(M.wood, SURFACES.wood('#8d6a48', '#a9835c'), 0.9);
   set(cabinMat.marble, SURFACES.marble('#a59c8e', '#d6cfc2'), 1.0);
   set(cabinMat.tile, SURFACES.tile('#3f454d'), 0.6);
   set(M.terrazzo, SURFACES.terrazzo('#d4d5d0'), 2.4);
-  set(M.seatPad, SURFACES.leather('#262c34'), 0.32);
-  set(M.seatBlue, SURFACES.composite('#1f63d6'), 1.0, { normalScale: 0.3 });
+  set(M.seatPad, SURFACES.leather('#262c34'), 0.16, { normalScale: 0.55 });
+  set(M.seatBlue, SURFACES.leather('#1f3f7d'), 0.16, { normalScale: 0.55 });
   set(M.steel, SURFACES.brushed('#c9ced2'), 0.6); M.steel.metalness = 0.85;
   set(podMat.console, SURFACES.brushed('#6a7179'), 0.5); podMat.console.metalness = 0.5;
   set(podMat.veneer, SURFACES.wood('#5a3a26', '#7a5236'), 0.6);
-  set(kitMat.tray, SURFACES.composite('#80878f'), 0.6);
+  set(kitMat.tray, SURFACES.composite('#80878f'), 0.4, { normalScale: 0.12 });
   // Exterior airport concrete apron (with damp specular puddle patches) & natural airfield turf
   set(M.apron, SURFACES.apron('#8e959a', '#5d6368'), 12.0, { normalScale: 0.75, envIntensity: 1.15 });
   set(M.grass, SURFACES.grass('#587040', '#384b2a'), 14.0, { normalScale: 0.8 });
-  set(M.offwhite, SURFACES.composite('#e4e6e3'), 2.2, { normalScale: 0.25 });
-  set(M.white, SURFACES.composite('#f2f3f1'), 2.2, { normalScale: 0.2 });
+  set(M.offwhite, SURFACES.composite('#e4e6e3'), 0.5, { normalScale: 0.12 });
+  set(M.white, SURFACES.composite('#f2f3f1'), 0.5, { normalScale: 0.12 });
+  panelWalls();
   scene.traverse(o => { if (o.isMesh && o.material?.userData?.tiled) boxUV(o, o.material.userData.tile || 1); });
   tuneSurfaceAnisotropy(renderer.capabilities.getMaxAnisotropy());
 }
 dressSurfaces();
 
-// Use samples: 0 on HalfFloat composer target to prevent GTAOPass/UnrealBloomPass depth-buffer flickering on WebGL2
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 0 }));
-composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
-composer.addPass(new RenderPass(scene, camera));
-const gtao = new GTAOPass(scene, camera, innerWidth / 2, innerHeight / 2);
-{ const fullSize = gtao.setSize.bind(gtao); gtao.setSize = (w, h) => fullSize(Math.ceil(w / 2), Math.ceil(h / 2)); } // ambient occlusion at half resolution: soft anyway, and half the cost
-gtao.updateGtaoMaterial({ radius: 0.36, distanceExponent: 1.6, thickness: 1.1, scale: 1.0, samples: 4 });
-gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 4 });
-gtao.blendIntensity = 0.58;
-composer.addPass(gtao);
-// Gentle high-threshold bloom so only strong exterior lights carry subtle halation without shimmering white cabin plastics
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2)), 0.11, 0.3, 1.38);
-composer.addPass(bloomPass);
-composer.addPass(new OutputPass());
+const view = createView({ renderer, scene, camera });
 // Aft cargo hold door (right side, below the main deck, aft of the wing): hinged at the top, it swings up and out
 // while the secured consignment is loaded (story/cargoScene.js). Its paint is baked from the closed position so the
 // livery stays put when it opens.
@@ -7065,12 +7100,13 @@ const BATCH = (() => {
   const rigid = [];
   (function find(o) { for (const c of o.children) { if (movers.has(c) || c === planeGroup) continue; if (c.userData.noBatch && !c.isMesh) rigid.push(c); find(c); } })(world);
   for (const g of rigid) compactGroup(g, c => c.userData.noBatch || movers.has(c));
+  fastAim(world);
   return { ...result, audit: auditBatches };
 })();
 
 // Quality: a preset for this machine (ultra, high, medium, low) that steps down by itself if the frame rate sags.
 // G cycles the presets by hand (and remembers your choice).
-const quality = createQuality({ renderer, composer, gtao, bloom: bloomPass, sun, isSoftwareGl: IS_SOFTWARE_GL });
+const quality = createQuality({ renderer, view, sun, isSoftwareGl: IS_SOFTWARE_GL });
 addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
 // Loading screen (index.html). Everything the game will ever draw is prepared here, behind the loading screen, so nothing
 // has to be compiled or uploaded in the middle of play: models, then every shader (the browser builds them side by side),
@@ -7081,7 +7117,8 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
   await loadPeople().catch(() => {});
   updateLightZone(true); toOverlay(ticketGroup); toOverlay(inspectFace); // the lights and layers as they will be in play
   window.__loading?.stage('Preparing the cabin', 0.75); await frame();
-  await renderer.compileAsync(scene, camera).catch(() => {});
+  renderer.setRenderTarget(view.on ? view.target : null); // shaders differ by where they draw
+  const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await compiled.catch(() => {});
   window.__loading?.stage('Polishing the windows', 0.9); await frame();
   const textures = new Set();
   scene.traverse(o => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && v.image && !v.isRenderTargetTexture) textures.add(v); });

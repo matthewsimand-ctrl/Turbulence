@@ -58,6 +58,39 @@ function sharedMaterial(key, src) {
   return m;
 }
 
+// Aiming at a merged mesh: test the box round each small run of triangles first, and only look inside the few the ray meets
+const _inv = new THREE.Matrix4(), _ray = new THREE.Ray(), _ends = new THREE.Box3();
+function chunkBoxes(geo, size = 96) {
+  const I = geo.index, P = geo.attributes.position, total = I ? I.count : P.count, n = Math.ceil(total / size), out = new Float32Array(n * 6);
+  for (let c = 0; c < n; c++) {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let k = c * size, e = Math.min(total, k + size); k < e; k++) { const v = I ? I.getX(k) : k; for (let a = 0; a < 3; a++) { const x = P.array[v * 3 + a]; if (x < b[a]) b[a] = x; if (x > b[a + 3]) b[a + 3] = x; } }
+    out.set(b, c * 6);
+  }
+  return { size, out };
+}
+function chunkRaycast(raycaster, hits) {
+  const g = this.geometry, { size, out } = g.userData.chunks ||= chunkBoxes(g);
+  _ray.copy(raycaster.ray).applyMatrix4(_inv.copy(this.matrixWorld).invert());
+  // the box round the part of the ray that counts, then the usual slab test
+  const o = _ray.origin, d = _ray.direction, far = Math.min(raycaster.far, 1e4);
+  _ends.makeEmpty().expandByPoint(o).expandByPoint(_v.copy(d).multiplyScalar(far).add(o)); const { min, max } = _ends, keep = { ...g.drawRange };
+  for (let i = 0, c = 0; i < out.length; i += 6, c++) {
+    if (out[i] > max.x || out[i + 3] < min.x || out[i + 1] > max.y || out[i + 4] < min.y || out[i + 2] > max.z || out[i + 5] < min.z) continue;
+    let t0 = 0, t1 = far;
+    const slab = (lo, hi, oo, dd) => { if (Math.abs(dd) < 1e-9) return; const a = (lo - 1e-4 - oo) / dd, b = (hi + 1e-4 - oo) / dd; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); };
+    slab(out[i], out[i + 3], o.x, d.x); slab(out[i + 1], out[i + 4], o.y, d.y); slab(out[i + 2], out[i + 5], o.z, d.z);
+    if (t0 > t1) continue;
+    g.setDrawRange(c * size, size); plainRaycast.call(this, raycaster, hits);
+  }
+  g.setDrawRange(keep.start, keep.count);
+}
+
+// The same shortcut for any other big fixed mesh (the window frames run the length of the aircraft)
+export function fastAim(root, min = 1500) {
+  root.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.morphTargetInfluences && o.raycast === plainRaycast && !Array.isArray(o.material) && o.geometry.attributes.position?.count > min && o.geometry.attributes.position.isBufferAttribute) o.raycast = chunkRaycast; });
+}
+
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _nm = new THREE.Matrix3(), _box = new THREE.Box3(), _c = new THREE.Vector3(), _s = new THREE.Vector3();
 // Fold a list of meshes into one indexed geometry in the space of `inv`. Compact attributes: about half the memory.
 function fold(list, inv, shared, material) {
@@ -174,7 +207,7 @@ export function staticBatch(root, { skip = () => false, bucketOf = () => 'world'
     const mat = one || !b.sk ? src : sharedMaterial(b.sk, src);
     const mesh = new THREE.Mesh(fold(b.list, inv, mat !== src, mat), mat);
     mesh.name = `Batched ×${b.list.length}`; mesh.castShadow = b.cast; mesh.receiveShadow = b.receive;
-    if (!b.ray) mesh.raycast = noRay;
+    mesh.raycast = b.ray ? chunkRaycast : noRay; if (b.ray) mesh.geometry.userData.chunks = chunkBoxes(mesh.geometry);
     mesh.matrixAutoUpdate = false; mesh.userData.noSettle = true; root.add(mesh); mesh.updateMatrix();
     for (const o of b.list) {
       if (o.matrixAutoUpdate) o.updateMatrix();
@@ -202,29 +235,22 @@ export function auditBatches() {
 // Quality presets. Each says how sharp the image is, whether ambient occlusion and soft shadows run, and how
 // often the shadow map is redrawn (the sun and the cabin barely move, so every few frames is plenty).
 export const PRESETS = {
-  ultra: { pixelRatio: 1.75, ao: true, bloom: true, shadowSize: 2048, shadowEvery: 6 },
-  high: { pixelRatio: 1.75, ao: false, bloom: false, shadowSize: 2048, shadowEvery: 12 },
-  medium: { pixelRatio: 1.5, ao: false, bloom: false, shadowSize: 1024, shadowEvery: 16 },
-  low: { pixelRatio: 1.25, ao: false, bloom: false, shadowSize: 1024, shadowEvery: 24 },
+  ultra: { pixelRatio: 2, post: true, ao: true, bloom: true, msaa: 4, shadowSize: 4096, shadowEvery: 6 },
+  high: { pixelRatio: 1.5, post: true, ao: true, bloom: false, msaa: 4, shadowSize: 2048, shadowEvery: 12 },
+  medium: { pixelRatio: 1.25, post: true, ao: true, bloom: false, msaa: 2, shadowSize: 1024, shadowEvery: 16 },
+  low: { pixelRatio: 1, post: false, ao: false, bloom: false, msaa: 0, shadowSize: 1024, shadowEvery: 24 },
 };
 const ORDER = ['ultra', 'high', 'medium', 'low'];
 
-export function createQuality({ renderer, composer, gtao, bloom, sun, isSoftwareGl = false, onChange }) {
+export function createQuality({ renderer, view, sun, isSoftwareGl = false, onChange }) {
   const saved = localStorage.getItem('turbulence.quality');
-  const q = { name: saved && PRESETS[saved] ? saved : (isSoftwareGl ? 'low' : 'high'), auto: !saved && !isSoftwareGl, frame: 0, samples: [], useComposer: false };
+  const q = { name: saved && PRESETS[saved] ? saved : (isSoftwareGl ? 'low' : 'high'), auto: !saved && !isSoftwareGl, frame: 0, samples: [] };
   function apply(name) {
     q.name = name; const p = PRESETS[name];
     const pr = isSoftwareGl ? 1 : Math.min(devicePixelRatio, p.pixelRatio);
     renderer.setPixelRatio(pr);
     renderer.setSize(innerWidth, innerHeight);
-    gtao.enabled = !isSoftwareGl && p.ao;
-    if (bloom) bloom.enabled = !isSoftwareGl && p.bloom;
-    q.useComposer = !isSoftwareGl && (p.ao || p.bloom);
-    if (q.useComposer) {
-      composer.setPixelRatio(pr);
-      composer.setSize(innerWidth, innerHeight);
-      if (bloom) bloom.resolution.set(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));
-    }
+    view.set({ on: !isSoftwareGl && p.post, ao: p.ao, glow: p.bloom, samples: p.msaa });
     renderer.shadowMap.enabled = !isSoftwareGl;
     if (!isSoftwareGl && sun.shadow.mapSize.x !== p.shadowSize) { sun.shadow.mapSize.set(p.shadowSize, p.shadowSize); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = !isSoftwareGl;
