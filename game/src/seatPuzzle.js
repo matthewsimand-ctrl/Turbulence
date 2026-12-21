@@ -1,8 +1,8 @@
 // Seat data and rule checks for the Gate 03 seat puzzle.
-// Business rows 1-7 in enclosed pods, 1-2-1 (A | B C | D, two aisles); Economy rows 10-14 (A B | C D | E F).
+// Business rows 1-7 in enclosed pods, 1-2-1 (A | B C | D, two aisles); Economy rows 10-18, 2-3-2 (A B | C D E | F G).
 // aisleAfter lists the letters an aisle follows.
 // Lavatories: forward of row 1, between rows 7 and 10 (mid), aft of row 14.
-// The player's rules: Business, window, right-hand side (D or F), empty neighbour, third row from a lavatory.
+// The player's rules: Business, window, right-hand side (D or G), empty neighbour, third row from a lavatory.
 
 export const ANSWER = '5D';
 
@@ -14,9 +14,9 @@ export const CABINS = [
     lavBefore: true, lavAfter: true,
   },
   {
-    name: 'Economy', rows: [10, 11, 12, 13, 14], letters: 'ABCDEF', aisleAfter: 'BD', windows: 'AF',
-    neighbour: { A: 'B', F: 'E' }, right: 'F',
-    taken: { 10: 'ABDF', 11: 'BCDEF', 12: 'ACD', 13: 'ABEF', 14: 'CDE' },
+    name: 'Economy', rows: [10, 11, 12, 13, 14, 15, 16, 17, 18], letters: 'ABCDEFG', aisleAfter: 'BE', windows: 'AG',
+    neighbour: { A: 'B', G: 'F' }, right: 'G',
+    taken: { 10: 'ABDFG', 11: 'BCDEFG', 12: 'ACDG', 13: 'ABEFG', 14: 'CDEG', 15: 'ABCEF', 16: 'BDEFG', 17: 'ACDFG', 18: 'ABEG' },
     lavBefore: false, lavAfter: true,
   },
 ];
@@ -36,7 +36,7 @@ export function isTaken(cabin, row, letter) {
 // format, unknown, taken, economy, window, side, neighbour, lavatory.
 export function checkSeat(input) {
   const seat = String(input).replace(/\s/g, '').toUpperCase();
-  const match = seat.match(/^(\d{1,2})([A-F])$/);
+  const match = seat.match(/^(\d{1,2})([A-G])$/);
   if (!match) return { ok: false, reason: 'format', seat };
   const row = Number(match[1]), letter = match[2];
   const cabin = CABINS.find(c => c.rows.includes(row) && c.letters.includes(letter));

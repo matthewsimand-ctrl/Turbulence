@@ -63,22 +63,29 @@ export function staticBatch(root, { skip = () => false, bucketOf = () => 'world'
 // Quality presets. Each says how sharp the image is, whether ambient occlusion and soft shadows run, and how
 // often the shadow map is redrawn (the sun and the cabin barely move, so every few frames is plenty).
 export const PRESETS = {
-  ultra: { pixelRatio: 1.75, ao: true, bloom: true, shadowSize: 2048, shadowEvery: 2 },
-  high: { pixelRatio: 1.5, ao: false, bloom: true, shadowSize: 2048, shadowEvery: 4 },
-  medium: { pixelRatio: 1.25, ao: false, bloom: true, shadowSize: 1024, shadowEvery: 5 },
-  low: { pixelRatio: 1, ao: false, bloom: false, shadowSize: 1024, shadowEvery: 8 },
+  ultra: { pixelRatio: 1.75, ao: true, bloom: true, shadowSize: 2048, shadowEvery: 6 },
+  high: { pixelRatio: 1.75, ao: false, bloom: false, shadowSize: 2048, shadowEvery: 12 },
+  medium: { pixelRatio: 1.5, ao: false, bloom: false, shadowSize: 1024, shadowEvery: 16 },
+  low: { pixelRatio: 1.25, ao: false, bloom: false, shadowSize: 1024, shadowEvery: 24 },
 };
 const ORDER = ['ultra', 'high', 'medium', 'low'];
 
 export function createQuality({ renderer, composer, gtao, bloom, sun, isSoftwareGl = false, onChange }) {
   const saved = localStorage.getItem('turbulence.quality');
-  const q = { name: saved && PRESETS[saved] ? saved : (isSoftwareGl ? 'low' : 'high'), auto: !saved && !isSoftwareGl, frame: 0, samples: [] };
+  const q = { name: saved && PRESETS[saved] ? saved : (isSoftwareGl ? 'low' : 'high'), auto: !saved && !isSoftwareGl, frame: 0, samples: [], useComposer: false };
   function apply(name) {
     q.name = name; const p = PRESETS[name];
     const pr = isSoftwareGl ? 1 : Math.min(devicePixelRatio, p.pixelRatio);
-    renderer.setPixelRatio(pr); composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(innerWidth, innerHeight);
     gtao.enabled = !isSoftwareGl && p.ao;
     if (bloom) bloom.enabled = !isSoftwareGl && p.bloom;
+    q.useComposer = !isSoftwareGl && (p.ao || p.bloom);
+    if (q.useComposer) {
+      composer.setPixelRatio(pr);
+      composer.setSize(innerWidth, innerHeight);
+      if (bloom) bloom.resolution.set(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));
+    }
     renderer.shadowMap.enabled = !isSoftwareGl;
     if (!isSoftwareGl && sun.shadow.mapSize.x !== p.shadowSize) { sun.shadow.mapSize.set(p.shadowSize, p.shadowSize); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = !isSoftwareGl;
@@ -86,16 +93,17 @@ export function createQuality({ renderer, composer, gtao, bloom, sun, isSoftware
   }
   q.set = (name, manual = true) => { if (manual) { q.auto = false; localStorage.setItem('turbulence.quality', name); } apply(name); };
   q.cycle = () => q.set(ORDER[(ORDER.indexOf(q.name) + 1) % ORDER.length]);
-  // Called every frame with the frame time: refresh shadows on schedule, and step down if it stays slow
+  q.refreshShadows = () => { if (!isSoftwareGl) renderer.shadowMap.needsUpdate = true; };
+  // Called every frame with the frame time: refresh shadows on schedule, and step down only if sustained lag persists
   q.tick = (dt, active) => {
     q.frame++;
     if (!isSoftwareGl && q.frame % PRESETS[q.name].shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
     if (!q.auto || !active) return;
     q.samples.push(dt);
-    if (q.samples.length >= 120) {
+    if (q.samples.length >= 180) {
       const avg = q.samples.reduce((a, b) => a + b, 0) / q.samples.length; q.samples.length = 0;
       const i = ORDER.indexOf(q.name);
-      if (avg > 1 / 45 && i < ORDER.length - 1) apply(ORDER[i + 1]);
+      if (avg > 1 / 32 && i < ORDER.length - 1) apply(ORDER[i + 1]);
     }
   };
   apply(q.name);
