@@ -3229,8 +3229,10 @@ function makeRearGalley(z0 = 16.35, z1 = 18.74) {
 
   // Forward-facing lower counter bank along rear wall (depth 0.88 m, front face at zFace)
   const zBack = z1 - 0.02, depth = 0.88, zFace = zBack - depth, zMid = (zBack + zFace) / 2;
-  box('Rear galley back wall liner', [workW, h, 0.06], [cx, h / 2, zBack], material('#cfd4da', 0.48, 0.32));
-  box('Rear galley lower counter', [workW, 0.978, depth], [cx, 0.489, zMid], greyDark);
+  // The hull narrows towards the floor: draw the foot of the wall and counter in, or their ends show outside the aircraft
+  const footIn = m => { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) p.setX(i, Math.sign(p.getX(i)) * (skinX(0) - 0.08)); m.geometry.computeVertexNormals(); return m; };
+  footIn(box('Rear galley back wall liner', [workW, h, 0.06], [cx, h / 2, zBack], material('#cfd4da', 0.48, 0.32)));
+  footIn(box('Rear galley lower counter', [workW, 0.978, depth], [cx, 0.489, zMid], greyDark));
   rbox('Rear galley worktop', [workW + 0.04, 0.045, depth + 0.03], [cx, 1.0, zMid - 0.01], work, 0.01);
   // Task lighting strip under upper ATLAS stowage lockers
   box('Rear galley task light', [workW - 0.5, 0.016, 0.045], [cx, 1.635, zFace + 0.12], serviceLightMat, { cast: false });
@@ -5705,7 +5707,7 @@ let lastPrompt = '';
 function setPrompt(html) { if (html !== lastPrompt) { promptEl.innerHTML = html; promptEl.hidden = !html; lastPrompt = html; } }
 function updatePrompt() {
   if (!gameStarted) return setPrompt('');
-  if (introT >= 0) return setPrompt('<kbd>Space</kbd> skip');
+  if (introT >= 0 || bridgePan) return setPrompt('<kbd>Space</kbd> skip');
   if (doorReveal) return setPrompt('');
   if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>Esc</kbd> look up');
   if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
@@ -5922,6 +5924,7 @@ controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = '
 addEventListener('keydown', e => {
   if (!gameStarted) return;
   if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
+  if (bridgePan) { if (e.code === 'Space') cargo.skip(); return; }
   if (journal.isOpen) { journal.key(e); return; }
   if (ifeActive) { ifeKey(e); return; }
   if (orderTerminal.isOpen) { orderTerminal.key(e); return; }
@@ -6072,7 +6075,8 @@ function move(dt) {
 }
 
 // Jet bridge: a few steps after the left turn towards the aircraft, the view swings left (aft) to the armoured van
-// pulling up to the hold, holds on it for a moment, then turns back. Returns true while it holds the camera.
+// coming up the service road, then cuts to the apron for the loading (story/cargoScene.js), then back to where you
+// stood. Space skips it. Returns true while it holds the camera.
 let bridgePan = null, bridgePanDone = false;
 const _panTarget = new THREE.Vector3(), _panM = new THREE.Matrix4();
 // The jet bridge's truss posts sit right beside the glass: find the nearest spot (a step at most) whose view of the
@@ -6095,19 +6099,31 @@ function updateBridgePan() {
     if (bridgePanDone || !checkedIn || flight || p.x > -14.5 || p.x < BRIDGE.xEnd + 1 || // past the catering truck, which hides the service road nearer the terminal
         Math.abs(p.z - BRIDGE.zTurn) > BRIDGE.half) return false;
     bridgePanDone = true;
-    if (!cargo.state.started) cargo.start(now - 7000); // the van is already rolling up the service road
+    cargo.start(now);
     bridgePan = { t0: now, from: camera.quaternion.clone(), view: new THREE.Quaternion(), fov: camera.fov, fromPos: p.clone(), spot: clearBridgeSpot(p) };
   }
   const t = (now - bridgePan.t0) / 1000, sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  const T = cargo.state.t, over = cargo.state.done || T >= cargo.END;
+  // A quick dip to black hides the cut out to the apron and the cut back
+  document.body.classList.toggle('film', !over); filmDip.style.opacity = Math.max(0, 1 - Math.abs(T - cargo.CUT) / 0.3, 1 - Math.abs(T - cargo.END) / 0.35);
+  if (over) {
+    camera.position.copy(bridgePan.spot); camera.quaternion.copy(bridgePan.from);
+    if (camera.fov !== bridgePan.fov) { camera.fov = bridgePan.fov; camera.updateProjectionMatrix(); }
+    if (!cargo.state.done && T < cargo.END + 0.35) return true;
+    filmDip.style.opacity = 0; bridgePan = null; return false;
+  }
+  quality.refreshShadows(); // the van and the crates carry their shadows with them
+  if (cargo.shot(camera)) return true;
   cargo.van.getWorldPosition(_panTarget); _panTarget.y += 1.2;
   bridgePan.view.setFromRotationMatrix(_panM.lookAt(p, _panTarget, camera.up));
-  const k = sm(t / 1.3) * (1 - sm((t - 4.8) / 1.3));
-  p.lerpVectors(bridgePan.fromPos, bridgePan.spot, sm(t / 1.3)); // step to the clear spot as you turn, and stay there
+  const k = sm(t / 1.3);
+  p.lerpVectors(bridgePan.fromPos, bridgePan.spot, k); // step to the clear spot as you turn, and stay there
   camera.quaternion.slerpQuaternions(bridgePan.from, bridgePan.view, k);
   camera.fov = bridgePan.fov + (30 - bridgePan.fov) * k; camera.updateProjectionMatrix(); // a slight zoom: the van is a long way off
-  if (t > 6.1) { camera.quaternion.copy(bridgePan.from); camera.fov = bridgePan.fov; camera.updateProjectionMatrix(); bridgePan = null; return false; }
   return true;
 }
+const filmBars = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'filmBars' }));
+const filmDip = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'filmDip' }));
 // Gate door reveal after check-in. Returns true while it holds the camera.
 function updateDoorReveal() {
   if (!doorReveal) return false;
@@ -6580,6 +6596,8 @@ function tick() {
     if (remaining <= 0) { retryAt = 0; retrySecondsShown = 0; renderMonitor(); }
     else if (remaining !== retrySecondsShown) { retrySecondsShown = remaining; renderMonitor(); }
   }
+  if (checkedIn && !flight) cargo.prep();
+  cargo.update(nowMs); // before the camera, which may be following it
   if (!gameStarted || updateIntro(dt) || updateDoorReveal() || updateBridgePan()) target = null;
   else if (controls.isLocked && !terminalActive) {
     if (!seated && !peering) move(dt);
@@ -6588,10 +6606,9 @@ function tick() {
   }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
-  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || !!doorReveal || introT >= 0;
-  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || terminalActive || ifeActive || orderTerminal.isOpen || journal.isOpen;
-  cargo.update(nowMs);
-  waitingVan.visible = !flight && cargo.state.started && (cargo.state.done || cargo.state.t > 82); // after loading it waits out on the open apron
+  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || !!doorReveal || !!bridgePan || introT >= 0;
+  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || journal.isOpen;
+  waitingVan.visible = !flight && cargo.state.started && cargo.state.vanGone; // after loading it waits out on the open apron
   jack.update();
   updateGalleyMonitor(nowMs);
   updateMealService(dt);
@@ -6730,11 +6747,16 @@ const view = createView({ renderer, scene, camera });
 const HOLD = { z: 19.5, y: -0.72, w: 2.6, h: 1.65 };
 const holdDoor = (() => {
   const side = 1, R = AC.r, g = new THREE.Group(); g.name = 'Aft hold door'; g.userData.noBatch = true; world.add(g); AIRCRAFT_PARTS.push(g);
-  const shape = new THREE.ShapeGeometry(roundedRectShape(HOLD.w, HOLD.h, 0.2), 8);
-  const opening = new THREE.Mesh(hullConforming(shape, R + 0.02, side, HOLD.y, HOLD.z), new THREE.MeshStandardMaterial({ color: '#15181c', roughness: 0.9 }));
+  // Finely divided, so the panel follows the hull's curve instead of cutting straight across inside it
+  const shape = new THREE.PlaneGeometry(HOLD.w, HOLD.h, 12, 40);
+  for (let i = 0, p = shape.attributes.position; i < p.count; i++) { const d = Math.max(0, Math.abs(p.getY(i)) - (HOLD.h / 2 - 0.2)); p.setX(i, p.getX(i) * (1 - (0.2 - Math.sqrt(Math.max(0, 0.04 - d * d))) / (HOLD.w / 2))); } // round corners
+  const faceOut = g => { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]]; return g; }; // bending onto this side of the hull turns a sheet inside out
+  faceOut(shape);
+  const opening = new THREE.Mesh(hullConforming(shape, R + 0.02, side, HOLD.y, HOLD.z), new THREE.MeshStandardMaterial({ color: '#0b0d10', roughness: 0.95 }));
   opening.name = 'Aft hold opening'; g.add(opening);
-  const ringShape = roundedRectShape(HOLD.w + 0.1, HOLD.h + 0.1, 0.24); ringShape.holes.push(roundedRectShape(HOLD.w + 0.02, HOLD.h + 0.02, 0.21));
-  const ring = new THREE.Mesh(hullConforming(new THREE.ShapeGeometry(ringShape, 8), R + 0.03, side, HOLD.y, HOLD.z), material('#8b9399', 0.4, 0.4)); ring.name = 'Aft hold door outline'; g.add(ring);
+  const ringGeo = new THREE.PlaneGeometry(1, 1, 160, 1), inner = roundedRectShape(HOLD.w - 0.02, HOLD.h - 0.02, 0.19).getSpacedPoints(160), outer = roundedRectShape(HOLD.w + 0.1, HOLD.h + 0.1, 0.24).getSpacedPoints(160);
+  for (let i = 0; i <= 160; i++) { ringGeo.attributes.position.setXY(i, outer[i].x, outer[i].y); ringGeo.attributes.position.setXY(161 + i, inner[i].x, inner[i].y); }
+  const ring = new THREE.Mesh(hullConforming(faceOut(ringGeo), R + 0.03, side, HOLD.y, HOLD.z), new THREE.MeshStandardMaterial({ color: '#8b9399', roughness: 0.4, metalness: 0.4 })); ring.name = 'Aft hold door outline'; g.add(ring);
   const leafGeo = hullConforming(shape, R + 0.05, side, HOLD.y, HOLD.z);
   leafGeo.computeBoundingBox();
   const topY = leafGeo.boundingBox.max.y, topX = AC.x + (R + 0.05) * Math.sqrt(Math.max(0, 1 - ((topY - AC.cy) / ((R + 0.05) * AC.sy)) ** 2));
@@ -6743,6 +6765,7 @@ const holdDoor = (() => {
   for (let i = 0; i < pos.count; i++) { // the same belly and cheatline as liveryMaterial()
     const y = pos.getY(i), belly = 1 - ss(-0.86, -0.8, y), cheat = ss(-0.72, -0.68, y) * (1 - ss(-0.46, -0.42, y));
     let c = [0.96, 0.97, 0.975]; c = c.map((v, k) => v + ([0.035, 0.08, 0.2][k] - v) * belly); c = c.map((v, k) => v + ([0.03, 0.2, 0.62][k] - v) * cheat);
+    const pin = 0.92 * ss(-0.79, -0.765, y) * (1 - ss(-0.725, -0.7, y)) + 0.55 * ss(-0.42, -0.4, y) * (1 - ss(-0.36, -0.34, y)); c = c.map((v, k) => v + ([0.92, 0.66, 0.16][k] - v) * pin);
     col.set(c, i * 3);
   }
   leafGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -6750,13 +6773,13 @@ const holdDoor = (() => {
   const pivot = new THREE.Group(); pivot.position.set(topX, topY, HOLD.z); g.add(pivot);
   const leaf = new THREE.Mesh(leafGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.15, side: THREE.DoubleSide }));
   leaf.name = 'Aft hold door leaf'; leaf.castShadow = true; pivot.add(leaf);
-  return { group: g, sill: leafGeo.boundingBox.min.y + topY, setOpen(k) { pivot.rotation.z = side * 1.3 * k; } };
+  return { group: g, sill: leafGeo.boundingBox.min.y + topY, setOpen(k) { pivot.rotation.z = side * 1.95 * k; } };
 })();
 // The secured consignment, loaded under the gate windows before boarding (story/cargoScene.js)
 const cargo = createCargoScene({
   world, person, apronY: APRON_Y, door: holdDoor, doorZ: HOLD.z, dockX: -16.65,
   beep(at) { // a reversing alarm, quiet unless you are near the windows
-    const d = camera.position.distanceTo(at), gain = 0.05 * Math.max(0, 1 - d / 40);
+    const d = camera.position.distanceTo(at), gain = 0.05 * Math.max(0, 1 - d / 40); // (you hear it in the film, where the camera stands by the van)
     if (gain > 0.004) playTone([1040], 0.18, gain);
   },
 });

@@ -152,3 +152,6 @@
 #serviceTickets .st-bar i{display:block;height:100%;background:#2a7a48}
 #serviceTickets .late .st-bar i{background:#c8262a}
 #serviceTickets .late time{color:#c8262a}
+#filmBars::before,#filmBars::after{content:'';position:fixed;z-index:2;left:0;right:0;height:0;background:#02070b;transition:height .7s ease;pointer-events:none}
+#filmBars::before{top:0}#filmBars::after{bottom:0}.film #filmBars::before,.film #filmBars::after{height:9vh}.film #prompt{bottom:1.6vh}
+#filmDip{position:fixed;z-index:2;inset:0;background:#02070b;opacity:0;pointer-events:none}
