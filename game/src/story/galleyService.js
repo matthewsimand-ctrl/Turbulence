@@ -1,15 +1,14 @@
 // Puzzle 5, part two: the tray service. A small real-time kitchen in the crew galley: heat the mains and the bread in
-// two ovens (they burn if you leave them), fill cups without overfilling them, build one tray per ticket and carry it
-// to the seat before the ticket runs out. When the seat belt chime sounds, stand still: a jolt while you are moving
-// tips over any open drink you are carrying.
+// two ovens (they burn if you leave them), fill cups without overfilling them, add two drops from the amber bottle to
+// 4B's black coffee as the note asks, build one tray per ticket, and carry each tray to its seat before the ticket runs
+// out. When the seat belt chime sounds, stand still: a jolt while you are moving tips over open drinks.
 // Pure state, no three.js: main.js feeds it time and key presses, galleyStations.js draws it, galleyUI.js shows tickets.
-import { ORDERS, SEATS, nameOf } from './mealOrders.js';
+import { ORDERS, SEATS, DROPS_SEAT, nameOf } from './mealOrders.js';
 
 export const HEAT = { rib: 22, salmon: 15, risotto: 18, roll: 7 }; // seconds to hot
-export const HOLD = 9; // seconds an item stays good in the oven once hot
-export const FILL = 5, OVERFILL = 3.5; // seconds to fill a cup, and before it runs over
-export const LIMIT = { '4B': 105, '5D': 170 }; // seconds on each ticket
-export const LIMIT_LAST = 110; // 5D on its own, if 4B is already served
+export const HOLD = 10; // seconds an item stays good in the oven once hot
+export const FILL = 5, OVERFILL = 4; // seconds to fill a cup, and before it runs over
+export const LIMIT = { '1C': 140, '6B': 165, '4B': 200 }; // generous pacing for 3 trays
 const WARN = 2.6, JOLT = 1.5;
 const KIND = { rib: 'main', salmon: 'main', risotto: 'main', roll: 'side', salad: 'side', fruit: 'side', sparkling: 'drink' };
 const low = s => s.charAt(0).toLowerCase() + s.slice(1);
@@ -38,7 +37,8 @@ export function describe(it) {
   if (it.type === 'cup') {
     if (it.over) return 'the overfilled cup';
     if (!it.liquid) return it.tea ? 'the cup with a tea bag' : 'the empty cup';
-    return it.liquid === 'coffee' ? 'the coffee' : it.tea ? `the ${low(nameOf('drink', it.tea))}` : 'the hot water';
+    if (it.liquid === 'coffee') return it.dosed ? 'the black coffee (with drops)' : 'the black coffee';
+    return it.tea ? `the ${low(nameOf('drink', it.tea))}` : 'the hot water';
   }
   return `the ${heatState(it) === 'burnt' ? 'burnt ' : ''}${low(nameOf(KIND[it.id], it.id))}`;
 }
@@ -57,13 +57,13 @@ export function createGalleyService({ onEvent } = {}) {
 
   function clearGalley() {
     S.hand = null; S.ovens = [null, null]; S.taps = { coffee: null, water: null }; S.pads = [null, null]; S.tickets = {};
-    S.bump = { next: 20 + Math.random() * 6, phase: 'calm', t: 0 }; changed();
+    S.bump = { next: 24 + Math.random() * 8, phase: 'calm', t: 0 }; changed();
   }
   function unlock() { if (S.phase === 'locked') { S.phase = 'ready'; changed(); } }
   function start() {
     if (S.phase !== 'ready') return false;
     clearGalley();
-    for (const seat of SEATS) if (!S.served[seat]) S.tickets[seat] = newTicket(seat, seat === '5D' && S.served['4B'] ? LIMIT_LAST : LIMIT[seat]);
+    for (const seat of SEATS) if (!S.served[seat]) S.tickets[seat] = newTicket(seat, LIMIT[seat]);
     S.phase = 'running'; changed(); emit('start'); return true;
   }
   function timeout(seat) { S.timeouts++; clearGalley(); S.phase = 'ready'; changed(); emit('timeout', { seat, count: S.timeouts }); }
@@ -76,7 +76,7 @@ export function createGalleyService({ onEvent } = {}) {
     const act = (label, sound, fn) => ({ label, run: () => { fn(); changed(); emit(sound); } });
     if (what === 'take') {
       if (h) return full;
-      if (arg === 'cup') return act('Take a cup', 'take', () => { S.hand = { type: 'cup', liquid: null, tea: null, fill: 0, over: 0 }; });
+      if (arg === 'cup') return act('Take a cup', 'take', () => { S.hand = { type: 'cup', liquid: null, tea: null, fill: 0, over: 0, dosed: false }; });
       return act(`Take a ${low(nameOf(KIND[arg], arg))}`, 'take', () => { S.hand = { type: 'food', id: arg, heat: 0 }; });
     }
     if (what === 'oven') {
@@ -92,8 +92,16 @@ export function createGalleyService({ onEvent } = {}) {
       return { label: h?.type === 'cup' ? `This cup doesn't need ${word}` : arg === 'coffee' ? 'Coffee, needs a cup' : 'Hot water, needs a cup' };
     }
     if (what === 'tea') {
-      if (h?.type === 'cup' && !h.tea && h.liquid !== 'coffee' && !h.over) return act(`Add a ${low(nameOf('drink', arg))} bag`, 'take', () => { h.tea = arg; });
+      if (h?.type === 'cup' && !h.tea && h.liquid !== 'coffee' && !h.over && !h.dosed) return act(`Add a ${low(nameOf('drink', arg))} bag`, 'take', () => { h.tea = arg; });
       return { label: `${nameOf('drink', arg)} bags` };
+    }
+    if (what === 'dose') {
+      if (h?.type === 'cup' && h.liquid === 'coffee' && h.fill >= 1 && !h.over && !h.dosed) {
+        return act(`Add two drops to ${DROPS_SEAT}'s coffee`, 'drop', () => { h.dosed = true; });
+      }
+      if (h?.type === 'cup' && h.dosed) return { label: `Ready — place on ${DROPS_SEAT}'s tray` };
+      if (h?.type === 'cup') return { label: `Small amber bottle · for ${DROPS_SEAT}'s black coffee` };
+      return { label: 'Small amber bottle' };
     }
     if (what === 'pad') {
       const i = +arg, slot = S.pads[i];
@@ -112,13 +120,14 @@ export function createGalleyService({ onEvent } = {}) {
         const d = dishOf(h);
         if (d.problem) return emit('refuse', { text: d.problem });
         if (ORDERS[arg][d.kind] !== d.id) return emit('refuse', { text: `That isn't on ${arg}'s ticket.` });
+        if (d.kind === 'drink' && arg === DROPS_SEAT && !h.dosed) return emit('refuse', { text: `Check the note beside the amber bottle — ${DROPS_SEAT}'s coffee needs the drops.` });
+        if (d.kind === 'drink' && arg !== DROPS_SEAT && h.dosed) return emit('refuse', { text: `The note says those drops are only for ${DROPS_SEAT}.` });
         if (t.tray[d.kind]) return emit('refuse', { text: 'There is one on the tray already.' });
         t.tray[d.kind] = h; S.hand = null; changed(); emit(complete(t) ? 'trayReady' : 'place', { seat: arg });
       } };
       if (t.out) return null;
       if (!complete(t)) return { label: `Tray for ${arg}` };
       return { label: `Pick up the tray for ${arg}`, run: () => {
-        if (arg === '5D' && !S.served['4B']) return emit('refuse', { text: 'The slip says to serve 5D last.' });
         t.out = true; S.hand = { type: 'tray', seat: arg }; changed(); emit('take');
       } };
     }
@@ -157,9 +166,9 @@ export function createGalleyService({ onEvent } = {}) {
     else if (b.phase === 'warn' && b.t >= WARN) { b.phase = 'jolt'; b.t = 0; emit('bump'); }
     else if (b.phase === 'jolt') {
       const h = S.hand, tray = h?.type === 'tray' ? S.tickets[h.seat].tray : null;
-      if (moving && h?.type === 'cup' && h.liquid) { Object.assign(h, { liquid: null, tea: null, fill: 0, over: 0 }); changed(); emit('spill', { on: 'cup' }); }
+      if (moving && h?.type === 'cup' && h.liquid) { Object.assign(h, { liquid: null, tea: null, fill: 0, over: 0, dosed: false }); changed(); emit('spill', { on: 'cup' }); }
       if (moving && tray?.drink) { tray.drink = null; changed(); emit('spill', { on: 'tray' }); }
-      if (b.t >= JOLT) S.bump = { phase: 'calm', t: 0, next: 26 + Math.random() * 12 };
+      if (b.t >= JOLT) S.bump = { phase: 'calm', t: 0, next: 28 + Math.random() * 12 };
     }
     for (const t of Object.values(S.tickets)) { t.left -= dt; if (t.left <= 0) { timeout(t.seat); return; } }
   }

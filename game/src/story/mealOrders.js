@@ -1,13 +1,20 @@
-// Puzzle 5, part one: work out what 4B and 5D ordered, and when, from the paperwork in the crew galley.
+// Puzzle 5, part one: work out what the three pending passengers (1C, 6B, 4B) ordered, and when, by cross-referencing
+// four clearly legible documents across three walls of the crew galley:
 //
-//  4B  Short rib (the passenger says so) + gluten free (special meals list, so no bread) = docket 0418 on the order
-//      roll, placed 21:37: short rib, salad, coffee. A later line on the roll amends 0418's drink to chamomile tea.
-//      The amendment was sent from seat 5D's screen. Nobody remarks on it.
-//  5D  Not on the roll: the purser's slip says "same tray as EV-311 last night, coffee instead of the water", placed
-//      with the booking. The EV-311 return sheet gives the tray; the booking confirmation (in the journal from the
-//      start) gives the time, 03:12.
+//  Aft noticeboard (port of archway):
+//    - orderSheet   : Galley Call-In Log (EV-312) — docket numbers, printer timestamps (+5 min fast!), and initial notes
+//    - specialMeals : Special Meals, Business (EV-312) — guest names, dietary codes, and docket references
+//  Port upper cabinet (above chilled food):
+//    - returnSheet  : YESTERDAY'S Catering Return Sheet (EV-311, aged paper + big red "YESTERDAY · 17 DEC" stamp)
+//  Starboard upper cabinet (above meal trays):
+//    - galleyAmend  : Purser's Shift Handover — printer clock offset (-5 min), tonight's VLML standard, and drink swaps
+//  Forward counter (beside the small amber bottle — single copy only, NOT duplicated on the board):
+//    - valeNote     : Quiet handwritten note asking for two drops from the amber bottle in 4B's black coffee
 //
-// Once both orders are accepted at the terminal, the tray service can start (galleyService.js).
+// Solutions (actual corrected times = printed log time − 5 min):
+//   1C (#104): printed 21:33 − 5 = 21:28 | Mushroom risotto · Fruit cup · Breakfast tea (swap from chamomile)
+//   6B (#107): printed 21:46 − 5 = 21:41 | Miso salmon · Bread roll · Sparkling water (EV-311 5D swap from coffee)
+//   4B (#109): printed 21:57 − 5 = 21:52 | Braised short rib · Green salad (GFML no bread) · Black coffee (swap from tea)
 
 export const MENU = {
   main: { rib: 'Braised short rib', salmon: 'Miso salmon', risotto: 'Mushroom risotto' },
@@ -16,10 +23,12 @@ export const MENU = {
 };
 export const nameOf = (kind, id) => MENU[kind]?.[id] || '';
 export const ORDERS = {
-  '4B': { main: 'rib', side: 'salad', drink: 'chamomile', time: '2137' },
-  '5D': { main: 'salmon', side: 'roll', drink: 'coffee', time: '0312' },
+  '1C': { main: 'risotto', side: 'fruit', drink: 'breakfast', time: '2128' },
+  '6B': { main: 'salmon', side: 'roll', drink: 'sparkling', time: '2141' },
+  '4B': { main: 'rib', side: 'salad', drink: 'coffee', time: '2152' },
 };
 export const SEATS = Object.keys(ORDERS);
+export const DROPS_SEAT = '4B'; // Note beside the amber bottle requests two drops in 4B's black coffee
 
 export function createOrderPuzzle({ onAccept, onReject, onComplete } = {}) {
   const blank = () => ({ main: null, side: null, drink: null, time: '' });
@@ -38,62 +47,71 @@ export function createOrderPuzzle({ onAccept, onReject, onComplete } = {}) {
 
 // --- the paperwork (filed in DOCS, content.js) ---
 export const ORDER_DOCS = {
-  orderRoll: {
-    cat: 'Crew', title: 'Order roll, EV-312', where: 'Crew galley noticeboard',
+  orderSheet: {
+    cat: 'Crew', title: 'Galley call-in log, EV-312', where: 'Crew galley noticeboard (aft wall)',
     spec: {
-      style: 'roll', title: 'GALLEY ORDER ROLL', sub: 'EV-312  18 DEC 2026  FWD', size: [600, 950],
-      rows: [
-        ['0416', '21:24', '6B', 'BRAISED SHORT RIB', 'BREAD ROLL', 'BLACK COFFEE'],
-        ['0417', '21:31', '1C', 'MUSHROOM RISOTTO', 'BREAD ROLL', 'BREAKFAST TEA'],
-        ['0418', '21:37', '4B', 'BRAISED SHORT RIB', 'GREEN SALAD', 'BLACK COFFEE'],
-      ],
-      amend: { time: '21:46', docket: '0418', text: ['DRINK WAS  BLACK COFFEE', 'DRINK NOW  CHAMOMILE TEA'], from: 'SENT FROM SCREEN 5D' },
+      style: 'memo', title: 'GALLEY CALL-IN LOG · TONIGHT', ref: 'EV-312 · 18 DEC', size: [1100, 900],
+      fields: [['Flight', 'EV-312  LIS–YHZ'], ['Date', '18 DEC 2026  (TONIGHT)'], ['Printer clock', 'SEE SHIFT HANDOVER'], ['Pending dockets', '3 (#104, #107, #109)']],
+      table: { head: ['Log time', 'Docket', 'Initial entry'], widths: [0.18, 0.14, 0.68], rows: [
+        ['21:19', '#102', 'CANCELLED — passenger asleep (3A, tea only)'],
+        ['21:33', '#104', 'Standard VLML tray · Chamomile tea'],
+        ['21:46', '#107', 'Repeat of EV-311 seat 5D (see port cabinet)'],
+        ['21:57', '#109', 'Braised short rib · Bread roll · Breakfast tea'],
+      ] },
+      boxes: [['Cross-check', 'Match each docket number to Special Meals for seat & dietary rules. Check Purser\'s Shift Handover on the starboard cabinet for clock offset and late drink changes.']],
     },
   },
   specialMeals: {
-    cat: 'Passengers', title: 'Special meals, Business', where: 'Crew galley noticeboard',
+    cat: 'Passengers', title: 'Special meals, Business', where: 'Crew galley noticeboard (aft wall)',
     spec: {
-      style: 'memo', title: 'SPECIAL MEALS · BUSINESS', ref: 'EV-312 · 18 DEC', size: [1100, 860],
+      style: 'memo', title: 'SPECIAL MEALS · BUSINESS', ref: 'EV-312 · 18 DEC', size: [1100, 880],
       fields: [['Flight', 'EV-312  LIS–YHZ'], ['Prepared by', 'Catering, Lisbon']],
-      table: { head: ['Seat', 'Guest', 'Code', 'Remarks'], widths: [0.11, 0.29, 0.15, 0.45], rows: [
-        ['1C', 'H. MARCHETTI', 'VLML', 'No meat or fish'],
-        ['3A', 'L. AMADI', '-', 'Tea only'],
-        ['4B', 'R. KESTREL', 'GFML', 'Party with 2A'],
-        ['5D', 'M. VALE', 'SPEC', 'See purser\'s slip'],
-        ['6D', 'P. SORENSEN', '-', 'Do not wake for meal'],
+      table: { head: ['Seat', 'Guest', 'Docket', 'Code & remarks'], widths: [0.09, 0.23, 0.12, 0.56], rows: [
+        ['1C', 'H. MARCHETTI', '#104', 'VLML — Vegetarian (no meat or fish)'],
+        ['3A', 'L. AMADI', '#102', '-  Tea only (cancelled / served)'],
+        ['4B', 'R. KESTREL', '#109', 'GFML — Gluten free. Party with 2A.'],
+        ['6B', 'S. NOVAK', '#107', '-  Asked for yesterday\'s EV-311 5D meal'],
+        ['6D', 'P. SORENSEN', '-', '-  Do not wake for meal'],
       ] },
-      boxes: [['Codes', 'VLML vegetarian. GFML gluten free: no bread on the tray. SPEC arranged with the airline.']],
-    },
-  },
-  purserSlip: {
-    cat: 'Crew', title: 'Purser\'s slip, seat 5D', where: 'Crew galley noticeboard',
-    spec: {
-      style: 'memo', title: 'PURSER\'S SLIP · SEAT 5D', ref: 'SPECIAL HANDLING', size: [1100, 860],
-      fields: [['Guest', 'M. VALE'], ['Booking ref', 'VQ7L2D'], ['Order placed', 'WITH THE BOOKING'], ['Order roll', 'NOT ON THE ROLL']],
-      boxes: [
-        ['Meal', 'Same tray as EV-311 last night, to the letter, but black coffee instead of the water.'],
-        ['Service', 'Serve last, once every other request is dealt with. Envelope to go on the tray.'],
-        ['Note', 'Guest telephoned twice to confirm all this.'],
-      ],
-      hand: [{ text: 'J.K.', x: 930, y: 790, size: 48, color: '#23292f' }],
+      boxes: [['Dietary rules', 'VLML: standard vegetarian pairing (listed on handover). GFML: NEVER serve bread roll — substitute green salad.']],
     },
   },
   returnSheet: {
-    cat: 'Aircraft documents', title: 'Catering return sheet, EV-311', where: 'Crew galley noticeboard',
+    cat: 'Aircraft documents', title: 'YESTERDAY: Catering return sheet, EV-311', where: 'Crew galley, port upper cabinet (above chilled food)',
     spec: {
-      style: 'memo', title: 'CATERING RETURN SHEET', ref: 'EV-311 · 17 DEC', size: [1100, 860],
-      fields: [['Flight', 'EV-311  YHZ–LIS'], ['Cabin', 'Business']],
-      table: { head: ['Seat', 'Main', 'Side', 'Drink'], widths: [0.11, 0.33, 0.24, 0.32], rows: [
-        ['1A', 'BRAISED SHORT RIB', 'BREAD ROLL', 'BREAKFAST TEA'],
-        ['3D', 'MUSHROOM RISOTTO', 'FRUIT CUP', 'BLACK COFFEE'],
-        ['5D', 'MISO SALMON', 'BREAD ROLL', 'SPARKLING WATER'],
-        ['6A', 'MISO SALMON', 'GREEN SALAD', 'BLACK COFFEE'],
+      style: 'memo', title: 'YESTERDAY · EV-311 RETURN SHEET', ref: 'OLD · 17 DEC 2026', size: [1100, 900],
+      paperColor: '#eadfc8', headerColor: '#7a2c22',
+      stamp: 'YESTERDAY · 17 DEC', stampColor: '#a6261d', stampX: 430, stampY: 810, stampAngle: -0.07,
+      fields: [['Flight', 'EV-311  YHZ–LIS  (PREVIOUS)'], ['Date', '17 DEC 2026 — YESTERDAY'], ['Cabin', 'Business'], ['Status', 'ARCHIVED — NOT EV-312']],
+      table: { head: ['Seat', 'Passenger', 'Main', 'Side', 'Drink'], widths: [0.09, 0.21, 0.26, 0.19, 0.25], rows: [
+        ['1A', 'D. OSEI', 'BRAISED SHORT RIB', 'BREAD ROLL', 'BREAKFAST TEA'],
+        ['3D', 'T. BELL', 'MUSHROOM RISOTTO', 'FRUIT CUP', 'BLACK COFFEE'],
+        ['5D', 'M. VALE', 'MISO SALMON', 'BREAD ROLL', 'BLACK COFFEE'],
+        ['6A', 'C. ROSSI', 'MISO SALMON', 'GREEN SALAD', 'SPARKLING WATER'],
       ] },
-      boxes: [['Crew remarks', '6A left the salad. 5D ate everything, asked to see the galley (declined), then walked the cabin most of the night. Very polite.']],
+      boxes: [['Crew remarks (17 DEC)', 'Previous night\'s flight. M. Vale (5D) ate everything, asked to look inside the forward galley (declined), then walked the cabin most of the night.']],
     },
   },
-  mealNote: {
-    cat: 'Unexplained', title: 'Note from the envelope', where: 'On your meal tray, seat 5D',
-    spec: { style: 'note', text: 'Good. Nobody is waiting on anything now.\nEat something while they settle.\nThe stairs are quicker than you remember.' },
+  galleyAmend: {
+    cat: 'Crew', title: 'Purser\'s shift handover, EV-312', where: 'Crew galley, starboard upper cabinet (above meal trays)',
+    spec: {
+      style: 'memo', title: 'PURSER\'S SHIFT HANDOVER', ref: 'EV-312 · LATE NOTES', size: [1100, 900],
+      paperColor: '#f5f2e6', headerColor: '#2d445c',
+      fields: [['Shift', '21:15 → 22:00  FWD'], ['Printer offset', '5 MIN FAST — SUBTRACT 5'], ['Updated', '21:54 (real time)']],
+      boxes: [
+        ['Thermal printer clock', 'Call-in log printer is still set 5 minutes fast. Subtract 5 minutes from every printed docket time before entering orders at the terminal.'],
+        ['#104 · VLML tonight', 'Tonight\'s standard VLML tray is Mushroom risotto + Fruit cup. We ran out of chamomile in Lisbon — swap the drink to Breakfast tea.'],
+        ['#107 · EV-311 repeat', 'Guest asked for M. Vale\'s EV-311 seat 5D tray from yesterday\'s sheet (port cabinet), EXCEPT Sparkling water instead of the coffee.'],
+        ['#109 · Drink change', 'Guest called back to change Breakfast tea to Black coffee. Remember the GFML rule on the side dish.'],
+      ],
+      hand: [{ text: 'J.K.', x: 960, y: 840, size: 46, color: '#23292f' }],
+    },
+  },
+  valeNote: {
+    cat: 'Unexplained', title: 'Note beside the amber bottle', where: 'Forward galley counter, behind the worktop mats',
+    spec: {
+      style: 'note',
+      text: 'For 4B\'s black coffee: add two drops from the\namber bottle once the cup is full.\nDo it in the galley before bringing the tray out.\n\nNo one else\'s tray. Just 4B.\n— M.V.',
+    },
   },
 };

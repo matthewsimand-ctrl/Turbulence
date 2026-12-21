@@ -1,6 +1,6 @@
-// Puzzle 5's on-screen parts: the galley order terminal (enter what 4B and 5D ordered, and when) and the service
+// Puzzle 5's on-screen parts: the galley order terminal (enter what 1C, 6B and 4B ordered, and when) and the service
 // tickets shown while the trays are being made. Styles are at the end of style.css.
-import { MENU, SEATS, ORDERS, nameOf } from './mealOrders.js';
+import { MENU, SEATS, ORDERS, DROPS_SEAT, nameOf } from './mealOrders.js';
 
 const FIELDS = [['main', 'Main'], ['side', 'Side'], ['drink', 'Drink']];
 const clock = t => `${(t + '____').slice(0, 2)}:${(t + '____').slice(2, 4)}`;
@@ -12,12 +12,13 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
 
   function summary() {
     const served = service.state.served;
-    const card = s => `<div class="ot-card${served[s] ? ' served' : ''}"><b>${s}</b>${FIELDS.map(([k]) => `<span>${nameOf(k, ORDERS[s][k])}</span>`).join('')}<i>${served[s] ? 'SERVED' : `ORDERED ${clock(ORDERS[s].time)}`}</i></div>`;
+    const card = s => `<div class="ot-card${served[s] ? ' served' : ''}"><b>${s}</b>${FIELDS.map(([k]) => `<span>${nameOf(k, ORDERS[s][k])}${k === 'drink' && s === DROPS_SEAT ? ' + drops' : ''}</span>`).join('')}<i>${served[s] ? 'SERVED' : `ORDERED ${clock(ORDERS[s].time)}`}</i></div>`;
     const phase = service.state.phase;
     return `<div class="ot-cards">${SEATS.map(card).join('')}</div>
       <ul class="ot-rules"><li>Heat mains and bread in the ovens. Take them out on the green light, before they burn.</li>
       <li>Fill cups at the brewers. Lift them away before they run over.</li>
-      <li>Seat belt chime: stand still with drinks until the bumps pass.</li><li>4B first, 5D last.</li></ul>
+      <li>Check the note beside the small amber bottle for ${DROPS_SEAT}'s black coffee.</li>
+      <li>Seat belt chime: stand still with drinks until the bumps pass. Serve in any order.</li></ul>
       <button data-go class="ot-send"${phase === 'ready' ? '' : ' disabled'}>${phase === 'done' ? 'SERVICE COMPLETE' : phase === 'running' ? 'SERVICE RUNNING' : service.state.timeouts ? 'START SERVICE AGAIN' : 'START SERVICE'}</button>`;
   }
   function form() {
@@ -33,7 +34,7 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
   function render() {
     const ready = puzzle.state.done;
     root.innerHTML = `<div class="ot-top"><span>EV AIR · GALLEY ORDER TERMINAL</span><span class="ot-esc">Esc to step away</span></div>
-      ${ready ? summary() : form()}<div class="ot-msg${bad ? ' bad' : ''}">${message || (ready ? 'Both orders on file.' : 'Two trays outstanding. Re-enter each order to release it.')}</div>`;
+      ${ready ? summary() : form()}<div class="ot-msg${bad ? ' bad' : ''}">${message || (ready ? 'All three orders on file.' : 'Three trays outstanding. Enter each order and time to release it.')}</div>`;
   }
   function say(text, isBad = false) { message = text; bad = isBad; render(); }
   function step(k, d) {
@@ -98,7 +99,7 @@ export function createTicketHud(service) {
     if (!show) return;
     if (S.version !== version) {
       version = S.version;
-      root.innerHTML = Object.values(S.tickets).map(t => `<div class="st" data-s="${t.seat}"><div class="st-top"><b>${t.seat}</b><time></time></div>${FIELDS.map(([k]) => `<div class="st-item${t.tray[k] ? ' ok' : ''}">${nameOf(k, ORDERS[t.seat][k])}</div>`).join('')}<div class="st-bar"><i></i></div></div>`).join('');
+      root.innerHTML = Object.values(S.tickets).map(t => `<div class="st" data-s="${t.seat}"><div class="st-top"><b>${t.seat}</b><time></time></div>${FIELDS.map(([k]) => `<div class="st-item${t.tray[k] ? ' ok' : ''}">${nameOf(k, ORDERS[t.seat][k])}${k === 'drink' && t.seat === DROPS_SEAT ? ' + drops' : ''}</div>`).join('')}<div class="st-bar"><i></i></div></div>`).join('');
       for (const el of root.children) bars[el.dataset.s] = { el, time: el.querySelector('time'), bar: el.querySelector('i') };
     }
     for (const t of Object.values(S.tickets)) {

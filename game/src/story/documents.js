@@ -118,9 +118,9 @@ const STYLES = {
     if (d.stamp) stamp(g, d.stamp, w - 330, 300);
   },
   memo(g, w, h, d) {
-    paper(g, w, h, '#eef0ea', { seed: seedOf(d.title) });
+    paper(g, w, h, d.paperColor || '#eef0ea', { seed: seedOf(d.title) });
     g.strokeStyle = '#5b6b74'; g.lineWidth = 3; g.strokeRect(30, 30, w - 60, h - 60);
-    g.fillStyle = INK.navy; g.fillRect(30, 30, w - 60, 80);
+    g.fillStyle = d.headerColor || INK.navy; g.fillRect(30, 30, w - 60, 80);
     g.fillStyle = '#ffffff'; g.font = `700 34px ${FONT.airline}`; g.fillText(d.title, 54, 82);
     g.textAlign = 'right'; g.font = `22px ${FONT.mono}`; g.fillText(d.ref || '', w - 54, 82); g.textAlign = 'left';
     let y = 150; const colW = (w - 60) / 2;
@@ -148,7 +148,7 @@ const STYLES = {
       g.fillStyle = INK.text; g.font = `25px ${FONT.mono}`; const y1 = wrap(g, v, 44, y + 60, w - 120, 34);
       g.strokeRect(30, y - 2, w - 60, y1 - y + 6); y = y1 + 8;
     }
-    if (d.stamp) stamp(g, d.stamp, w - 300, h - 90, '#2a5d3a', -0.08);
+    if (d.stamp) stamp(g, d.stamp, w - (d.stampX || 300), d.stampY || (h - 90), d.stampColor || '#2a5d3a', d.stampAngle ?? -0.08);
   },
   roll(g, w, h, d) {
     // A thermal order roll: one docket per order. A coffee cup has been stood on the seat column.

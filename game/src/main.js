@@ -2914,10 +2914,10 @@ function makeCrewGalley() {
       rbox('CG soap dispenser', [0.08, 0.18, 0.08], [xBack - 0.24, 1.38, wingZm + 0.26], M.chrome, 0.015);
       rbox('CG towel box', [0.12, 0.24, 0.26], [xBack - 0.22, 1.44, wingZm - 0.56], grey, 0.015);
     } else {
-      // Starboard plating station (the two trays of puzzle 5 are laid at its forward end, story/galleyStations.js): meal tray stack, porcelain plates, stainless thermos carafes
-      for (let i = 0; i < 4; i++) box('CG meal tray', [0.34, 0.022, 0.44], [xm, 1.033 + i * 0.024, wingZm + 1.0], material('#1d2a44', 0.5, 0.1));
-      for (let i = 0; i < 5; i++) cylinder('CG dinner plate', 0.12, 0.10, 0.016, [xm, 1.03 + i * 0.017, wingZm - 0.02], cabinMat.porcelain, 18);
-      for (let i = 0; i < 3; i++) cylinder('CG thermos jug', 0.062, 0.068, 0.24, [xm + 0.06, 1.142, wingZm + 0.38 + i * 0.17], M.chrome, 16);
+      // Starboard plating station (the three trays of puzzle 5 are laid at its forward end, story/galleyStations.js): meal tray stack, porcelain plates, stainless thermos carafes
+      for (let i = 0; i < 4; i++) box('CG meal tray', [0.34, 0.022, 0.44], [xm - 0.06, 1.033 + i * 0.024, wingZm + 1.0], material('#1d2a44', 0.5, 0.1));
+      for (let i = 0; i < 5; i++) cylinder('CG dinner plate', 0.11, 0.095, 0.016, [xm - 0.06, 1.03 + i * 0.017, wingZm + 0.54], cabinMat.porcelain, 18);
+      for (let i = 0; i < 3; i++) cylinder('CG thermos jug', 0.056, 0.062, 0.24, [xm + 0.20, 1.142, wingZm + 0.48 + i * 0.18], M.chrome, 16);
     }
     block(Math.min(xFront, xBack + side * 0.35), Math.max(xFront, xBack + side * 0.35), wingZ0 - 0.04, wingZ1 + 0.04, ...MAIN);
   }
@@ -2955,13 +2955,13 @@ function makeStairs() {
   for (const side of [-1, 1]) {
     const xBase = side < 0 ? S.x0 - 0.035 : S.x1 + 0.035;
     const cheekShape = new THREE.Shape();
-    cheekShape.moveTo(-0.18, 0);
-    cheekShape.bezierCurveTo(-0.22, 0.42, 0.05, 0.78, 0.58, 1.04);
+    cheekShape.moveTo(0.02, 0);
+    cheekShape.bezierCurveTo(-0.02, 0.42, 0.16, 0.78, 0.62, 1.04);
     cheekShape.lineTo(L + 0.04, U + 0.96);
     cheekShape.lineTo(L + 0.04, 0);
     cheekShape.closePath();
     const cheekGeo = new THREE.ExtrudeGeometry(cheekShape, {
-      depth: 0.072, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018, bevelSegments: 4, curveSegments: 20,
+      depth: 0.072, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 4, curveSegments: 20,
     });
     cheekGeo.rotateY(-Math.PI / 2);
     cheekGeo.translate(0.036, 0, 0);
@@ -2970,22 +2970,10 @@ function makeStairs() {
     // Vertical pearl-white end closure flange sealing the back of each cheek seamlessly into the Business bulkhead (z1)
     rbox('Stair aft closure', [0.14, U - 0.02, 0.12], [cx + xBase + side * 0.04, (U - 0.02) / 2, S.z1 + 0.02], pearlMat, 0.012);
 
-    // Gentle outward flare apron at the bottom foot of the cheek (echoing the 747-8i swooping skirt)
-    const flarePts = [];
-    for (let k = 0; k <= 10; k++) {
-      const t = k / 10;
-      const z = S.z0 - 0.14 + t * 0.78;
-      const flare = Math.pow(1 - t, 2.2) * 0.14;
-      flarePts.push(new THREE.Vector3(cx + xBase + side * (0.055 + flare), 0.02 + t * 0.56, z));
-    }
-    const flareCurve = new THREE.CatmullRomCurve3(flarePts);
-    const flareStrip = new THREE.Mesh(new THREE.TubeGeometry(flareCurve, 18, 0.032, 10, false), pearlTrimMat);
-    flareStrip.name = 'Stair flare skirt'; world.add(flareStrip);
-
     // Recessed ice-blue glowing accent ribbon sweeping along the inner face of each cheek wall
     const ledCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(cx + xBase - side * 0.008, 0.14, S.z0 - 0.06),
-      new THREE.Vector3(cx + xBase - side * 0.008, 0.72, S.z0 + 0.52),
+      new THREE.Vector3(cx + xBase - side * 0.008, 0.22, S.z0 + 0.08),
+      new THREE.Vector3(cx + xBase - side * 0.008, 0.74, S.z0 + 0.56),
       new THREE.Vector3(cx + xBase - side * 0.008, U + 0.16, S.z1 - 0.12),
     ]);
     const ledStrip = new THREE.Mesh(new THREE.TubeGeometry(ledCurve, 24, 0.009, 8, false), stepLedMat);
@@ -2999,11 +2987,11 @@ function makeStairs() {
     glass.rotation.y = -Math.PI / 2; glass.position.set(cx + xBase + 0.008, 0, S.z0);
     glass.name = 'Stair glass accent'; world.add(glass);
 
-    // Continuous sweeping brushed-chrome tubular handrail curving gracefully down to the foot
+    // Continuous sweeping brushed-chrome tubular handrail curving neatly to the foot of the cheek wall
     const railCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(cx + xBase + side * 0.055, 0.90, S.z0 - 0.16),
-      new THREE.Vector3(cx + xBase + side * 0.022, 0.96, S.z0 + 0.14),
-      new THREE.Vector3(cx + xBase + side * 0.015, 1.06, S.z0 + 0.56),
+      new THREE.Vector3(cx + xBase + side * 0.025, 0.92, S.z0 + 0.04),
+      new THREE.Vector3(cx + xBase + side * 0.018, 0.98, S.z0 + 0.26),
+      new THREE.Vector3(cx + xBase + side * 0.015, 1.08, S.z0 + 0.62),
       new THREE.Vector3(cx + xBase + side * 0.015, U + 0.96, S.z1 + 0.02),
     ]);
     const hand = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 28, 0.024, 12, false), chromeRail);
@@ -3011,7 +2999,7 @@ function makeStairs() {
 
     // Vertical satin-chrome end cap collar at bottom rail termination
     const term = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), chromeRail);
-    term.position.set(cx + xBase + side * 0.055, 0.90, S.z0 - 0.16); term.name = 'Stair rail cap'; world.add(term);
+    term.position.set(cx + xBase + side * 0.025, 0.92, S.z0 + 0.04); term.name = 'Stair rail cap'; world.add(term);
   }
 
   // Sculpted glowing oval ice-blue backlit ceiling cove halo framing the stairwell cutout (visible from main deck)
@@ -4352,8 +4340,8 @@ function makeCabin() {
   };
   // Mid lavatory pair (z = -5.3 .. -2.9) flanking makeMidGalley: walls sit just clear of the Economy curtain at -2.86
   splitAisleFrames(-5.30, -2.94, 2.5, 0.85, 0.98, 2.36);
-  // Aft lavatory pair (z = 3.5 .. 5.9): add center divider spine & twin-framed forward/aft bulkhead walls
-  splitAisleFrames(3.50, 5.90, CABIN.aisle, 0.55, 0.64, 1.76, { centerSpine: true, fwdSign: 'LAVATORIES  ·  15 – 18', aftSign: 'LAVATORIES  ·  10 – 14' });
+  // Aft lavatory pair (z = 3.5 .. 5.9): open hallway between the port and starboard washrooms (no center wall)
+  box('Hallway ceiling light', [0.36, 0.018, 2.0], [cx, MAIN_CEIL - 0.018, 4.70], cabinMat.warmLight, { cast: false });
   // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains drawn across both aisles.
   // Economy stays closed until the curtains open.
   const curtainZ = -2.86;
@@ -6767,7 +6755,7 @@ const galleyMonitor = (() => {
   AIRCRAFT_PARTS.push(bezel, scr);
   return scr;
 })();
-// A slim crew document drawer in the counter front, under the monitor, with a lock light (red, then green)
+// Slim crew document drawer in the counter front, under the monitor (service report removed since the monitor flashes 1–4 directly)
 const galleyDrawer = (() => {
   const cx = AC.x, fx = cx + 2.635, z = -24.62 + 1.2, y = 0.942;
   const g = new THREE.Group(); g.name = 'Crew document drawer'; g.userData.noBatch = true; g.position.set(fx, y, z); world.add(g);
@@ -6775,8 +6763,6 @@ const galleyDrawer = (() => {
   rbox('Drawer handle', [0.02, 0.016, 0.22], [-0.016, 0.004, 0], M.darkSteel, 0.006, g);
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.006, 0.46), M.darkSteel); tray.position.set(0.19, -0.028, 0); g.add(tray);
   const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.006, 10), material('#300', 0.3, 0, '#ff3b2a', 2)); lamp.position.set(-0.011, 0.02, 0.2); lamp.rotation.y = -Math.PI / 2; g.add(lamp);
-  const report = docSheet('serviceReport', [0, 0, 0], [0.2, 0.227], [-Math.PI / 2, 0, -Math.PI / 2], 'Read the crew service report');
-  g.add(report); report.position.set(0.15, -0.022, 0); report.visible = false; report.userData.kind = null;
   for (const m of [front, g]) { m.userData.kind = 'galleyDrawer'; m.userData.label = 'Open the drawer'; }
   AIRCRAFT_PARTS.push(g);
   let open = false;
@@ -6786,7 +6772,6 @@ const galleyDrawer = (() => {
       if (!galleyUnlocked) { playTone([220], 0.08, 0.04); showCaption(null, 'Locked. A small red light by the handle.', 2800); return; }
       if (open) return;
       open = true; playTone([520, 390], 0.08, 0.03);
-      report.visible = true; report.userData.kind = 'clue';
       for (const m of [front, g]) { m.userData.kind = null; }
       const t0 = performance.now(), step = () => { const k = Math.min(1, (performance.now() - t0) / 450); g.position.x = fx - 0.3 * (1 - (1 - k) ** 3); if (k < 1) requestAnimationFrame(step); };
       step();
@@ -6852,13 +6837,13 @@ function unlockGalley() {
 const _camPos2 = new THREE.Vector3(), _monPos = new THREE.Vector3();
 function updateGalleyMonitor(now) {
   if (target && target.userData.kind === 'callButton') { const s = callButtonAimed(); target.userData.label = s ? `Press the call button · ${s}` : 'Press the call button'; }
-  if (camera.getWorldPosition(_camPos2).distanceTo(galleyMonitor.getWorldPosition(_monPos)) > 9 || now - galleyDrawnAt < 100) return;
+  if (camera.getWorldPosition(_camPos2).distanceTo(galleyMonitor.getWorldPosition(_monPos)) > 9 || now - galleyDrawnAt < 60) return;
   galleyDrawnAt = now; galleyScreen.draw(now, null, !galleyUnlocked); galleyTex.needsUpdate = true;
 }
-// Puzzle 5: the last two calls, 4B and 5D, want their meals. In the crew galley in the nose: work out both orders from the
-// noticeboard (story/mealOrders.js), enter them at the terminal, then make the trays against the clock (story/galleyService.js)
-// and carry them to the seats. Serving both empties the call board, which is what releases the crew to their rest break.
-// Then PUZZLE5_NEXT runs: set what it opens once puzzle 6 is decided.
+// Puzzle 5: the last three calls (1C, 6B, 4B) want their meals. In the crew galley in the nose: work out all three orders
+// from the clean paperwork on the noticeboard (story/mealOrders.js), enter them at the terminal, then build the trays
+// against the clock (story/galleyService.js) — slipping two drops from the amber bottle into 4B's black coffee per
+// M. Vale's note — and carry each tray to its seat. Serving all three empties the call board and releases crew rest.
 const PUZZLE5_NEXT = {
   unlock: null, // a key of LOCKS to open (LOCKS.upperDeck is the main staircase)
   event: () => {},
@@ -6870,6 +6855,7 @@ PUZZLE4_NEXT.event = () => {
 };
 const mealSounds = {
   take: () => playTone([620], 0.05, 0.03), place: () => playTone([300], 0.06, 0.05), oven: () => playRattle(), pour: () => noiseBurst(0.9, 0.03, 1400), bin: () => noiseBurst(0.2, 0.06, 500),
+  drop: () => playTone([920, 680], 0.06, 0.03),
   trayReady: () => playTone([660, 990], 0.12, 0.05), ovenReady: () => playTone([1320, 1320, 1320], 0.1, 0.06), cupFull: () => playTone([1040, 1040], 0.07, 0.04),
 };
 let jolt = 0;
@@ -6885,7 +6871,11 @@ const mealService = createGalleyService({ onEvent(type, d) {
   if (type === 'served') mealServed(d.seat, d.tray, d.done);
 } });
 const orderPuzzle = createOrderPuzzle({ onComplete: () => mealService.unlock() });
-const mealSeats = { '4B': world.getObjectByName('Seat 4B'), '5D': scene.userData.mySeat };
+const mealSeats = {
+  '1C': world.getObjectByName('Seat 1C'),
+  '6B': world.getObjectByName('Seat 6B'),
+  '4B': world.getObjectByName('Seat 4B'),
+};
 const galleyStations = createGalleyStations({
   kit: { rbox, box, cylinder, material, canvasTexture, plane, M, world, add: o => { world.add(o); AIRCRAFT_PARTS.push(o); } },
   service: mealService, camera, cx: AC.x, F: CABIN.front, W: CABIN.cockpitWall, seats: mealSeats,
@@ -6895,23 +6885,29 @@ const orderTerminal = createOrderTerminal({
   beep: k => playTone(k === 'ok' ? [660, 880, 1320] : k === 'bad' ? [330, 247] : [900], k === 'key' ? 0.03 : 0.12, k === 'key' ? 0.02 : 0.05),
 });
 const updateTickets = createTicketHud(mealService);
-// The noticeboard and the terminal, on the aft wall of the crew galley either side of the archway
-const mealNote = (() => {
+// The noticeboard (aft wall), side-wall documents (port and starboard upper cabinets), and the terminal
+(() => {
   const cx = AC.x, z = CABIN.cockpitWall - 0.045, parts = [];
-  parts.push(rbox('Crew galley noticeboard', [1.24, 0.86, 0.02], [cx - 1.52, 1.5, z - 0.005], material('#7d6a50', 0.95, 0), 0.01));
+  parts.push(rbox('Crew galley noticeboard', [1.10, 0.72, 0.02], [cx - 1.52, 1.5, z - 0.005], material('#7d6a50', 0.95, 0), 0.01));
   const pin = (id, x, y, w, h, tilt, label) => {
     const m = docSheet(id, [cx + x, y, z - 0.019], [w, h], [0, Math.PI, tilt], label); parts.push(m);
     const p = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), M.amber); p.position.set(cx + x, y + h / 2 - 0.014, z - 0.022); world.add(p); parts.push(p);
   };
-  pin('orderRoll', -1.05, 1.5, 0.25, 0.408, 0.02, 'Read the order roll');
-  pin('specialMeals', -1.4, 1.69, 0.36, 0.281, -0.02, 'Read the special meals list');
-  pin('purserSlip', -1.42, 1.32, 0.36, 0.281, 0.03, 'Read the purser\'s slip');
-  pin('returnSheet', -1.88, 1.52, 0.38, 0.297, -0.015, 'Read the catering return sheet');
+  pin('orderSheet', -1.26, 1.50, 0.44, 0.36, 0.018, 'Read the galley call-in log');
+  pin('specialMeals', -1.78, 1.50, 0.44, 0.352, -0.016, 'Read the special meals list');
+  // Side galley walls (taped in front of upper cabinet latches so players scan around the galley):
+  // Port upper cabinet (above chilled food): YESTERDAY'S EV-311 return sheet
+  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.376], [0, Math.PI / 2, -0.02], 'Read yesterday\'s EV-311 return sheet');
+  const portPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), material('#a6261d', 0.5, 0.1));
+  portPin.position.set(cx - 2.789, 2.12, -29.0); world.add(portPin);
+  // Starboard upper cabinet (above meal trays): Purser's shift handover (clock offset & late drink swaps)
+  const stbdSheet = docSheet('galleyAmend', [cx + 2.792, 1.95, -29.1], [0.46, 0.376], [0, -Math.PI / 2, 0.018], 'Read the purser\'s shift handover');
+  const stbdPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), M.amber);
+  stbdPin.position.set(cx + 2.789, 2.12, -29.1); world.add(stbdPin);
+  // Single copy of the handwritten note, sitting ONLY beside the small amber bottle on the forward counter
+  parts.push(portSheet, portPin, stbdSheet, stbdPin);
+  parts.push(docSheet('valeNote', [cx - 0.16, 1.026, CABIN.front + 0.38], [0.16, 0.135], [-Math.PI / 2, 0, 0.12], 'Read the note by the amber bottle'));
   AIRCRAFT_PARTS.push(...parts);
-  // the envelope's note, on your own tray once it is served
-  const note = docSheet('mealNote', [0, 0, 0], [0.12, 0.101], [-Math.PI / 2, 0, 0.12], 'Open the envelope');
-  galleyStations.guests['5D'].table.add(note); note.position.set(-0.02, 0.027, -0.1); note.layers.set(5);
-  return note;
 })();
 const orderScreen = (() => {
   const cx = AC.x, z = CABIN.cockpitWall - 0.05, w = 0.56, h = 0.35, c = document.createElement('canvas'); c.width = 640; c.height = 400;
@@ -6937,12 +6933,17 @@ function useOrderTerminal() {
 }
 function useMealSeat(seat) {
   if (mealService.state.hand?.type === 'tray') { mealService.deliver(seat); return; }
-  playVoice(); showCaption(...LINES.guest4B, 6500);
+  playVoice();
+  if (seat === '1C') showCaption(...LINES.guest1C, 6500);
+  else if (seat === '6B') showCaption(...LINES.guest6B, 6500);
+  else showCaption(...LINES.guest4B, 6500);
 }
 function mealServed(seat, tray, done) {
   galleyStations.served(seat, tray); galleyPuzzle.serve(seat); playTone([880, 1175], 0.12, 0.05);
-  if (seat === '4B') { playVoice(); showCaption(...LINES.served4B, 5500); }
-  else { mealNote.layers.set(0); showCaption(...LINES.served5D, 5000); }
+  playVoice();
+  if (seat === '1C') showCaption(...LINES.served1C, 5000);
+  else if (seat === '6B') showCaption(...LINES.served6B, 5000);
+  else showCaption(...LINES.served4B, 6000);
   if (!done) return;
   crewResting = true;
   setTimeout(() => {
@@ -6973,7 +6974,11 @@ function devMeals(stage) {
   if (stage === 'orders') return;
   if (mealService.state.phase === 'ready') mealService.start();
   const S = mealService.state, hot = id => ({ type: 'food', id, heat: (HEAT[id] ?? 0) + 1 });
-  for (const t of Object.values(S.tickets)) { const o = ORDERS[t.seat]; Object.assign(t.tray, { main: hot(o.main), side: hot(o.side), drink: { type: 'cup', liquid: o.drink === 'coffee' ? 'coffee' : 'water', tea: o.drink === 'coffee' ? null : o.drink, fill: 1, over: 0 } }); }
+  for (const t of Object.values(S.tickets)) {
+    const o = ORDERS[t.seat];
+    const drink = o.drink === 'sparkling' ? hot(o.drink) : { type: 'cup', liquid: o.drink === 'coffee' ? 'coffee' : 'water', tea: o.drink === 'coffee' ? null : o.drink, fill: 1, over: 0, dosed: t.seat === '4B' };
+    Object.assign(t.tray, { main: hot(o.main), side: hot(o.side), drink });
+  }
   S.version++;
   if (stage === 'served') for (const s of MEAL_SEATS) if (S.tickets[s]) { S.tickets[s].out = true; S.hand = { type: 'tray', seat: s }; mealService.deliver(s); }
 }
@@ -7061,8 +7066,8 @@ tick();
       { label: '3 · Seat-back screen solved (call board live)', run: () => { screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); } },
       { label: '4 · Clear the call board', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); } },
       { label: '5 · Orders entered (service ready to start)', run: () => { unlockGalley(); devMeals('orders'); } },
-      { label: '5 · Both trays made', run: () => { unlockGalley(); devMeals('trays'); } },
-      { label: '5 · Both trays served', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); devMeals('served'); } },
+      { label: '5 · All three trays made', run: () => { unlockGalley(); devMeals('trays'); } },
+      { label: '5 · All three trays served', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); devMeals('served'); } },
     ] },
     { title: 'Rooms', items: [
       { label: 'Unlock upper deck and crew rest', run: () => LOCKS.upperDeck.open() },

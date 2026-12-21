@@ -162,7 +162,20 @@ function attach(p) {
   // Per bone: the pose the clips last gave it, and the pose we left it in after the procedural layer. The mixer only
   // writes a bone when its value changes, so a bone still in our pose gets its clip pose back before we pose again.
   const track = Object.values(bones).map(b => ({ b, anim: b.quaternion.clone(), posed: b.quaternion.clone() }));
-  Object.assign(p.userData, { model, mesh, mixer, actions, bones, track, current: idle });
+  // Compute exact bind-pose ankle offset in each LowerLeg's local space (Foot.L / Foot.R are root-level IK bones, not children of LowerLeg)
+  const sk = mesh.skeleton, ankleOffset = {};
+  for (const s of ['L', 'R']) {
+    const llIdx = sk.bones.findIndex(b => b.name === `LowerLeg${s}`);
+    const ftIdx = sk.bones.findIndex(b => b.name === `Foot${s}`);
+    const v = new THREE.Vector3(0, 0.42, 0);
+    if (llIdx >= 0 && ftIdx >= 0) {
+      const m = new THREE.Matrix4().copy(sk.boneInverses[llIdx]).multiply(new THREE.Matrix4().copy(sk.boneInverses[ftIdx]).invert());
+      v.setFromMatrixPosition(m);
+      if (!Number.isFinite(v.length()) || v.length() < 0.1 || v.length() > 0.9) v.set(0, 0.42, 0);
+    }
+    ankleOffset[s] = v;
+  }
+  Object.assign(p.userData, { model, mesh, mixer, actions, bones, track, ankleOffset, current: idle });
   if (o.seated) { // settle the hips onto the cushion
     mixer.update(0); model.updateMatrixWorld(true);
     const hips = new THREE.Vector3(); bones.Hips.getWorldPosition(hips); p.worldToLocal(hips);
@@ -194,7 +207,7 @@ export function createPerson(opts = {}) {
 // ---------------------------------------------------------------------------
 // Procedural posing on top of the animation
 // ---------------------------------------------------------------------------
-const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _a = new THREE.Vector3(), _d = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _a = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
 // Turn a bone so it points along dir (in the person's own space: +z forward, +x to their left), blended by w
 function aim(p, bone, x, y, z, w = 1) {
@@ -225,9 +238,18 @@ function pose(p, now) {
     // lean back into the seat a touch
     b.Torso?.rotateX(-0.06); b.Torso?.updateMatrixWorld(true);
     for (const [s, sx] of [['L', 1], ['R', -1]]) {
-      aim(p, b[`UpperLeg${s}`], sx * 0.06, -0.08, 1);
-      aim(p, b[`LowerLeg${s}`], sx * 0.03, up ? -0.42 : -1, up ? 1 : 0.75);
-      aim(p, b[`Foot${s}`], 0, up ? 0.5 : -0.25, 1);
+      const ul = b[`UpperLeg${s}`], ll = b[`LowerLeg${s}`], ft = b[`Foot${s}`];
+      aim(p, ul, sx * 0.05, up ? -0.06 : -0.02, 1);
+      aim(p, ll, sx * 0.02, up ? -0.58 : -1, up ? 0.82 : 0.16);
+      if (ft && ll && ft.parent) {
+        // Move the root-parented Foot bone to the true end of LowerLeg so the shin never stretches backward under the seat
+        _v.copy(u.ankleOffset?.[s] || Y);
+        ll.localToWorld(_v);
+        ft.parent.worldToLocal(_v);
+        ft.position.copy(_v);
+        ft.updateMatrixWorld(true);
+      }
+      aim(p, ft, 0, up ? 0.35 : -0.08, 1);
       aim(p, b[`UpperArm${s}`], sx * 0.22, -0.95, 0.12);
       aim(p, b[`LowerArm${s}`], -sx * 0.1 + sx * 0.04 * Math.sin(t * 0.3 + u.phase), -0.5, 1);
     }

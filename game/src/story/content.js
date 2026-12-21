@@ -11,7 +11,6 @@
 // Journal categories (shown in this order)
 export const CATEGORIES = ['Personal', 'Aircraft documents', 'Passengers', 'Crew', 'Unexplained'];
 
-import { SERVICE_REPORT } from './galleyPuzzle.js';
 import { ORDER_DOCS } from './mealOrders.js';
 
 export const DOCS = {
@@ -67,7 +66,6 @@ export const DOCS = {
       hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 1180, size: 34, color: '#23292f', rot: 0 }],
     },
   },
-  serviceReport: SERVICE_REPORT,
   ...ORDER_DOCS, // puzzle 5: the crew galley noticeboard, and the note on your tray
   techLog: {
     cat: 'Aircraft documents', title: 'Tech log extract, C-GEVA', where: 'Forward galley worktop',
@@ -108,12 +106,15 @@ export const LINES = {
   faSettled: ['Flight attendant', 'All settled? You seem to know your way around already, M. Vale.'],
   faAfterSign: ['Flight attendant', 'I thought you were staying in your seat tonight, M. Vale. Can I get you anything?'],
   cargoPA: ['Captain', 'Ladies and gentlemen, from the flight deck. We\'re just waiting on the last of the cargo paperwork. Once the aft hold is signed off, we\'ll close up and be on our way.'],
-  boardNearlyQuiet: ['Flight attendant (from the galley)', 'Board\'s nearly quiet. Two still showing. Once they\'re dealt with, we can finally get our heads down.'],
-  // Puzzle 5: the two pending trays
-  trayRequest: ['Flight attendant (from the galley)', 'You\'re doing our job for us, M. Vale. Those last two are only waiting on trays. Front galley, orders on the board, if you\'re still not tired.'],
-  guest4B: ['Passenger, 4B', 'I asked for the short rib. A good while ago now. I\'m not one to complain, but I\'d like to eat before I\'m on duty again.'],
-  served4B: ['Passenger, 4B', 'Tea? I\'m sure I asked for coffee. No, leave it. It smells rather nice.'],
-  served5D: [null, 'Your own dinner, at your own seat. The envelope has your name on it.'],
+  boardNearlyQuiet: ['Flight attendant (from the galley)', 'Board\'s nearly quiet. Three meals still showing. Once they\'re dealt with, we can finally get our heads down.'],
+  // Puzzle 5: the three pending trays (1C, 6B, 4B)
+  trayRequest: ['Flight attendant (from the galley)', 'You\'re doing our job for us, M. Vale. Those last three are only waiting on trays. Front galley, orders on the board, if you\'re still not tired.'],
+  guest1C: ['Passenger, 1C', 'Still waiting on my vegetarian meal — I think it\'s docket one-oh-four. Any hot tea besides chamomile is fine.'],
+  guest6B: ['Passenger, 6B', 'Sorry to chase — I asked for whatever M. Vale had in 5D on last night\'s flight, just with sparkling water instead of coffee.'],
+  guest4B: ['Passenger, 4B', 'I asked for the short rib a good while ago — no bread, and I changed my drink to black coffee. It\'s going to be a long stretch over the water.'],
+  served1C: ['Passenger, 1C', 'Oh, lovely — the risotto. Thank you so much.'],
+  served6B: ['Passenger, 6B', 'Miso salmon, just like last night. You have a good memory.'],
+  served4B: ['Passenger, 4B', 'Appreciate it. Been looking forward to that coffee.'],
   boardClear: ['Flight attendant', 'That\'s the board clear, then. First time this month. We\'ll be on our break if you need anything, M. Vale. Do try not to.'],
   serviceRetry: ['Flight attendant (from the galley)', 'That one\'s gone cold. Never mind, catering always sends spares. Start again from the terminal when you\'re ready.'],
   cruisePA: ['Captain', 'We have reached our cruising altitude. Please keep your seat belts fastened for now: we are expecting a little more turbulence.'],

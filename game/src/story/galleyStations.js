@@ -1,6 +1,6 @@
-// Puzzle 5 in the world: the stations of the crew galley (ingredients, ovens, brewers, worktop, trays, waste), the food
-// models, what the player is carrying, and the meals once served. Rules and timings are in galleyService.js; this file
-// only draws that state and says which station is being aimed at.
+// Puzzle 5 in the world: the stations of the crew galley (ingredients, ovens, brewers, worktop, amber bottle, trays,
+// waste), the food models, what the player is carrying, and the meals once served. Rules and timings are in
+// galleyService.js; this file only draws that state and says which station is being aimed at.
 import * as THREE from 'three';
 import { heatState, HEAT, HOLD } from './galleyService.js';
 import { SEATS, nameOf } from './mealOrders.js';
@@ -18,6 +18,8 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     salmon: material('#e98a5b', 0.5, 0), rice: material('#f4f0e4', 0.85, 0), risotto: material('#e2cf9a', 0.8, 0), mushroom: material('#8a6544', 0.7, 0), crust: material('#b9793a', 0.7, 0), burnt: material('#17120f', 0.95, 0),
     tomato: material('#c93a2b', 0.4, 0), melon: material('#f0a24e', 0.5, 0), berry: material('#3f3a7a', 0.45, 0), kiwi: material('#8dbb45', 0.5, 0), glass: material('#cfe6f2', 0.08, 0.1), coffee: material('#24130b', 0.15, 0), water: material('#dbeef6', 0.05, 0.1),
     chamomile: material('#d9a93a', 0.12, 0), breakfast: material('#8a3f16', 0.12, 0), navy: material('#1d2a44', 0.5, 0.1), linen: material('#e9e6dd', 0.95, 0), steel: material('#c9ccd0', 0.28, 0.85), tagY: material('#f3c64a', 0.8, 0), tagR: material('#b3322b', 0.8, 0), paper: material('#efe6cf', 0.9, 0),
+    amberGlass: new THREE.MeshStandardMaterial({ color: '#9c5210', roughness: 0.15, metalness: 0.08, transparent: true, opacity: 0.88 }),
+    amberRing: new THREE.MeshBasicMaterial({ color: '#4d2b12', transparent: true, opacity: 0.65 }),
   };
   const blob = (g, r, pos, mat, sy = 1) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), mat); m.position.set(...pos); m.scale.y = sy; g.add(m); return m; };
   function food(id, burnt = false) {
@@ -51,6 +53,10 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     if (it.liquid) cylinder('Drink', 0.033, 0.033, 0.002, [0, 0.075, 0], it.liquid === 'coffee' ? mats.coffee : it.tea ? mats[it.tea] : mats.water, 22, g);
     if (it.over) cylinder('Spill', 0.052, 0.052, 0.003, [0, 0.01, 0], it.liquid === 'coffee' ? mats.coffee : mats.water, 22, g);
     if (it.tea) box('Tea tag', [0.016, 0.02, 0.002], [0.012, 0.045, 0.039], it.tea === 'chamomile' ? mats.tagY : mats.tagR, { parent: g });
+    if (it.dosed) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.016, 0.024, 20), mats.amberRing);
+      ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.077, 0); g.add(ring);
+    }
     return g;
   }
   const model = it => it.type === 'cup' ? cup(it) : food(it.id, heatState(it) === 'burnt');
@@ -64,7 +70,6 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     if (tray.main) put(model(tray.main), -0.02, 0.05);
     if (tray.side) put(model(tray.side), 0.15, 0.07);
     if (tray.drink) put(model(tray.drink), 0.15, -0.085);
-    if (seat === '5D') rbox('Envelope', [0.12, 0.003, 0.07], [-0.02, 0.0165, -0.1], mats.paper, 0.001, g);
     return g;
   }
 
@@ -95,7 +100,7 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     station(`take:${id}`, [0.62, 0.2, 0.235], [px + 0.02, TOP + 0.1, z]);
   });
 
-  // Forward bank: ovens, a clear worktop, tea, the brewer and the hot water, cups
+  // Forward bank: ovens, a clear worktop, the amber dropper bottle, tea, the brewer and hot water, cups
   const readout = (w, h, pos) => {
     const c = document.createElement('canvas'); c.width = 320; c.height = Math.round(320 * h / w);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
@@ -118,6 +123,17 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     rbox('Worktop mat', [0.28, 0.006, 0.2], [x, TOP + 0.003, F + 0.58], material('#565c64', 0.9, 0), 0.002, root);
     station(`pad:${i}`, [0.3, 0.14, 0.24], [x, TOP + 0.07, F + 0.58]); slot(`pad:${i}`, [x, TOP + 0.006, F + 0.58]);
   }
+  // Amber dropper bottle sitting right in front of the lit water niche (between tumblers and worktop mats)
+  {
+    const vx = cx, vz = F + 0.39;
+    const vial = new THREE.Group(); vial.name = 'Amber dropper bottle'; vial.position.set(vx, TOP, vz); root.add(vial);
+    cylinder('Bottle body', 0.024, 0.024, 0.082, [0, 0.041, 0], mats.amberGlass, 18, vial);
+    cylinder('Bottle shoulder', 0.012, 0.024, 0.018, [0, 0.091, 0], mats.amberGlass, 18, vial);
+    cylinder('Bottle collar', 0.013, 0.013, 0.014, [0, 0.107, 0], M.darkSteel, 16, vial);
+    cylinder('Dropper bulb', 0.009, 0.011, 0.028, [0, 0.128, 0], material('#1a1d20', 0.85, 0), 14, vial);
+    label('DROPS', [vx, TOP + 0.042, vz + 0.026], 0, 0.072, 0.028);
+    station('dose:vial', [0.18, 0.18, 0.14], [vx, TOP + 0.09, vz]);
+  }
   for (const [id, x, mat] of [['chamomile', 0.41, mats.tagY], ['breakfast', 0.55, mats.tagR]]) {
     rbox('Tea box', [0.11, 0.08, 0.08], [cx + x, TOP + 0.04, F + 0.42], mat, 0.004, root);
     label(id === 'chamomile' ? 'CHAMOMILE' : 'BREAKFAST', [cx + x, TOP + 0.045, F + 0.4615], 0, 0.1, 0.035);
@@ -134,10 +150,10 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
   for (let i = 0; i < 6; i++) cylinder('Cup stack', 0.037, 0.027, 0.05, [cx + 1.72, TOP + 0.03 + i * 0.026, F + 0.5], mats.dish, 20, root);
   label('CUPS', [cx + 1.72, TOP + 0.022, F + 0.62], 0, 0.1, 0.04); station('take:cup', [0.26, 0.32, 0.3], [cx + 1.74, TOP + 0.16, F + 0.52]);
 
-  // Starboard wing: one tray per ticket
+  // Starboard wing: three tray slots (1C, 6B, 4B), clear of the shifted plates/thermoses/spare trays
   SEATS.forEach((seat, i) => {
-    const z = -29.86 + i * 0.56;
-    station(`tray:${seat}`, [0.46, 0.2, 0.5], [cx + 2.5, TOP + 0.1, z]); slot(`tray:${seat}`, [cx + 2.47, TOP, z], -Math.PI / 2);
+    const z = -29.92 + i * 0.52;
+    station(`tray:${seat}`, [0.46, 0.2, 0.48], [cx + 2.5, TOP + 0.1, z]); slot(`tray:${seat}`, [cx + 2.47, TOP, z], -Math.PI / 2);
     label(seat, [cx + 2.74, TOP + 0.045, z], -Math.PI / 2, 0.14, 0.09);
   });
   // Waste, by the aft wall
@@ -148,12 +164,13 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
   // --- carried in front of the camera, on the overlay layer like the boarding pass ---
   const held = new THREE.Group(); held.visible = false; camera.add(held);
   let heldKey = '';
-  const itemKey = it => !it ? '' : it.type === 'tray' ? `tray${it.seat}${SEATS.map(s => Object.values(S.tickets[s]?.tray || {}).map(itemKey)).join()}` : `${it.type}${it.id || ''}${heatState(it)}${it.liquid}${it.tea}${it.over}`;
+  const itemKey = it => !it ? '' : it.type === 'tray' ? `tray${it.seat}${SEATS.map(s => Object.values(S.tickets[s]?.tray || {}).map(itemKey)).join()}` : `${it.type}${it.id || ''}${heatState(it)}${it.liquid}${it.tea}${it.over}${it.dosed ? 'D' : ''}`;
   function clear(g) { for (const c of [...g.children]) { g.remove(c); c.traverse(o => o.geometry?.dispose()); } }
 
-  // --- the two seats: where a tray is handed over, and the table that carries it afterwards ---
+  // --- the three seats: where trays are handed over, and the tables that carry them afterwards ---
   const guests = {};
   for (const [seat, pod] of Object.entries(seats)) {
+    if (!pod) continue;
     const g = new THREE.Group(); g.userData.noBatch = true; g.position.copy(pod.position); g.rotation.copy(pod.rotation); g.name = `Meal service ${seat}`; add(g);
     const sx = pod.userData.seatX, hit = volume(`Seat ${seat} service`, [1.16, 1.0, 1.2], [0, 0.72, 0], { kind: 'mealSeat', seat, label: '' }, g);
     const table = new THREE.Group(); table.position.set(sx, 0.7, -0.27); table.visible = false; g.add(table);
@@ -161,7 +178,7 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     guests[seat] = { g, hit, table };
   }
   const enable = (m, on) => { const l = on ? 0 : OFF_LAYER; if (m.userData.onLayer !== l) { m.userData.onLayer = l; m.layers.set(l); } };
-  function served(seat, tray) { const t = guests[seat].table, m = trayModel(seat === '5D' ? '' : seat, tray); m.position.y = 0.009; t.add(m); t.visible = true; }
+  function served(seat, tray) { const t = guests[seat]?.table; if (!t) return; const m = trayModel(seat, tray); m.position.y = 0.009; t.add(m); t.visible = true; }
 
   // Every frame: show the state
   function update({ talk }) {
@@ -184,9 +201,10 @@ export function createGalleyStations({ kit, service, camera, cx, F, W, seats }) 
     for (const seat of SEATS) {
       const t = S.tickets[seat];
       fill(`tray:${seat}`, t && !t.out ? `t${Object.values(t.tray).map(itemKey).join()}` : '', () => t && !t.out && trayModel(seat, t.tray));
-      const gst = guests[seat], carrying = run && h?.type === 'tray';
-      enable(gst.hit, carrying || (seat === '4B' && talk && !S.served[seat]));
-      gst.hit.userData.label = carrying ? (h.seat !== seat ? `This tray is for ${h.seat}` : seat === '4B' ? 'Serve the tray to 4B' : 'Set the tray down at 5D') : `Talk to the passenger in ${seat}`;
+      const gst = guests[seat]; if (!gst) continue;
+      const carrying = run && h?.type === 'tray';
+      enable(gst.hit, carrying || (talk && !S.served[seat]));
+      gst.hit.userData.label = carrying ? (h.seat !== seat ? `This tray is for ${h.seat}` : `Serve the tray to ${seat}`) : `Talk to the passenger in ${seat}`;
     }
     const key = itemKey(h);
     if (key !== heldKey) {
