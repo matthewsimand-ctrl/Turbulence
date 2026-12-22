@@ -1793,6 +1793,7 @@ function seatedPassenger(x, z, business, seed) {
 
 // Things that start locked and open later in the game. Each lock is a collider that can be switched off.
 const LOCKS = {};
+let closeCrewBunks = () => {}; // set by makeCrewRest: draws both bunk curtains once the crew go on their break
 function lockable(id, minX, maxX, minZ, maxZ, level, onOpen) {
   const c = { minX, maxX, minZ, maxZ, yMin: level[0], yMax: level[1], on: true };
   colliders.push(c);
@@ -2580,7 +2581,7 @@ function makeCrewRest() {
     g.fillText('↓ EXIT', w / 2, h / 2 + 2);
   }, 280, 100);
   wallSign('Crew rest exit sign', [cx + CS.x1 + 0.19, U + 1.32, (CS.z0 + CS.z1) / 2], [0.28, 0.10], exitDownTex, -Math.PI / 2);
-  wallSign('Crew rest hatch placard', [cx - 1.55, U + 1.62, rmZ1 - 0.048], [0.58, 0.15], signTexture('CREW REST  ·  PRIVATE', { bg: '#221b16', color: '#f3d58e', size: 42 }), Math.PI);
+  wallSign('Crew rest hatch placard', [cx - 1.55, U + 2.02, rmZ1 - 0.048], [0.58, 0.15], signTexture('CREW REST  ·  PRIVATE', { bg: '#221b16', color: '#f3d58e', size: 42 }), Math.PI);
   wallSign('Crew rest outside placard', [cx - 1.65, U + 1.72, rmZ1 + 0.048], [0.54, 0.14], signTexture('CREW REST  ·  CREW ONLY', { bg: '#221b16', color: '#f3d58e', size: 38 }), 0);
 
   // --- ROUNDED BRUSHED-ALUMINUM HATCH COAMING, SAFETY LED & TUBULAR GRAB RAIL ---
@@ -2634,34 +2635,10 @@ function makeCrewRest() {
   // Wall-mounted light-grey crew interphone handset with helical coiled cord
   addCrewInterphone(rmX1 - 0.05, U + 1.48, (CS.z0 + CS.z1) / 2 - 0.14, -Math.PI / 2, 'Crew rest interphone');
 
-  // --- PORT ROUNDED CREAM-LAMINATE BUNK ALCOVE FACING THE HATCH (+X), flush against the curved hull wall ---
-  const bZ0 = -26.86, bZ1 = -24.56, bZm = (bZ0 + bZ1) / 2, bLen = bZ1 - bZ0;
-  const bXOut = cx - 3.44, bXIn = cx - 2.30, bXm = (bXOut + bXIn) / 2, bW = bXIn - bXOut;
-  const bunkY = U + 0.86;
-  // Base cabinet extended into the lower hull curve so zero gap ever shows beneath the bunk
-  rbox('Port bunk base', [bW + 0.48, 0.84, bLen], [bXm - 0.24, U + 0.42, bZm], cream, 0.03);
-  rbox('Port bunk back wall', [0.08, 1.38, bLen], [bXOut + 0.02, bunkY + 0.68, bZm], material('#c2b8a8', 0.82, 0.02), 0.02);
-  rbox('Bunk maintenance panel', [0.02, 0.46, 0.30], [bXOut + 0.072, bunkY + 0.56, bZm + 0.14], material('#b3a99a', 0.72, 0.04), 0.08);
-  // Contoured end bulkheads closing the bunk alcove seamlessly into the curved hull
-  for (const bz of [bZ0, bZ1]) curvedCrossWall(bz, rmX0, bXIn + 0.04, U, 2.36, cream, UPPER, 'Port bunk end');
-  // Rounded cream-laminate surround frame with a wide rounded-corner opening facing the hatch
-  const bFrame = new THREE.Shape();
-  bFrame.moveTo(0, 0); bFrame.lineTo(bLen, 0); bFrame.lineTo(bLen, 1.24); bFrame.lineTo(0, 1.24); bFrame.closePath();
-  const bfHole = new THREE.Path();
-  const br = 0.16, bx0 = 0.10, bx1 = bLen - 0.10, by0 = 0.06, by1 = 1.14;
-  bfHole.moveTo(bx0 + br, by0);
-  bfHole.lineTo(bx1 - br, by0); bfHole.quadraticCurveTo(bx1, by0, bx1, by0 + br);
-  bfHole.lineTo(bx1, by1 - br); bfHole.quadraticCurveTo(bx1, by1, bx1 - br, by1);
-  bfHole.lineTo(bx0 + br, by1); bfHole.quadraticCurveTo(bx0, by1, bx0, by1 - br);
-  bfHole.lineTo(bx0, by0 + br); bfHole.quadraticCurveTo(bx0, by0, bx0 + br, by0);
-  bFrame.holes.push(bfHole);
-  const bfGeo = new THREE.ExtrudeGeometry(bFrame, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.015, bevelSegments: 3 });
-  bfGeo.rotateY(Math.PI / 2);
-  const surround = new THREE.Mesh(bfGeo, cream);
-  surround.name = 'Port bunk surround'; surround.position.set(bXIn - 0.045, bunkY, bZ1); world.add(surround);
-
-  // Crisp white fitted sheet, diagonal-stripe navy pillow + spare pillow, folded navy blanket with silver buckle strap
-  rbox('Port bunk mattress', [bW - 0.08, 0.14, bLen - 0.16], [bXm + 0.02, bunkY + 0.08, bZm], material('#f4f3ef', 0.9, 0), 0.04);
+  // --- TWO PORT CREAM-LAMINATE BUNK ALCOVES against the curved hull, facing the room (+X) ---
+  // The main bunk sits alongside the hatch, set outboard so the ladder tops out onto a strip of floor in front of its
+  // curtain (not into its frame); a smaller, lower bunk fills the space aft of it. After puzzle 5 the crew are resting:
+  // both curtains are drawn (closeCrewBunks).
   const pillowTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#ece9e2'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#1b2b4a';
@@ -2669,25 +2646,71 @@ function makeCrewRest() {
     g.beginPath(); g.moveTo(w * 0.35, h); g.lineTo(w, h * 0.25); g.lineTo(w, h); g.closePath(); g.fill();
     g.strokeStyle = '#6d82a8'; g.lineWidth = 14; g.beginPath(); g.moveTo(w * 0.1, h * 0.85); g.lineTo(w * 0.92, h * 0.12); g.stroke();
   }, 256, 192);
-  rbox('Port bunk pillow', [0.38, 0.18, 0.44], [bXm - 0.12, bunkY + 0.23, bZ0 + 0.38], new THREE.MeshStandardMaterial({ map: pillowTex, roughness: 0.88 }), 0.06).rotation.z = -0.26;
-  rbox('Port bunk spare pillow', [0.34, 0.13, 0.34], [bXm + 0.18, bunkY + 0.21, bZ0 + 0.34], material('#273b63', 0.9, 0), 0.05).rotation.z = -0.22;
-  rbox('Port bunk blanket', [0.38, 0.10, 0.32], [bXm + 0.02, bunkY + 0.20, bZm + 0.18], material('#1d2e52', 0.9, 0), 0.03);
-  rbox('Port bunk throw', [bW - 0.22, 0.045, 0.56], [bXm + 0.02, bunkY + 0.165, bZ1 - 0.44], material('#2a3f66', 0.92, 0), 0.02);
-  box('Port blanket belt', [bW - 0.14, 0.015, 0.055], [bXm + 0.02, bunkY + 0.255, bZm + 0.18], beltMat, { cast: false });
-  box('Port blanket buckle', [0.075, 0.02, 0.062], [bXm + 0.06, bunkY + 0.258, bZm + 0.18], M.chrome, { cast: false });
-  // Recessed service cubby, reading lamp sconce, AC/USB outlet plate & digital clock inside bunk head end
-  rbox('Bunk service cubby', [0.06, 0.26, 0.32], [bXOut + 0.09, bunkY + 0.68, bZ0 + 0.68], cream, 0.016);
-  rbox('Bunk power plate', [0.02, 0.12, 0.14], [bXOut + 0.075, bunkY + 0.42, bZ0 + 0.68], material('#282e37', 0.4, 0.3), 0.008);
-  box('Bunk USB LED', [0.008, 0.012, 0.018], [bXOut + 0.088, bunkY + 0.44, bZ0 + 0.65], material('#130', 0.3, 0, '#4aff95', 1.4), { cast: false });
-  box('Bunk call button', [0.008, 0.026, 0.026], [bXOut + 0.088, bunkY + 0.42, bZ0 + 0.72], material('#320', 0.3, 0, '#ffae3b', 1.3), { cast: false });
-  rbox('Bunk reading light', [0.08, 0.045, 0.12], [bXOut + 0.10, bunkY + 0.90, bZ0 + 0.42], bunkLightMat, 0.012);
+  const pillowMat = new THREE.MeshStandardMaterial({ map: pillowTex, roughness: 0.88 });
   const clockTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#0e1722'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#9fe2ff'; g.font = '700 48px Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('02:47', w / 2, h / 2);
   }, 180, 72);
+  const sheet = material('#f4f3ef', 0.9, 0), backMat = material('#c2b8a8', 0.82, 0.02), navy = material('#1d2e52', 0.9, 0);
+  const closedCurtains = [];
+  function crewBunk(name, bZ0, bZ1, bXOut, bXIn, bunkY, openH) {
+    const bZm = (bZ0 + bZ1) / 2, bLen = bZ1 - bZ0, bXm = (bXOut + bXIn) / 2, bW = bXIn - bXOut, baseH = bunkY - U;
+    // Base cabinet carried into the lower hull curve so no gap shows beneath the bunk
+    rbox(`${name} base`, [bW + 0.48, baseH - 0.02, bLen], [bXm - 0.24, U + baseH / 2, bZm], cream, 0.03);
+    rbox(`${name} back wall`, [0.08, openH + 0.12, bLen], [bXOut + 0.02, bunkY + (openH + 0.12) / 2, bZm], backMat, 0.02);
+    // Contoured end bulkheads closing the alcove into the curved hull
+    for (const bz of [bZ0, bZ1]) curvedCrossWall(bz, rmX0, bXIn + 0.04, U, baseH + openH + 0.24, cream, UPPER, `${name} end`);
+    // Rounded surround frame with a wide rounded-corner opening facing the room
+    const fr = new THREE.Shape();
+    fr.moveTo(0, 0); fr.lineTo(bLen, 0); fr.lineTo(bLen, openH); fr.lineTo(0, openH); fr.closePath();
+    const hole = new THREE.Path(), br = 0.16, x0 = 0.10, x1 = bLen - 0.10, y0 = 0.06, y1 = openH - 0.10;
+    hole.moveTo(x0 + br, y0);
+    hole.lineTo(x1 - br, y0); hole.quadraticCurveTo(x1, y0, x1, y0 + br);
+    hole.lineTo(x1, y1 - br); hole.quadraticCurveTo(x1, y1, x1 - br, y1);
+    hole.lineTo(x0 + br, y1); hole.quadraticCurveTo(x0, y1, x0, y1 - br);
+    hole.lineTo(x0, y0 + br); hole.quadraticCurveTo(x0, y0, x0 + br, y0);
+    fr.holes.push(hole);
+    const frGeo = new THREE.ExtrudeGeometry(fr, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.015, bevelSegments: 3 });
+    frGeo.rotateY(Math.PI / 2);
+    const surround = new THREE.Mesh(frGeo, cream);
+    surround.name = `${name} surround`; surround.position.set(bXIn - 0.045, bunkY, bZ1); world.add(surround);
+    // Fitted sheet, striped pillow, folded navy blanket with a buckled strap
+    rbox(`${name} mattress`, [bW - 0.08, 0.14, bLen - 0.16], [bXm + 0.02, bunkY + 0.08, bZm], sheet, 0.04);
+    rbox(`${name} pillow`, [0.36, 0.17, 0.42], [bXm - 0.1, bunkY + 0.22, bZ0 + 0.36], pillowMat, 0.06).rotation.z = -0.26;
+    rbox(`${name} blanket`, [0.36, 0.10, 0.30], [bXm + 0.02, bunkY + 0.20, bZm + 0.14], navy, 0.03);
+    rbox(`${name} throw`, [bW - 0.22, 0.045, 0.5], [bXm + 0.02, bunkY + 0.165, bZ1 - 0.4], material('#2a3f66', 0.92, 0), 0.02);
+    box(`${name} blanket belt`, [bW - 0.14, 0.015, 0.055], [bXm + 0.02, bunkY + 0.255, bZm + 0.14], beltMat, { cast: false });
+    // Reading light and call button at the head end
+    rbox(`${name} reading light`, [0.08, 0.045, 0.12], [bXOut + 0.10, bunkY + openH - 0.32, bZ0 + 0.42], bunkLightMat, 0.012);
+    box(`${name} call button`, [0.008, 0.026, 0.026], [bXOut + 0.068, bunkY + 0.42, bZ0 + 0.72], material('#320', 0.3, 0, '#ffae3b', 1.3), { cast: false });
+    // Pleated curtains tied back at both ends, under a valance
+    box(`${name} curtain valance`, [0.06, 0.08, bLen - 0.24], [bXIn - 0.06, bunkY + openH - 0.15, bZm], curtainGrey, { cast: false });
+    const pleated = (w, h) => { const geo = new THREE.PlaneGeometry(w, h, Math.max(6, Math.round(w * 40)), 5), pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin((pos.getX(i) + w / 2) / 0.05 * Math.PI) * 0.03); geo.computeVertexNormals(); return geo; };
+    for (const cz of [bZ0 + 0.26, bZ1 - 0.26]) {
+      const cur = new THREE.Mesh(pleated(0.3, openH - 0.22), curtainGrey); cur.name = `${name} curtain`;
+      cur.rotation.y = Math.PI / 2; cur.position.set(bXIn - 0.07, bunkY + openH / 2 - 0.03, cz); world.add(cur);
+      rbox('Curtain red tie', [0.055, 0.042, 0.28], [bXIn - 0.055, bunkY + openH * 0.34, cz], redStrap, 0.012);
+    }
+    // Drawn shut while the crew sleep (hidden until then)
+    const shut = new THREE.Mesh(pleated(bLen - 0.26, openH - 0.2), curtainGrey); shut.name = `${name} curtain (drawn)`;
+    shut.rotation.y = Math.PI / 2; shut.position.set(bXIn - 0.035, bunkY + openH / 2 - 0.04, bZm); shut.visible = false; shut.userData.noBatch = true; world.add(shut);
+    closedCurtains.push(shut);
+    block(rmX0, bXIn + 0.04, bZ0 - 0.04, bZ1 + 0.04, ...UPPER);
+    return { bXm, bZm };
+  }
+  const bZ0 = -26.86, bZ1 = -24.56, bXOut = cx - 3.62, bXIn = cx - 2.62, bunkY = U + 0.86;
+  crewBunk('Port bunk', bZ0, bZ1, bXOut, bXIn, bunkY, 1.24);
+  // Head-end cubby, power plate and clock in the main bunk
+  rbox('Bunk service cubby', [0.06, 0.26, 0.32], [bXOut + 0.09, bunkY + 0.68, bZ0 + 0.68], cream, 0.016);
+  rbox('Bunk power plate', [0.02, 0.12, 0.14], [bXOut + 0.075, bunkY + 0.42, bZ0 + 0.98], material('#282e37', 0.4, 0.3), 0.008);
+  box('Bunk USB LED', [0.008, 0.012, 0.018], [bXOut + 0.088, bunkY + 0.44, bZ0 + 0.95], material('#130', 0.3, 0, '#4aff95', 1.4), { cast: false });
   wallSign('Bunk clock', [bXOut + 0.095, bunkY + 0.72, bZ0 + 0.32], [0.16, 0.065], clockTex, Math.PI / 2);
-  // Small curved grab bar along the bunk lip for climbing up from the corner steps
+  // Two recessed toe steps in the main bunk's base (no step sticking out into the room) and a grab handle on its lip
+  for (const [y, dz] of [[0.26, 0], [0.56, 0.08]]) {
+    box('Bunk toe step recess', [0.03, 0.12, 0.34], [bXIn + 0.003, U + y, bZ1 - 0.36 - dz], slate, { cast: false });
+    box('Bunk toe step tread', [0.04, 0.014, 0.34], [bXIn + 0.01, U + y - 0.055, bZ1 - 0.36 - dz], stepStripeMat, { cast: false });
+  }
   const lipGrab = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
     new THREE.Vector3(bXIn + 0.02, bunkY + 0.04, bZ1 - 0.42),
     new THREE.Vector3(bXIn + 0.09, bunkY + 0.12, bZ1 - 0.42),
@@ -2695,22 +2718,9 @@ function makeCrewRest() {
     new THREE.Vector3(bXIn + 0.02, bunkY + 0.04, bZ1 - 0.18),
   ]), 14, 0.014, 8, false), railSteel);
   lipGrab.name = 'Bunk lip grab handle'; world.add(lipGrab);
-
-  // Pleated slate-blue curtains tied back with red straps on both ends + curtain valance strip across the top
-  box('Curtain valance', [0.06, 0.08, bLen - 0.24], [bXIn - 0.06, bunkY + 1.09, bZm], curtainGrey, { cast: false });
-  for (const cz of [bZ0 + 0.26, bZ1 - 0.26]) {
-    const cw = 0.30, ch = 1.02, geo = new THREE.PlaneGeometry(cw, ch, 12, 5), pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin((pos.getX(i) + cw / 2) / cw * Math.PI * 6) * 0.032);
-    geo.computeVertexNormals();
-    const cur = new THREE.Mesh(geo, curtainGrey); cur.name = 'Port bunk curtain';
-    cur.rotation.y = Math.PI / 2; cur.position.set(bXIn - 0.07, bunkY + 0.59, cz); world.add(cur);
-    rbox('Curtain red tie', [0.055, 0.042, 0.28], [bXIn - 0.055, bunkY + 0.42, cz], redStrap, 0.012);
-  }
-  // Two striped dark carpeted corner steps tucked beside the hatch leading up toward the bunk
-  rbox('Corner step low', [0.36, 0.28, 0.72], [bXIn + 0.18, U + 0.14, bZ1 - 0.38], stepStripeMat, 0.02);
-  rbox('Corner step high', [0.22, 0.56, 0.64], [bXIn + 0.11, U + 0.28, bZ1 - 0.34], stepStripeMat, 0.02);
-  block(rmX0, bXIn + 0.04, bZ0 - 0.04, bZ1 + 0.04, ...UPPER);
-  block(bXIn, bXIn + 0.36, bZ1 - 0.74, bZ1, ...UPPER);
+  // The second, smaller bunk aft of it: shorter, lower and no steps needed
+  crewBunk('Aft bunk', bZ1, rmZ1 - 0.08, bXOut, bXIn, U + 0.5, 1.0);
+  closeCrewBunks = () => { for (const c of closedCurtains) c.visible = true; };
 
   // BUNK OCCUPANCY placard on the aft end panel facing the room
   const occTex = canvasTexture((g, w, h) => {
@@ -2719,7 +2729,7 @@ function makeCrewRest() {
     g.strokeStyle = '#333840'; g.lineWidth = 4; g.strokeRect(20, 62, w - 40, h - 82);
     g.font = '700 44px "Segoe UI", Arial, sans-serif'; g.fillText('1 · 2  [PORT]', 42, 130); g.fillText('OFF-DUTY ONLY', 42, 195);
   }, 340, 240);
-  wallSign('Bunk occupancy chart', [bXIn - 0.04, U + 1.48, bZ1 + 0.056], [0.28, 0.2], occTex, 0);
+  wallSign('Bunk occupancy chart', [rmX1 - 0.05, U + 1.5, -24.1], [0.28, 0.2], occTex, -Math.PI / 2);
 
   // Rich Crew Rest safety equipment station along solid aft wall (z = rmZ1 - 0.06, NO doorway!)
   const aftWallZ = rmZ1 - 0.065;
@@ -3105,7 +3115,7 @@ function makeCrewStairs() {
   const leafShift = new THREE.Group(); leafShift.position.x = -0.019; hinge.add(leafShift);
   const leaf = rbox('Crew stair door', [0.042, 2.0, doorLen], [0, 1.0, -doorLen / 2], cabinMat.lavDoor, 0.006, leafShift);
   box('Door handle', [0.04, 0.03, 0.14], [0.04, 1.0, -doorLen + 0.12], M.chrome, { parent: leafShift, cast: false });
-  remark(leaf, 'Try the crew door', [null, 'Locked. Crew only.'], 'rattle');
+  remark(leaf, 'Try the crew door', () => [null, crewResting ? 'Locked. The crew have gone up for their break.' : 'Locked. Crew only.'], 'rattle');
   lockable('crewStair', innerX - 0.1, innerX + 0.06, zDoor0, zDoor1, MAIN, () => { hinge.rotation.y = -Math.PI * 0.95; leaf.userData.kind = null; });
   { const deck = LOCKS.upperDeck, openDeck = deck.open; deck.open = () => { openDeck(); LOCKS.crewStair.open(); }; }
   wallSign('Crew stair sign', [innerX + 0.045, 2.34, (zDoor0 + zDoor1) / 2], [0.68, 0.19], signTexture('CREW REST  ↑', { bg: '#221b16', color: '#f3d58e', size: 62 }), Math.PI / 2);
@@ -6328,11 +6338,16 @@ function startCabinService() {
   });
 }
 const _sv = new THREE.Vector3(), _sd = new THREE.Vector3();
-function outOfSight(o) { o.getWorldPosition(_sv).sub(camera.getWorldPosition(_sd)); const d = _sv.length(); return d > 5 && _sv.normalize().dot(camera.getWorldDirection(_sd)) < 0.2; }
+function outOfSight(o, far = 5) { o.getWorldPosition(_sv).sub(camera.getWorldPosition(_sd)); const d = _sv.length(); return d > far && _sv.normalize().dot(camera.getWorldDirection(_sd)) < 0.2; }
 function updateService(now) {
   for (const s of SERVICE) {
     if (s.gone) continue;
-    if (crewResting && outOfSight(s.p)) { s.gone = true; s.p.visible = s.cart.visible = false; s.col.on = false; continue; }
+    if (crewResting && (outOfSight(s.p) || s.z < -15.65 && outOfSight(s.p, 2.5))) { // off up the crew ladder (the door stays locked to you)
+      s.gone = true; s.p.visible = s.cart.visible = false; s.col.on = false;
+      if (SERVICE.every(o => o.gone)) { playRattle(); setTimeout(() => noiseBurst(0.25, 0.08, 300), 500); }
+      continue;
+    }
+    if (crewResting) { s.dir = s.face = -1; s.pause = Math.min(s.pause, 0.4); } // packing up: straight back to the front of the cabin
     const dt = Math.min(0.05, (now - s.last) / 1000); s.last = now;
     const cartZ = s.z + s.face * 0.62; // the cart is on the side the attendant faces
     // keep clear of the player: wait while you're close in the same aisle
@@ -6341,8 +6356,9 @@ function updateService(now) {
     else if (!near) {
       const before = Math.floor((s.z + 16) / 1.6);
       s.z += s.dir * 0.4 * dt;
-      if (Math.floor((s.z + 16) / 1.6) !== before) s.pause = 2.5 + Math.random() * 2; // serve each row
-      if (s.z > -6.4 && s.dir > 0 || s.z < -15.7 && s.dir < 0) { s.dir *= -1; s.pause = 3; }
+      if (!crewResting && Math.floor((s.z + 16) / 1.6) !== before) s.pause = 2.5 + Math.random() * 2; // serve each row
+      if (crewResting) s.z = Math.max(s.z, -15.7); // wait at the front until you look away
+      else if (s.z > -6.4 && s.dir > 0 || s.z < -15.7 && s.dir < 0) { s.dir *= -1; s.pause = 3; }
     }
     const walking = s.pause <= 0 && !near;
     s.p.position.set(s.x, 0, s.z);
@@ -7004,7 +7020,7 @@ function mealServed(seat, tray, done) {
   else if (seat === '6B') showCaption(...LINES.served6B, 5000);
   else showCaption(...LINES.served4B, 6000);
   if (!done) return;
-  crewResting = true;
+  crewResting = true; closeCrewBunks();
   setTimeout(() => {
     playVoice(); showCaption(...LINES.boardClear, 7000);
     if (PUZZLE5_NEXT.unlock) LOCKS[PUZZLE5_NEXT.unlock]?.open?.();
