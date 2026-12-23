@@ -238,6 +238,47 @@ function bend(p, bone, ax, ay, az, a) {
   bone.updateMatrixWorld(true);
 }
 const ease = k => k * k * (3 - 2 * k);
+// Brace: both palms flat on the back of the head, fingers over the crown, elbows forward and out. The arms are solved
+// to the head of each body (two-bone IK from the avatar's own arm lengths), so every build ends up with hands on, not above.
+export const PALM = { L: 1, R: 1 }; // which way the hand's local Y faces the palm, per side
+const _sh = new THREE.Vector3(), _el = new THREE.Vector3(), _wr = new THREE.Vector3(), _hd = new THREE.Vector3(), _up = new THREE.Vector3(), _bk = new THREE.Vector3(),
+  _sd = new THREE.Vector3(), _fw = new THREE.Vector3(), _tg = new THREE.Vector3(), _u2 = new THREE.Vector3(), _pl = new THREE.Vector3(), _e2 = new THREE.Vector3(), _qi = new THREE.Quaternion(), _pn = new THREE.Vector3(), _ha = new THREE.Vector3();
+function braceHands(p, b, w) {
+  if (!b.Head || !b.Neck) return;
+  p.getWorldQuaternion(_qi).invert(); // world -> the person's own space
+  const toLocal = v => v.applyQuaternion(_qi);
+  b.Head.getWorldPosition(_hd); b.Neck.getWorldPosition(_up);
+  _up.subVectors(_hd, _up).normalize(); toLocal(_up);                   // up the head, crown-wards (the head bone's own child is a face bone)
+  _bk.set(0, 0.6, -1).addScaledVector(_up, -_up.y * 0.6 + _up.z).normalize(); // back of the head: straight back when upright, straight up when folded flat
+  _sd.crossVectors(_up, _bk).normalize();                               // the person's left, across the head
+  if (_sd.x < 0) _sd.negate();
+  for (const [s, sx] of [['L', 1], ['R', -1]]) {
+    const upper = b[`${s}_UpperArm`], lower = b[`${s}_Forearm`], hand = b[`${s}_Hand`]; if (!upper || !lower || !hand) continue;
+    upper.getWorldPosition(_sh); lower.getWorldPosition(_el); hand.getWorldPosition(_wr);
+    const a = _sh.distanceTo(_el), c = _el.distanceTo(_wr);
+    // wrist just behind and to the side of the crown, so the palm lies on the skull and the fingers reach over it
+    _tg.copy(_hd).sub(_sh); toLocal(_tg);
+    _tg.addScaledVector(_up, 0.15).addScaledVector(_bk, 0.1).addScaledVector(_sd, sx * 0.075);
+    const d = Math.min(_tg.length(), (a + c) * 0.999); _tg.setLength(d);
+    const along = (a * a - c * c + d * d) / (2 * d), off = Math.sqrt(Math.max(0, a * a - along * along));
+    _u2.copy(_tg).normalize(); _pl.set(sx * 0.9, -0.35, 0.6); _pl.addScaledVector(_u2, -_pl.dot(_u2)).normalize(); // elbows out, forward and down
+    _e2.copy(_u2).multiplyScalar(along).addScaledVector(_pl, off);
+    aim(p, upper, _e2.x, _e2.y, _e2.z, w);
+    aim(p, lower, _tg.x - _e2.x, _tg.y - _e2.y, _tg.z - _e2.z, w);
+    // fingers across the crown, towards the other hand
+    _ha.copy(_up).multiplyScalar(0.55).addScaledVector(_sd, -sx * 0.8).addScaledVector(_bk, -0.15).normalize();
+    aim(p, hand, _ha.x, _ha.y, _ha.z, w);
+    // roll the hand about its length so the palm faces the head
+    hand.getWorldQuaternion(_q); p.getWorldQuaternion(_qp);
+    const ax = _a.copy(axisOf(hand)).applyQuaternion(_q).normalize();
+    const pn = _pn.set(0, PALM[s], 0).applyQuaternion(_q); pn.addScaledVector(ax, -pn.dot(ax)).normalize();
+    const want = _d.copy(_bk).negate().applyQuaternion(_qp); want.addScaledVector(ax, -want.dot(ax)).normalize();
+    const ang = Math.atan2(_ax.crossVectors(pn, want).dot(ax), pn.dot(want));
+    _qd.setFromAxisAngle(ax, ang * w).multiply(_q); hand.parent.getWorldQuaternion(_qp).invert(); hand.quaternion.copy(_qd.premultiply(_qp)); hand.updateMatrixWorld(true);
+    curl(p, 0.18 * w, s, [1, 2, 3, 4]); // fingers relaxed, following the skull
+  }
+}
+
 export const FINGER_CURL = { axis: new THREE.Vector3(0, 0, 1), sign: 1 };
 const _fq = new THREE.Quaternion();
 // Fold the right hand's middle, ring and little fingers, leaving the index finger straight
@@ -270,7 +311,7 @@ function pose(p, now) {
   if (u.seated && u.brace > 0 && !u.opts.feetUp) { // the brace position: folded forward, head down, hands over the head (0 to 1)
     const w = ease(Math.min(1, u.brace));
     bend(p, b.Spine1, 1, 0, 0, 0.45 * w); bend(p, b.Spine2, 1, 0, 0, 0.4 * w); bend(p, b.Neck, 1, 0, 0, 0.35 * w);
-    for (const [s, sx] of [['L', 1], ['R', -1]]) { aim(p, b[`${s}_UpperArm`], sx * 0.3, 0.15, 1, w); aim(p, b[`${s}_Forearm`], -sx * 0.8, 0.5, -0.1, w); }
+    braceHands(p, b, ease(Math.min(1, u.brace / 0.25))); // hands stay on the head as they sit back up, and only drop at the very end
   }
   if (u.carry) poseCarry(p, carryBones(p), aim, (_, side, w) => curl(p, w, side, [1, 2, 3, 4])); // carrying something in both hands: see carry.js
   else if (u.holding && u.walking) { // hands forward on a trolley handle or round a carried case
