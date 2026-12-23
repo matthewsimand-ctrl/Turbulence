@@ -1,6 +1,6 @@
 // The secured consignment (Act I foreshadowing). A short film as you walk down the jet bridge:
 //  1. From the jet bridge you see an armoured security van coming up the service road (main.js turns your head).
-//  2. The film cuts to the apron (SHOTS): the van backs up to a container loader standing at EV-312's aft hold door.
+//  2. The film cuts to the apron (SHOTS): the van backs up to a container loader standing at V-312's aft hold door.
 //  3. Under the eyes of two guards, four locked and sealed steel crates roll from the van onto the loader; an escort
 //     sets a fifth piece, a sealed aluminium case, beside them. The platform lifts, all five roll into the hold, and
 //     the hold door closes. Both vehicles leave once you are back on the jet bridge.
