@@ -301,9 +301,9 @@ function play(p, name, fade = 0.35, once = false) {
   u.current.fadeOut(fade); u.current = next;
 }
 
-// Call every frame
+// Call every frame. hidden(position), if given, says who is out of sight behind a floor or a drawn curtain.
 const _cam = new THREE.Vector3(), _pp = new THREE.Vector3(), _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _ball = new THREE.Sphere(new THREE.Vector3(), 1.4);
-export function updatePeople(dt, now, camera) {
+export function updatePeople(dt, now, camera, hidden) {
   camera.getWorldPosition(_cam); // (also brings the camera's matrices up to date)
   _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert()));
   for (const p of PEOPLE) {
@@ -311,7 +311,7 @@ export function updatePeople(dt, now, camera) {
     p.getWorldPosition(_pp);
     const d2 = _pp.distanceToSquared(_cam);
     _ball.center.copy(_pp); _ball.center.y += 0.9;
-    const inView = _frustum.intersectsSphere(_ball);
+    const inView = _frustum.intersectsSphere(_ball) && !hidden?.(_pp);
     u.model.visible = inView || !u.lastAnim; // out of view: not drawn at all (three can't cull skinned meshes cheaply)
     if (u.lastAnim && (d2 > 22 * 22 || !inView)) continue; // nobody to see them: skip (after a first pose)
     // Seated passengers move slowly: update them at ~20 Hz, and the far ones at ~8 Hz

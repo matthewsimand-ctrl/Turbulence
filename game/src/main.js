@@ -6853,9 +6853,20 @@ const caption = document.createElement('div'); caption.id = 'caption'; caption.h
 let captionUntil = 0, greeted = false, greetedAt = 0;
 const storyBeats = {}, _crewPos = new THREE.Vector3(), _camPos = new THREE.Vector3();
 function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; clearHeldStrip(); }
+// Who can't be seen from where you stand, so they are neither drawn nor posed. Upstairs, the main deck only shows through the
+// stairwell, from its front half; on the main deck, the Economy curtains hide each cabin from the other until they open.
+// On the stairs, or outside the aircraft, everyone counts as visible.
+const _pvCam = new THREE.Vector3(), _pvAt = new THREE.Vector3(); let pvDeck = null;
+function personHidden(at) {
+  if (pvDeck === null) return false;
+  toCabinSpace(_pvAt.copy(at)); if (_pvAt.y > AC.upperY - 0.5) return false;
+  return pvDeck === 1 ? _pvCam.z > -11 : LOCKS.economy.collider.on && (_pvAt.z > -2.86) !== (_pvCam.z > -2.86);
+}
 let peopleLast = performance.now();
 function animatePeople(now) {
-  updatePeople(Math.min(0.05, (now - peopleLast) / 1000), now, camera); peopleLast = now;
+  camera.getWorldPosition(_pvCam); toCabinSpace(_pvCam);
+  pvDeck = Math.abs(_pvCam.x - AC.x) > 4 ? null : _pvCam.y > AC.upperY + 1.2 ? 1 : _pvCam.y < 2.2 && _pvCam.y > 0 ? 0 : null;
+  updatePeople(Math.min(0.05, (now - peopleLast) / 1000), now, camera, personHidden); peopleLast = now;
   if (captionUntil && now > captionUntil) { caption.hidden = true; captionUntil = 0; }
   // The attendant greets you as you step aboard
   const fa = scene.userData.attendant;
