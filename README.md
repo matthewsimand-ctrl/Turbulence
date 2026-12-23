@@ -29,7 +29,7 @@ Open the `.blend` file with Blender 5.3 or later. The render output path is rela
 
 ## Puzzle snapshot
 
-The boarding pass for flight EV-312 has a blank seat, and the gate agent blocks boarding until the player names it. Clues around the gate give four preferences (Business, window, no neighbour, third row from a lavatory), and the seat map on a totem at the gate narrows them to seat 5D. Wrong answers get a hint about the rule they break. See `design/escape-flow-whiteboard.md` for details.
+The boarding pass for flight V-312 has a blank seat, and the gate agent blocks boarding until the player names it. Clues around the gate give four preferences (Business, window, no neighbour, third row from a lavatory), and the seat map on a totem at the gate narrows them to seat 5D. Wrong answers get a hint about the rule they break. See `design/escape-flow-whiteboard.md` for details.
 
 ## Git notes
 
