@@ -47,7 +47,7 @@ export const DOCS = {
   // --- overhead bin above 5D ---
   gloveTag: {
     cat: 'Unexplained', title: 'Bag tag stub, EV-311', where: 'Overhead bin above 5D, through a pair of gloves',
-    spec: { style: 'tag', label: 'CABIN', dest: 'YYZ', flight: 'EV-311', lines: ['EV-311 · 17 DEC', 'HND → YYZ', 'SEAT 5D  ·  CABIN BAG'], number: '0 EV 311 198', torn: true },
+    spec: { style: 'tag', label: 'CABIN', dest: 'YYZ', flight: 'EV-311', lines: ['EV-311 · 17 DEC', 'HND → YYZ', 'SEAT 5D  ·  CABIN BAG'], number: '0 EV 311 135', torn: true },
   },
   recording: {
     cat: 'Unexplained', title: 'Saved recording, headphones', where: 'Your headphones (seat-back screen, CH 08)',
@@ -112,7 +112,7 @@ export const LINES = {
   // each says the one thing that picks out their docket (mealOrders.js), and never lists the tray
   guest1C: ['Passenger, 1C', 'Still waiting on my vegetarian meal. I\'m working all the way to Tokyo, so I can\'t afford to nod off.'],
   guest6B: ['Passenger, 6B', 'Sorry to chase. I asked for whatever M. Vale had in 5D on last night\'s flight. Just not the same drink.'],
-  guest4B: ['Passenger, 4B', 'I saw 6B ring for dinner. I rang ten minutes after that, and I\'ve been waiting since. It\'s been a long stretch over the water.'],
+  guest4B: ['Passenger, 4B', 'I saw 6B ring for dinner. I rang ten minutes after that, and I\'ve been waiting since. It\'s going to be a long stretch over the water.'],
   served1C: ['Passenger, 1C', 'Oh, lovely — the risotto. Thank you so much.'],
   served6B: ['Passenger, 6B', 'Miso salmon, just like last night. You have a good memory.'],
   served4B: ['Passenger, 4B', 'Appreciate it. Been looking forward to that coffee.'],

@@ -70,14 +70,13 @@ export function routePoint(k) { // k = 0 at Toronto, 1 at Tokyo (Catmull-Rom)
   return [0, 1].map(a => 0.5 * (2 * p1[a] + (p2[a] - p0[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t * t + (3 * p1[a] - p0[a] - 3 * p2[a] + p3[a]) * t * t * t));
 }
 
-// The track actually flown: on the route until DRIFT, then easing away from it so that it passes exactly through the
+// The track actually flown: easing away from the route from the start, so that it passes exactly through the
 // position on the data panel. Returns { k, point }, where k is how far along the route the aircraft is.
-const DRIFT = 0.35;
 export function actualTrack(lon, lat) {
   const here = project(lon, lat); let k = 0, best = Infinity;
   for (let i = 0; i <= 1000; i++) { const [x, y] = routePoint(i / 1000), d = Math.hypot(x - here[0], y - here[1]); if (d < best) { best = d; k = i / 1000; } }
   const at = routePoint(k), off = [here[0] - at[0], here[1] - at[1]];
-  return { k, point(q) { const [x, y] = routePoint(q), e = (Math.max(0, q - DRIFT) / (k - DRIFT)) ** 2; return [x + off[0] * e, y + off[1] * e]; } };
+  return { k, point(q) { const [x, y] = routePoint(q), e = (q / k) ** 2; return [x + off[0] * e, y + off[1] * e]; } };
 }
 
 export function drawLand(g) {
