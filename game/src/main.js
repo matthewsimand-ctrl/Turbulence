@@ -73,7 +73,7 @@ const journalHud = document.querySelector('#journalHud');
 const journalBadge = document.querySelector('#journalBadge');
 const journal = createJournal({
   categories: CATEGORIES,
-  onOpen: () => { controls.unlock(); hideInspect(); pocketTicket(); },
+  onOpen: () => { learn.journal = false; controls.unlock(); hideInspect(); },
   onClose: ({ free }) => { if (!free) resumeLook(); },
   onChange: ({ unread }) => {
     if (!journalBadge) return;
@@ -96,8 +96,8 @@ const colliders = [];
 
 // Game state
 let target = null, terminalActive = false, checkedIn = false, typedSeat = '', retryAt = 0, retrySecondsShown = 0;
-let agentLines = ['Gate 03 · EV-312', 'Speak to me to board.'];
-let inspecting = null;
+let agentLines = ['Gate 03 · V-312', 'Speak to me to board.'];
+let inspecting = null, pendingReveal = false; // the item held up; the gate doors waiting for the new pass to be put away
 let doorReveal = null, doorsOpening = false;
 
 // ---------------------------------------------------------------------------
@@ -213,7 +213,7 @@ function keep(note, tex) {
   if (!note) return false;
   const d = typeof note === 'string' ? { id: note, ...DOCS[note] } : note;
   const t = tex || docTex(d.id);
-  return journal.add(d.id || d.title, { cat: d.cat, title: d.title, where: d.where, canvas: t.image, silent: d.silent });
+  return journal.add(d.id || d.title, { cat: d.cat, title: d.title, where: d.where, canvas: t.image, silent: d.silent, open: () => takeOut(t) });
 }
 // Printed matter lying in the world (labels, covers, pages): lit like paper, so it sits in the scene instead of glowing
 function printed(name, pos, size, texture, rot = [0, 0, 0], parent = world) {
@@ -308,7 +308,7 @@ function drawBoardingPass(g, W, H, p) {
 }
 function boardingPassTexture(p) { return canvasTexture((g, w, h) => drawBoardingPass(g, w, h, p), 1100, 500); }
 function ticketTexture(seat) {
-  return boardingPassTexture({ name: 'M. VALE', flight: 'EV-312', date: '18 DEC', seat, from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'BUSINESS', footer: 'T  POCKET PASS' });
+  return boardingPassTexture({ name: 'M. VALE', flight: 'V-312', date: '18 DEC', seat, from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'BUSINESS' });
 }
 
 // Picture-only sticker: one bold aircraft window, as a modern die-cut vinyl sticker (flat colours, white cut line)
@@ -334,7 +334,7 @@ function seatChartTexture() {
   return canvasTexture((g, w, h) => {
     g.fillStyle = '#f7f8f6'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#132c5a'; g.fillRect(0, 0, w, 140);
-    g.fillStyle = '#ffffff'; g.font = '700 54px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312  SEAT MAP', 52, 90);
+    g.fillStyle = '#ffffff'; g.font = '700 54px "Segoe UI", Arial, sans-serif'; g.fillText('V-312  SEAT MAP', 52, 90);
     g.fillStyle = '#f3b234'; g.font = '600 26px "Segoe UI", Arial, sans-serif'; g.fillText('GATE 03 · LIVE AVAILABILITY', 54, 126);
     g.font = '24px "Segoe UI", Arial, sans-serif';
     g.fillStyle = '#2bb3a7'; g.fillRect(620, 160, 34, 26); g.fillStyle = '#1d3438'; g.fillText('OPEN', 662, 182);
@@ -1215,7 +1215,7 @@ function makeAircraftExterior() {
     const stab = sweptPlan([[0, 0], [side * 10.4, 4.2], [side * 10.4, 6.5], [0, 7.3]], 0.28, wingMat, 'Stabiliser');
     stab.rotation.x = Math.PI / 2; stab.position.set(ax, ay + 2.0, AC.tailZ + 6);
   }
-  // Fuselage titles above the upper-deck windows + aft registration marking EV-312
+  // Fuselage titles above the upper-deck windows + aft registration marking V-312
   const titles = canvasTexture((g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#13294f'; g.font = 'italic 800 150px "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('V-AIR', w / 2, h / 2 - 8);
@@ -1223,7 +1223,7 @@ function makeAircraftExterior() {
   }, 900, 220);
   const regTex = canvasTexture((g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#1d2d44'; g.font = '700 110px "DM Mono", Consolas, monospace';
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('C-GEVA', w / 2, h / 2);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('C-GVAI', w / 2, h / 2);
   }, 600, 160);
   for (const side of [-1, 1]) {
     const y = 5.1, sx = skinXOut(y), nx = side * sx / (R * R), ny = (y - ay) / (R * SY) ** 2, nl = Math.hypot(nx, ny);
@@ -1329,7 +1329,7 @@ function makeOutside() {
   for (let z = -60; z < 60; z += 6) box('Taxi line', [0.25, 0.01, 3], [-30, APRON_Y + 0.025, z], M.amber, { cast: false });
   box('Terminal facade below gate level', [0.4, -APRON_Y, 30], [-8.1, APRON_Y / 2, 0], M.offwhite);
 
-  // EV-312: a double-decker parked at the gate. Nose points -z; main deck floor is level with the terminal (y = 0).
+  // V-312: a double-decker parked at the gate. Nose points -z; main deck floor is level with the terminal (y = 0).
   makeAircraftExterior();
   // Distant skyline and control tower with calm red aviation obstruction beacons
   const obsMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.24, 0.18), toneMapped: false });
@@ -1461,7 +1461,7 @@ function makeGate() {
     g.fillStyle = '#0c1d3d'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234'; g.font = '700 300px "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('03', w / 2, h / 2 + 15);
   }, 512, 272));
-  const gateSign = plane('Gate departures monitor', [1.6, 3.55, -9.68], [2.6, 0.9], screenTexture('EV-312 · TOKYO', [{ text: 'Departs 20:40 · Now boarding', color: '#7fe3d8', size: 40 }, { text: 'Boarding pass with seat required', size: 30 }], { titleSize: 62 }));
+  const gateSign = plane('Gate departures monitor', [1.6, 3.55, -9.68], [2.6, 0.9], screenTexture('V-312 · TOKYO', [{ text: 'Departs 20:40 · Now boarding', color: '#7fe3d8', size: 40 }, { text: 'Boarding pass with seat required', size: 30 }], { titleSize: 62 }));
   box('Gate monitor bezel', [2.7, 1.0, 0.08], [1.6, 3.55, -9.73], M.black);
   scene.userData.gateSign = gateSign; gateSign.userData.noBatch = true;
 
@@ -1569,7 +1569,7 @@ function makeJetBridge() {
     // arrow pointing left (toward the aircraft)
     g.beginPath(); g.moveTo(70, h / 2 - 8); g.lineTo(170, h / 2 - 98); g.lineTo(170, h / 2 - 44); g.lineTo(290, h / 2 - 44); g.lineTo(290, h / 2 + 28); g.lineTo(170, h / 2 + 28); g.lineTo(170, h / 2 + 82); g.closePath(); g.fill();
     g.fillStyle = '#ffffff'; g.textBaseline = 'alphabetic'; g.font = '700 150px "Segoe UI", Arial, sans-serif'; g.fillText('TOKYO', 350, 180);
-    g.fillStyle = '#9fc4e8'; g.font = '600 66px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312  ·  Forward door  ·  Gate 03', 354, 268);
+    g.fillStyle = '#9fc4e8'; g.font = '600 66px "Segoe UI", Arial, sans-serif'; g.fillText('V-312  ·  Forward door  ·  Gate 03', 354, 268);
     g.fillStyle = '#f3b234'; g.font = '700 70px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('V-AIR', w - 50, 92);
   }, 2048, 552));
   plane('Jet bridge carpet arrow', [-4, 0.01, zTurn], [1.2, 0.5], canvasTexture((g, w, h) => {
@@ -2341,7 +2341,7 @@ function makeCockpit() {
   const cduTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#07120e'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#3cff8a'; g.font = '700 20px monospace';
-    g.fillText('EV-312   RTE 1', 10, 26); g.fillText('RJTT  FL360', 10, 52); g.fillText('M0.84  250KT', 10, 78);
+    g.fillText('V-312   RTE 1', 10, 26); g.fillText('RJTT  FL360', 10, 52); g.fillText('M0.84  250KT', 10, 78);
     g.fillStyle = '#1e242b'; g.fillRect(0, 92, w, h - 92);
     for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) {
       g.fillStyle = r === 0 ? '#3a4654' : '#cbd3dc'; g.fillRect(10 + c * 28, 102 + r * 20, 20, 14);
@@ -2859,7 +2859,7 @@ function makeCrewRest() {
   // Crew Briefing Display / Laptop & flight checklist binders at center
   const brTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#091522'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#f3b234'; g.font = '700 28px Consolas, monospace'; g.fillText('EV-312 · BRIEFING', 20, 42);
+    g.fillStyle = '#f3b234'; g.font = '700 28px Consolas, monospace'; g.fillText('V-312 · BRIEFING', 20, 42);
     g.fillStyle = '#9fe2ff'; g.font = '600 22px Consolas, monospace';
     g.fillText('ROUTE: CYYZ -> RJTT', 20, 86);
     g.fillText('CRZ:   FL360  M0.84', 20, 118);
@@ -5232,7 +5232,7 @@ function drawBagTag(g, x, y, w, h, name, bagNo) {
   g.fillStyle = '#0e1726'; g.font = `800 ${h * 0.34}px "Segoe UI", Arial, sans-serif`; g.fillText('HND', tx, h * 0.42);
   g.fillStyle = '#5b6570'; g.font = `600 ${h * 0.085}px "DM Mono", "Consolas", monospace`; g.fillText('TOKYO', tx + h * 0.02, h * 0.56);
   g.fillStyle = '#0e1726'; g.font = `700 ${h * 0.11}px "DM Mono", "Consolas", monospace`;
-  g.textAlign = 'right'; g.fillText(name, w * 0.95, h * 0.2); g.fillText('EV-312', w * 0.95, h * 0.35);
+  g.textAlign = 'right'; g.fillText(name, w * 0.95, h * 0.2); g.fillText('V-312', w * 0.95, h * 0.35);
   g.fillStyle = '#5b6570'; g.font = `500 ${h * 0.08}px "DM Mono", "Consolas", monospace`; g.fillText('18 DEC · YYZ', w * 0.95, h * 0.48); g.textAlign = 'left';
   // barcode
   let bx = tx; const by = h * 0.66, bh = h * 0.2; g.fillStyle = '#0e1726';
@@ -5240,7 +5240,7 @@ function drawBagTag(g, x, y, w, h, name, bagNo) {
   g.font = `500 ${h * 0.075}px "DM Mono", "Consolas", monospace`; g.fillText(bagNo, tx, h * 0.95);
   g.restore();
 }
-function luggageTag(parent, text, bagNo = '0 EV 312 447') {
+function luggageTag(parent, text, bagNo = '0 V 312 447') {
   const tex = canvasTexture((g, w, h) => drawBagTag(g, 0, 0, w, h, text, bagNo), 420, 200);
   return LUG.tag(parent, tex);
 }
@@ -5273,8 +5273,8 @@ function makeSeating() {
   // WINDOW clue: M. Vale's leather briefcase standing beside bank B
   const vale = briefcase('M. Vale briefcase', [3.62, 0, -2.6], -0.35);
   plane('Window sticker', [0.09, 0.2, vale.userData.luggage.front + 0.002], [0.15, 0.15], windowStickerTexture, [0, 0, 0.05], vale).material.transparent = true;
-  luggageTag(vale, 'VALE/M', '0 EV 312 447');
-  const valeCard = suitcaseCloseup(['#4a2e1e', '#24150d'], windowStickerTexture.image, 470, 'VALE/M', '0 EV 312 447', false);
+  luggageTag(vale, 'VALE/M', '0 V 312 447');
+  const valeCard = suitcaseCloseup(['#4a2e1e', '#24150d'], windowStickerTexture.image, 470, 'VALE/M', '0 V 312 447', false);
   clue(vale, valeCard, 'Look at the leather briefcase', { id: 'valecase', cat: 'Personal', title: 'Your briefcase and its tag', where: 'Gate 03 seating' });
   block(3.35, 3.9, -2.75, -2.45, -1, 0.36);
 
@@ -5293,14 +5293,14 @@ function makeSeating() {
     g.fillStyle = '#13627a'; g.font = '700 22px "Segoe UI", Arial, sans-serif'; g.fillText('A L G A R V E', c, 120);
   }, 512, 512);
   plane('Beach sticker', [0.06, 0.42, okafor.userData.luggage.front + 0.002], [0.2, 0.2], beach, [0, 0, -0.08], okafor).material.transparent = true;
-  luggageTag(okafor, 'OKAFOR/R', '0 EV 312 391');
-  const okaforCard = suitcaseCloseup(['#a3302a', '#5e1714'], beach.image, 430, 'OKAFOR/R', '0 EV 312 391');
+  luggageTag(okafor, 'OKAFOR/R', '0 V 312 391');
+  const okaforCard = suitcaseCloseup(['#a3302a', '#5e1714'], beach.image, 430, 'OKAFOR/R', '0 V 312 391');
   clue(okafor, okaforCard, 'Look at the red suitcase', { id: 'okafor', cat: 'Passengers', title: 'R. Okafor\'s suitcase', where: 'Gate 03 seating' });
   block(-1.85, -1.25, 0.95, 1.45, -1, 0.68);
 
   // LAVATORY clue: M. Vale's notebook on the end seat of bank C
   const notebookTex = paperTexture('Travel notes', [
-    { text: 'Flight EV-312, Gate 03', size: 36 },
+    { text: 'Flight V-312, Gate 03', size: 36 },
     { text: '' },
     { text: 'Seat rule I learned the hard way:', size: 38 },
     { text: 'Third row from the loo.', size: 52, bold: true, color: '#7a2f22', step: 74 },
@@ -5332,7 +5332,7 @@ function makeSeating() {
   }
 
   // RED HERRING: someone else's boarding pass stub dropped in the aisle
-  const stubTex = boardingPassTexture({ name: 'D. PARK', flight: 'EV-312', date: '18 DEC', seat: '11B', from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'ECONOMY' });
+  const stubTex = boardingPassTexture({ name: 'D. PARK', flight: 'V-312', date: '18 DEC', seat: '11B', from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'ECONOMY' });
   clue(plane('Dropped boarding pass', [-0.9, 0.012, 3.4], [0.33, 0.15], stubTex, [-Math.PI / 2, 0, 0.6]), stubTex, 'Pick up the boarding pass', { id: 'park', cat: 'Passengers', title: 'D. Park\'s boarding pass', where: 'Gate 03 floor' });
   world.getObjectByName('Dropped boarding pass').material.alphaTest = 0.5; // rounded corners
 }
@@ -5354,7 +5354,7 @@ function makeBar() {
     { text: 'Amenity kit', size: 44, color: '#d1a751' },
     { text: '' },
     { text: 'Prepared for:  M. VALE', size: 46, bold: true },
-    { text: 'Flight EV-312', size: 40 },
+    { text: 'Flight V-312', size: 40 },
     { text: '' },
     { text: 'Sleep mask  ·  Socks  ·  Lip balm', size: 36, color: '#9fb0b3' },
   ], { bg: '#13294f', border: '#d1a751', accent: '#f3d58e', text: '#eef2ef', font: 'Georgia, serif' });
@@ -5371,7 +5371,7 @@ function makeBar() {
     g.fillStyle = '#f4f6f8'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#132c5a'; g.font = '600 34px "Segoe UI", Arial, sans-serif'; g.fillText('Notes · T. Ruiz', 40, 64);
     g.fillStyle = '#1d2228'; g.font = '42px "Segoe UI", Arial, sans-serif';
-    ['Seat request for EV-312:', '- AISLE. Never the window.', '- Right next to the lavatory.', '- Sit with Sam if possible.'].forEach((t, i) => g.fillText(t, 40, 150 + i * 70));
+    ['Seat request for V-312:', '- AISLE. Never the window.', '- Right next to the lavatory.', '- Sit with Sam if possible.'].forEach((t, i) => g.fillText(t, 40, 150 + i * 70));
   }, 900, 620);
   { // a tablet in a folio case, lying open on the bar
     const g = new THREE.Group(); g.position.set(-7.0, 1.1, 7.6); g.rotation.y = Math.PI / 2 - 0.1; g.name = 'Tablet'; world.add(g);
@@ -5422,8 +5422,9 @@ function makeKiosk() {
     rbox('Charging pad light', [0.026, 0.002, 0.004], [0, 0.0005, 0.0875], material('#2f6fd6', 0.4, 0, '#4f8fff', 1.4), 0.0008, g);
     const handset = new THREE.Group(); handset.name = 'Phone handset'; handset.userData.noBatch = true; handset.rotation.x = -Math.PI / 2; handset.position.y = 0.0004; g.add(handset); handset.add(phoneBody());
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(PHONE.w, PHONE.h), new THREE.MeshBasicMaterial({ map: phoneTex, toneMapped: false, alphaTest: 0.5 })); screen.name = 'Phone screen'; screen.position.z = 0.0085; screen.userData.noBatch = true; handset.add(screen);
-    clue(screen, phoneTex, 'Pick up your phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
-    scene.userData.phone = { tex: phoneTex, resting: handset };
+    const held = createHeldPhone({ map: phoneTex, resting: handset }); // what you hold up: the same handset, as a model
+    clue(screen, held.item, 'Pick up your phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
+    scene.userData.phone = held;
     rbox('Socket panel frame', [0.418, 0.088, 0.014], [px, 0.99, 5.802], PM.steel, 0.006); rbox('Socket panel', [0.4, 0.07, 0.014], [px, 0.99, 5.8045], PM.black, 0.005);
     const ready = material('#0c2a1b', 0.4, 0, '#59e6a0', 1.2);
     for (const dx of [-0.135, -0.045, 0.045, 0.135]) { // each socket: a steel collar, the slot, its tongue and a small ready light
@@ -5439,7 +5440,7 @@ function makeTotems() {
   cylinder('Seat map base', 0.35, 0.35, 0.03, [5.4, 0.015, -1.2], M.chrome, 24);
   rbox('Seat map housing', [1.2, 1.32, 0.1], [5.4, 1.9, -1.2], M.black, 0.03);
   const chart = seatChartTexture();
-  clue(plane('EV-312 seat map', [5.4, 1.9, -1.145], [1.1, 1.235], chart), chart, 'Read the EV-312 seat map', { id: 'seatmap', cat: 'Aircraft documents', title: 'EV-312 seat map', where: 'Gate 03' });
+  clue(plane('V-312 seat map', [5.4, 1.9, -1.145], [1.1, 1.235], chart), chart, 'Read the V-312 seat map', { id: 'seatmap', cat: 'Aircraft documents', title: 'V-312 seat map', where: 'Gate 03' });
   block(5.0, 5.8, -1.55, -0.85);
 
   // Ad totem (no puzzle content)
@@ -5459,11 +5460,11 @@ function makeTotems() {
   cylinder('FIDS pole', 0.06, 0.06, 2.4, [5.8, 1.2, 5.2], M.chrome, 16);
   rbox('FIDS housing', [1.7, 1.0, 0.1], [5.8, 2.9, 5.2], M.black, 0.03);
   plane('FIDS screen', [5.8, 2.9, 5.255], [1.6, 0.9], screenTexture('Departures', [
-    { text: 'EV-312  TOKYO       20:40  03  BOARDING', size: 34, mono: true, color: '#7fe3d8' },
-    { text: 'EV-318  REYKJAVIK   21:05  04  ON TIME', size: 34, mono: true },
-    { text: 'EV-204  LISBON      21:20  05  DELAYED', size: 34, mono: true, color: '#f3b234' },
-    { text: 'EV-090  BOSTON      21:45  02  ON TIME', size: 34, mono: true },
-    { text: 'EV-511  ST. JOHN\'S  22:10  06  ON TIME', size: 34, mono: true },
+    { text: 'V-312  TOKYO       20:40  03  BOARDING', size: 34, mono: true, color: '#7fe3d8' },
+    { text: 'V-318  REYKJAVIK   21:05  04  ON TIME', size: 34, mono: true },
+    { text: 'V-204  LISBON      21:20  05  DELAYED', size: 34, mono: true, color: '#f3b234' },
+    { text: 'V-090  BOSTON      21:45  02  ON TIME', size: 34, mono: true },
+    { text: 'V-511  ST. JOHN\'S  22:10  06  ON TIME', size: 34, mono: true },
   ], { titleSize: 58, h: 576 }));
   block(5.5, 6.1, 4.9, 5.5);
 
@@ -5518,7 +5519,7 @@ function makeGateDressing() {
     g.fillStyle = '#0c1d3d'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f3b234'; g.fillRect(0, 0, w, 14); g.fillRect(0, h - 14, w, 14);
     g.fillStyle = '#ffffff'; g.font = '700 44px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('BOARDING LANE  ·  FLIGHT EV-312', w / 2, h / 2);
+    g.fillText('BOARDING LANE  ·  FLIGHT V-312', w / 2, h / 2);
   }, 768, 96);
   plane('Boarding floor strip', [-0.25, 0.011, -4.65], [2.4, 0.3], lineTex, [-Math.PI / 2, 0, 0]);
 
@@ -5543,7 +5544,7 @@ function makeGateDressing() {
     g.fillStyle = '#0c1d3d'; g.font = '800 36px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('GROUP 1', w / 2, 38);
     g.fillStyle = '#ffffff'; g.font = '700 44px "Segoe UI", Arial, sans-serif'; g.fillText('BOARDING', w / 2, 140);
-    g.fillStyle = '#8eb6e8'; g.font = '600 32px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312 · HND', w / 2, 200);
+    g.fillStyle = '#8eb6e8'; g.font = '600 32px "Segoe UI", Arial, sans-serif'; g.fillText('V-312 · HND', w / 2, 200);
     g.fillStyle = '#dce7f5'; g.font = '500 24px "Segoe UI", Arial, sans-serif';
     g.fillText('Have boarding pass', w / 2, 285); g.fillText('& ID ready', w / 2, 318);
   }, 260, 360));
@@ -5683,28 +5684,49 @@ for (const [x, z] of [[-3, -6], [3, -6], [-3, 0], [3, 0], [-3, 6], [3, 6]]) {
 }
 
 // ---------------------------------------------------------------------------
-// Held items: boarding pass (T) and clue close-ups (E)
+// Held items: documents, cards and the boarding pass, held up in front of you
 // ---------------------------------------------------------------------------
-const ticketGroup = new THREE.Group(); ticketGroup.visible = false; camera.add(ticketGroup);
-const ticketCard = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.01), material('#e0c27d', 0.4, 0.2)); ticketCard.visible = false; ticketCard.position.set(0, -0.05, -0.82); ticketGroup.add(ticketCard); // (the pass is paper: no card behind it)
-const ticketFace = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.5), new THREE.MeshBasicMaterial({ map: ticketTexture(''), toneMapped: false, transparent: true }));
-ticketFace.position.set(0, -0.05, -0.808); ticketGroup.add(ticketFace);
-
-const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, alphaTest: 0.5 }));
-inspectFace.renderOrder = 10; inspectFace.visible = false; inspectFace.position.set(0, 0.02, -0.8);
-const inspectHand = new THREE.Group(); camera.add(inspectHand); inspectHand.add(inspectFace); // (the hand that holds it: it moves when you pick the phone up)
-const holdPhone = createHeldPhone({ hand: inspectHand, face: inspectFace, resting: scene.userData.phone.resting });
-
-function showInspect(tex) {
-  const aspect = tex.userData.aspect || 1;
-  const maxH = 0.92, maxW = 1.25;
-  let hgt = maxH, wid = maxH * aspect;
-  if (wid > maxW) { wid = maxW; hgt = maxW / aspect; }
-  inspectFace.material.map = tex; inspectFace.material.needsUpdate = true;
-  inspectFace.scale.set(wid, hgt, 1); inspectFace.visible = true;
-  pocketTicket(); inspecting = tex;
+let passTex = ticketTexture(''); // your boarding pass: no seat on it until you check in
+// Everything held up sits in this frame, which is one unit tall and is scaled to fill the screen above the prompt and subtitles
+const heldFrame = new THREE.Group(); heldFrame.visible = false; camera.add(heldFrame);
+const HELD_DIST = 0.8, HELD_EDGE = 16; // metres from your eyes; pixels left clear around the item
+const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, transparent: true }));
+inspectFace.renderOrder = 10; heldFrame.add(inspectFace);
+// Hold up a texture (paper, a card, a screen), or a modelled object: { object, aspect, image }, where the object is one unit
+// tall and centred, aspect is its width / height, and image is the canvas the journal shows for it.
+function showInspect(item) {
+  hideInspect();
+  inspectFace.visible = !!item.isTexture;
+  if (item.isTexture) { inspectFace.material.map = item; inspectFace.material.needsUpdate = true; inspectFace.scale.x = item.userData.aspect || 1; }
+  else heldFrame.add(item.object);
+  heldFrame.visible = true; inspecting = item;
+  document.body.classList.add('holding'); clearHeldStrip();
 }
-function hideInspect() { inspectFace.visible = false; inspecting = null; }
+function hideInspect() {
+  if (inspecting && learn.items) learn.until ||= performance.now() + 15000; // now is the time to mention C
+  if (inspecting?.object) heldFrame.remove(inspecting.object);
+  heldFrame.visible = false; inspecting = null; document.body.classList.remove('holding');
+  if (pendingReveal) { pendingReveal = false; setTimeout(() => { doorsOpening = true; }, 400); } // pass put away: the gate doors open
+}
+// The strip under a held item: the prompt, and below it room for two lines of subtitles, or more when a line is longer
+let heldStrip = 0;
+function clearHeldStrip() {
+  if (!inspecting) return;
+  const promptAt = Math.round(innerHeight * 0.03 + Math.max(54, caption.offsetHeight) + 10);
+  document.body.style.setProperty('--held-prompt', `${promptAt}px`); heldStrip = promptAt + 42 + 12;
+}
+function fitHeld() { // each frame while something is held: the window and the zoom can both change
+  const unit = 2 * HELD_DIST * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / innerHeight; // metres per pixel at that distance
+  const aspect = inspecting.isTexture ? inspecting.userData.aspect || 1 : inspecting.aspect;
+  const h = Math.min(innerHeight - heldStrip - HELD_EDGE, (innerWidth - HELD_EDGE * 2) / aspect, innerHeight * 0.86);
+  heldFrame.scale.setScalar(h * unit); heldFrame.position.set(0, (heldStrip - HELD_EDGE) / 2 * unit, -HELD_DIST);
+}
+// Take an item out, from the journal or with C: exactly as if you had picked it up. Whatever opens an item notes itself in
+// lastItem, so C brings it back. It starts with the boarding pass.
+function takeOut(tex) { lastItem = () => takeOut(tex); showInspect(tex); resumeLook(); }
+let lastItem = () => takeOut(passTex);
+// Shown on the prompt line, when nothing else is, until each key has been used once
+const learn = { journal: true, items: true, until: 0 };
 
 // ---------------------------------------------------------------------------
 // Agent, keypad and gate state
@@ -5761,31 +5783,18 @@ function submitSeat() {
     checkedIn = true; terminalActive = false;
     // (the armoured van pulls up as you head down the jet bridge: see updateBridgePan)
     say(AGENT_LINES.correct);
-    ticketFace.material.map = ticketTexture(ANSWER); ticketFace.material.needsUpdate = true;
-    keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket' }, ticketFace.material.map);
-    ticketGroup.visible = true;
+    passTex.dispose(); passTex = ticketTexture(ANSWER);
+    keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: '' }, passTex);
+    takeOut(passTex);
     const sign = scene.userData.gateSign;
-    sign.material.map = screenTexture('EV-312 · TOKYO', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
+    sign.material.map = screenTexture('V-312 · TOKYO', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
-    // The gate doors slide open once the pass is pocketed (the camera stays where you are).
-    // Take the mouse back right away (this runs inside the Enter key or click, so the browser allows it)
-    controls.lock(); renderer.domElement.style.cursor = 'none';
-    // The gate doors open once the pass is put away (T), see pocketTicket
-    pendingReveal = true;
+    pendingReveal = true; // the gate doors open where you stand once the pass is put away, see hideInspect
     return;
   }
   retryAt = performance.now() + 3500; retrySecondsShown = 4;
   say(AGENT_LINES[result.reason] || AGENT_LINES.unknown);
 }
-let pendingReveal = false;
-function pocketTicket() {
-  ticketGroup.visible = false;
-  if (!pendingReveal) return;
-  pendingReveal = false;
-  // the gate doors open where you stand; the camera stays yours (no reveal move)
-  setTimeout(() => { doorsOpening = true; hideInspect(); }, 400);
-}
-
 // ---------------------------------------------------------------------------
 // Input and on-screen prompt
 // ---------------------------------------------------------------------------
@@ -5802,13 +5811,14 @@ function updatePrompt() {
   if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>E</kbd> look up');
   if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>E</kbd> step away');
-  if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
+  if (inspecting) return setPrompt(pendingReveal ? '<kbd>E</kbd> put your boarding pass away and board' : '<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>E</kbd> look around');
   if (seated && !target) return setPrompt(seatbeltOn ? 'Seat belt sign on &nbsp; <kbd>Mouse</kbd> look around, aim at the window to look out' : '<kbd>E</kbd> stand up');
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
   if (target) return setPrompt(target.userData.idle ? target.userData.label : `<kbd>E</kbd> ${target.userData.label}`);
-  if (ticketGroup.visible) return setPrompt(pendingReveal ? '<kbd>T</kbd> pocket your boarding pass and board' : '<kbd>T</kbd> put away your boarding pass');
+  if (learn.journal) return setPrompt('<kbd>J</kbd> open your journal');
+  if (learn.items && performance.now() < learn.until) return setPrompt('<kbd>C</kbd> look at that again &nbsp; <kbd>J</kbd> everything you have kept');
   setPrompt('');
 }
 
@@ -5853,10 +5863,11 @@ function toOverlay(o) { o.traverse(c => c.layers.set(OVERLAY)); }
 function renderOverlay() {
   if (heldHeadphones.visible && performance.now() > headphonesUntil) heldHeadphones.visible = false;
   if (heldHeadphones.visible) { toOverlay(heldHeadphones); heldHeadphones.rotation.y = -0.5 + 0.15 * Math.sin(performance.now() / 600); }
-  const carrying = galleyStations.held.visible && !ticketGroup.visible && !inspectFace.visible; // one thing in your hands at a time
+  const carrying = galleyStations.held.visible && !inspecting; // one thing in your hands at a time
+  document.body.classList.toggle('carrying', carrying); // the prompt sits above a carried tray
   galleyStations.held.traverse(c => c.layers.set(carrying ? OVERLAY : 5));
-  if (!ticketGroup.visible && !inspectFace.visible && !heldHeadphones.visible && !carrying) return;
-  toOverlay(ticketGroup); toOverlay(inspectFace); // cheap, and catches anything added to them since
+  if (inspecting) { fitHeld(); toOverlay(heldFrame); }
+  if (!inspecting && !heldHeadphones.visible && !carrying) return;
   const bg = scene.background, fog = scene.fog, env = scene.environment;
   scene.background = null; scene.fog = null;
   camera.layers.set(OVERLAY); renderer.autoClear = false; renderer.clearDepth();
@@ -5881,7 +5892,9 @@ function interact(obj) {
   if (!obj) return;
   const kind = obj.userData.kind;
   if (kind === 'clue') { if (obj.userData.closeup === safetyCardTex && !hasSafetyCard) { hasSafetyCard = true; showCaption(null, 'Someone has circled four rows on this card in pen. You keep it.', 5000); }
-    if (inspecting !== obj.userData.closeup) keep(obj.userData.note, obj.userData.closeup); inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
+    const { closeup, note } = obj.userData; keep(note, closeup);
+    if (note) takeOut(closeup); else showInspect(closeup); // a live screen on the wall is not something you can take out again
+    return; }
   if (kind === 'remark') { const l = typeof obj.userData.line === 'function' ? obj.userData.line() : obj.userData.line; ({ rattle: playRattle, voice: playVoice, cloth: playCloth })[obj.userData.sound]?.(); showCaption(l[0], l[1], 4500); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
@@ -5903,7 +5916,7 @@ function interact(obj) {
 let seated = false;
 function sitDown() {
   const seat = scene.userData.mySeat;
-  seated = true; hideInspect(); ticketGroup.visible = false; target = null;
+  seated = true; hideInspect(); target = null;
   camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.34, 0.08))));
   camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.1, -3)));
   if (!flight) { seatbeltOn = true; setTimeout(startTakeoff, 1200); }
@@ -5927,11 +5940,11 @@ renderer.domElement.addEventListener('click', () => {
   if (!controls.isLocked) { controls.lock(); return; }
   if (target) interact(target);
 });
-// New Game: the menu sits over a view of EV-312 at the gate; starting glides the camera across the apron,
+// New Game: the menu sits over a view of V-312 at the gate; starting glides the camera across the apron,
 // through the terminal glass and down to the player's spot in the gate lounge.
 const INTRO = {
   duration: 10.5,
-  // Wide sweeping Steadicam glide: hero view of EV-312, smoothly around the starboard side, through the glass bay, settling straight into Gate 03.
+  // Wide sweeping Steadicam glide: hero view of V-312, smoothly around the starboard side, through the glass bay, settling straight into Gate 03.
   path: new THREE.CatmullRomCurve3([
     [-23, 5.1, -58],
     [-18.8, 4.95, -42],
@@ -5970,7 +5983,7 @@ function startNewGame() {
   if (gameStarted) return;
   gameStarted = true; introT = 0; introStart = performance.now();
   if (controlsModal) controlsModal.hidden = true;
-  keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket', silent: true }, ticketFace.material.map); keep({ id: 'booking', ...DOCS.booking, silent: true });
+  keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: '', silent: true }, passTex); keep({ id: 'booking', ...DOCS.booking, silent: true });
   startScreen.classList.add('leaving');
   setTimeout(() => { startScreen.hidden = true; }, 650);
   introCard.hidden = false; requestAnimationFrame(() => introCard.classList.add('show'));
@@ -5982,7 +5995,7 @@ function finishIntro() {
   camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
   introCard.classList.remove('show');
   // (the secured consignment arrives outside the gate windows once you board: see submitSeat)
-  if (!checkedIn) setTimeout(() => { if (!checkedIn && !ticketGroup.visible) showCaption(null, 'Your boarding pass is in your pocket (T).', 5000); }, 1200);
+  if (!checkedIn) setTimeout(() => { if (!checkedIn && learn.journal) showCaption(null, 'Your boarding pass is tucked in your journal. Everything you read goes in there too.', 7000); }, 1200);
 }
 function updateIntro(dt) {
   if (introT < 0) return false;
@@ -6011,9 +6024,9 @@ controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = '
 addEventListener('keydown', e => {
   if (!gameStarted) return;
   const isE = e.key.toLowerCase() === 'e';
-  if (isE && e.repeat) return; // one press, one action: holding E must not close a screen and open it again
+  if (e.repeat && /^[ecj]$/i.test(e.key)) return; // one press, one action: holding E must not close a screen and open it again
   if ((introT >= 0 || bridgePan || nap) && isE) { resumeLook(); return; }
-  if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
+  if (introT >= 0) { if (e.code === 'Space') finishIntro(); return; }
   if (bridgePan) { if (e.code === 'Space') cargo.skip(); return; }
   if (nap) { if (e.code === 'Space') { e.preventDefault(); skipNap(); } return; }
   if (foldCard.isOpen) { foldCard.key(e); return; }
@@ -6031,13 +6044,12 @@ addEventListener('keydown', e => {
   if (isE && !controls.isLocked) { hideInspect(); resumeLook(); return; }
   if (e.key === 'Escape' && controls.isLocked) { controls.unlock(); return; }
   const k = e.key.toLowerCase();
-  if (k === 't') { hideInspect(); if (ticketGroup.visible) pocketTicket(); else ticketGroup.visible = true; return; }
-  if (k === 'c' && hasInkedCard && !peering) { openFoldCard(); return; }
+  if (k === 'c') { if (inspecting) hideInspect(); else { learn.items = false; lastItem(); } return; } // the last thing you looked at
   if (k === 'j') { journal.isOpen ? journal.close() : journal.open(); return; }
-  if (e.key === 'Escape') { hideInspect(); pocketTicket(); return; }
+  if (e.key === 'Escape' || (isE && inspecting)) { hideInspect(); return; }
   if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
   if (k === 'q' && target?.userData.kind === 'window' && target.userData.shade.open) { toggleShade(target.userData.shade); return; }
-  if (k === 'e') { if (inspecting) hideInspect(); else if (seated && !target) standUp(); else if (target) interact(target); return; }
+  if (k === 'e') { if (seated && !target) standUp(); else if (target) interact(target); return; }
   if (e.code === 'Space') { e.preventDefault(); if (!seated && grounded && controls.isLocked) { vy = JUMP_VY; grounded = false; } return; }
   keys.add(e.code);
 });
@@ -6226,7 +6238,7 @@ function updateDoorReveal() {
   if (!doorReveal) return false;
   const now = performance.now();
   if (now < doorReveal.start) return true;
-  if (!doorsOpening) { doorsOpening = true; ticketGroup.visible = false; hideInspect(); doorReveal.from = camera.quaternion.clone(); doorReveal.fromPos = camera.position.clone(); }
+  if (!doorsOpening) { doorsOpening = true; hideInspect(); doorReveal.from = camera.quaternion.clone(); doorReveal.fromPos = camera.position.clone(); }
   const t = Math.min(1, (now - doorReveal.start) / 1300), e = t * t * (3 - 2 * t);
   camera.quaternion.slerpQuaternions(doorReveal.from, doorReveal.to, e);
   camera.position.lerpVectors(doorReveal.fromPos, doorReveal.vantage, e);
@@ -6234,11 +6246,11 @@ function updateDoorReveal() {
   return true;
 }
 // ---------------------------------------------------------------------------
-// Take-off: once your bag is stowed and you sit in 5D, EV-312 taxis, rolls down a runway and climbs out.
+// Take-off: once your bag is stowed and you sit in 5D, V-312 taxis, rolls down a runway and climbs out.
 // The aircraft's parts move together in one group; the camera rides along inside it, so the cabin keeps working.
 // ---------------------------------------------------------------------------
 let flight = null, seatbeltOn = false;
-const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)'; planeGroup.userData.carrier = true;
+const planeGroup = new THREE.Group(); planeGroup.name = 'V-312 (moving)'; planeGroup.userData.carrier = true;
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
 function seatTarget() { const t = rayTarget(false); return !nap && ['window', 'ife', 'clue', 'jack'].includes(t?.userData.kind) ? t : null; }
@@ -6593,7 +6605,7 @@ function updateIFE(now) {
 const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
 let captionUntil = 0, greeted = false, greetedAt = 0;
 const storyBeats = {}, _crewPos = new THREE.Vector3(), _camPos = new THREE.Vector3();
-function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; }
+function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; clearHeldStrip(); }
 let peopleLast = performance.now();
 function animatePeople(now) {
   updatePeople(Math.min(0.05, (now - peopleLast) / 1000), now, camera); peopleLast = now;
@@ -6718,7 +6730,7 @@ function tick() {
   reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || !!doorReveal || !!bridgePan || introT >= 0;
   if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || journal.isOpen;
   waitingVan.visible = !flight && cargo.state.started && cargo.state.vanGone; // after loading it waits out on the open apron
-  jack.update(); holdPhone(inspecting === scene.userData.phone.tex, nowMs);
+  jack.update(); scene.userData.phone.update(inspecting === scene.userData.phone.item, nowMs);
   updateGalleyMonitor(nowMs);
   updateMealService(dt);
   animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateBrace(dt, nowMs); updateService(nowMs); updateIFE(nowMs);
@@ -6763,7 +6775,7 @@ function tick() {
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  view.resize();
+  view.resize(); clearHeldStrip();
 });
 
 renderMonitor();
@@ -6902,12 +6914,12 @@ waitingVan.visible = false; waitingVan.userData.noBatch = true; waitingVan.userD
 {
   const cx = AC.x;
   // Gate 03: the ground handling copy of the special load notice, left on the podium
-  docSheet('handlingNotice', [3.55, 1.113, -7.05], [0.21, 0.273], [-Math.PI / 2, 0, 0.18], 'Read the paper on the podium');
+  docSheet('handlingNotice', [3.55, 1.113, -7.05], [0.21, 0.208], [-Math.PI / 2, 0, 0.18], 'Read the paper on the podium');
   // Gate bar: a till receipt dropped under the stools
   docSheet('receipt', [-5.75, 0.004, 6.95], [0.075, 0.096], [-Math.PI / 2, 0, 2.4], 'Pick up the receipt');
   // Forward galley: the purser's crew notice beside the ramp card, and the tech log on the worktop
-  docSheet('crewNotice', [cx + 2.74, 1.55, -21.352], [0.2, 0.26], [0, Math.PI, 0], 'Read the crew notice');
-  docSheet('techLog', [cx + 2.86, 1.026, -21.62], [0.21, 0.238], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
+  docSheet('crewNotice', [cx + 2.74, 1.55, -21.352], [0.2, 0.16], [0, Math.PI, 0], 'Read the crew notice');
+  docSheet('techLog', [cx + 2.86, 1.026, -21.62], [0.21, 0.187], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
   // Business cabin: a passenger's bag moved out of bin 6 and left against the forward bulkhead, with a crew sticker
   const bag = suitcase('Relocated bag', [cx - 2.25, 0, -17.48], 0, material('#4d5a66', 0.4, 0.1), 0.36, 0.5, 0.22);
   bag.userData.noBatch = true;
@@ -7092,8 +7104,8 @@ const corkTexture = () => canvasTexture((g, w, h) => {
   pin('orderSheet', -1.26, 1.50, 0.44, 0.368, 0.018, 'Read the meal dockets');
   pin('specialMeals', -1.78, 1.50, 0.44, 0.304, -0.016, 'Read the special meals list');
   // Side galley walls (taped in front of upper cabinet latches so players scan around the galley):
-  // Port upper cabinet (above chilled food): YESTERDAY'S EV-311 return sheet
-  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.36], [0, Math.PI / 2, -0.02], 'Read yesterday\'s EV-311 return sheet');
+  // Port upper cabinet (above chilled food): YESTERDAY'S V-311 return sheet
+  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.36], [0, Math.PI / 2, -0.02], 'Read yesterday\'s V-311 return sheet');
   const portPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), material('#a6261d', 0.5, 0.1));
   portPin.position.set(cx - 2.789, 2.12, -29.0); world.add(portPin);
   // Starboard upper cabinet (above meal trays): tonight's menu card (what each dish and drink is)
@@ -7206,7 +7218,7 @@ const foldCard = createFoldingCard({
     showCaption(null, braceAwake() ? 'Wake 5D. That is your seat. Somebody expected you to be asleep.' : 'A card from Economy, in a Business seat, with your seat number on it. The ink is only halves of things. You keep it.', 6500);
   },
 });
-function openFoldCard() { hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
+function openFoldCard() { lastItem = openFoldCard; hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
 const inkedTex = new THREE.CanvasTexture(drawCard(1)); inkedTex.colorSpace = THREE.SRGBColorSpace; inkedTex.userData.aspect = 1280 / 660; inkedTex.anisotropy = 8;
 const cleanTex = new THREE.CanvasTexture(drawCleanCard()); cleanTex.colorSpace = THREE.SRGBColorSpace; cleanTex.userData.aspect = 1400 / 720; cleanTex.anisotropy = 8;
 // The inked card, folded shut in the seat pocket in front of 5D from the start, beside the flat card with the circled rows.
@@ -7254,7 +7266,7 @@ function pullMask(set) {
 }
 function takeCard() {
   hasInkedCard = true; inkedCard.visible = false; target = null; playCloth();
-  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, folded', where: 'Seat pocket in front of 5D', canvas: inkedTex.image, silent: true });
+  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, folded', where: 'Seat pocket in front of 5D', canvas: inkedTex.image, silent: true, open: openFoldCard });
   openFoldCard();
 }
 // Nodding off and waking up. Times in seconds from closing your eyes.
@@ -7409,7 +7421,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
   const frame = () => new Promise(r => requestAnimationFrame(r));
   window.__loading?.stage('Boarding passengers', 0.6);
   await loadPeople().catch(() => {});
-  updateLightZone(true); toOverlay(ticketGroup); toOverlay(inspectFace); // the lights and layers as they will be in play
+  updateLightZone(true); toOverlay(heldFrame); // the lights and layers as they will be in play
   window.__loading?.stage('Preparing the cabin', 0.75); await frame();
   renderer.setRenderTarget(view.on ? view.target : null); // shaders differ by where they draw
   const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await compiled.catch(() => {});
@@ -7433,7 +7445,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
   const cx = AC.x, U = AC.upperY;
   createDevPanel([
     { title: 'Puzzles', items: [
-      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); controls.unlock(); setTimeout(() => pocketTicket(), 50); } },
+      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); controls.unlock(); setTimeout(() => hideInspect(), 50); } },
       { label: '2 · Open bin 5D and stow the briefcase', run: () => { if (!binOpen) openBin(); } },
       { label: 'Take your seat (starts the take-off)', run: () => { checkedIn = true; sitDown(); } },
       { label: '3 · Seat-back screen solved (call board live)', run: () => { screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); } },

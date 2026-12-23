@@ -102,7 +102,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#122a55');
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
     g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.textAlign = 'center';
-    g.fillText('V-AIR · SKYSCREEN · EV-312', W / 2, H / 2 - 46);
+    g.fillText('V-AIR · SKYSCREEN · V-312', W / 2, H / 2 - 46);
     g.fillStyle = '#ffffff'; g.font = '700 26px "Segoe UI", Arial, sans-serif';
     g.fillText('Headphones Connected', W / 2, H / 2 - 4);
     g.fillStyle = '#b9c7dc'; g.font = '18px "Segoe UI", Arial, sans-serif';
@@ -153,7 +153,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   // Two quiet hints sit inside it: the screen slide mentions the live map on CH 02, and its picture shows a crew
   // member's screen reading 60° N / 110° W beside a remote set to CH 170 (latitude + longitude = the crew channel).
   const DEMO = [ // [tag, line, sub-line, picture, seconds]
-    ['Safety demonstration', 'Welcome aboard EV-312. Fasten your belt low and tight.', 'Keep it fastened whenever the sign is lit.', 1, 4],
+    ['Safety demonstration', 'Welcome aboard V-312. Fasten your belt low and tight.', 'Keep it fastened whenever the sign is lit.', 1, 4],
     ['Exits and oxygen', 'Your nearest exit may be behind you.', 'If masks drop, fit your own first. Your life vest is under your seat.', 2, 4],
     ['Your screen', 'Follow our journey live on channel 02, the flight map.', 'Crew training channels follow our position: latitude + longitude.', 6, 7.5],
     ['Thank you', 'Please read the safety card in your seat pocket.', 'Thank you for flying V-Air.', 7, 3],
@@ -340,7 +340,7 @@ function drawMap(g) {
 // The live data panel, drawn over the map only once the feed is restored (so the scrambled tiles give nothing away)
 function drawPanel(g) {
   g.fillStyle = 'rgba(5,12,24,.82)'; g.fillRect(226, 196, 262, 154); // over the open Pacific, clear of Japan and the track
-  g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('EV-312 · LIVE', 240, 216);
+  g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('V-312 · LIVE', 240, 216);
   const { lat, lon } = FLIGHT;
   [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', `${FLIGHT.altitude.toLocaleString('en-CA')} ft`], ['GROUND SPEED', `${FLIGHT.speed} kt`], ['FLIGHT TIME', FLIGHT.flightTime], ['TO TOKYO', FLIGHT.toGo]]
     .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 240, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 368, y); });

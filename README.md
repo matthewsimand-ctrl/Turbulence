@@ -21,7 +21,7 @@ python -m http.server 8000
 
 Open <http://localhost:8000>. The page imports Three.js `0.187.0` from jsDelivr, so the browser needs internet access.
 
-Controls: WASD to move, mouse to look, E to interact or read a clue, T to raise the boarding pass. At the gate podium, E frees the pointer for the keypad or keyboard entry; E steps away again. Escape always frees the cursor, and E goes back to looking around.
+Controls: WASD to move, mouse to look, E to interact or read a clue, J for the journal (click an item to take it out), C to look at the last item again. At the gate podium, E frees the pointer for the keypad or keyboard entry; E steps away again. Escape always frees the cursor, and E goes back to looking around.
 
 ## Blender scene
 
@@ -29,7 +29,7 @@ Open the `.blend` file with Blender 5.3 or later. The render output path is rela
 
 ## Puzzle snapshot
 
-The boarding pass for flight EV-312 has a blank seat, and the gate agent blocks boarding until the player names it. Clues around the gate give four preferences (Business, window, no neighbour, third row from a lavatory), and the seat map on a totem at the gate narrows them to seat 5D. Wrong answers get a hint about the rule they break. See `design/escape-flow-whiteboard.md` for details.
+The boarding pass for flight V-312 has a blank seat, and the gate agent blocks boarding until the player names it. Clues around the gate give four preferences (Business, window, no neighbour, third row from a lavatory), and the seat map on a totem at the gate narrows them to seat 5D. Wrong answers get a hint about the rule they break. See `design/escape-flow-whiteboard.md` for details.
 
 ## Git notes
 

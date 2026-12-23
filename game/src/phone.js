@@ -1,6 +1,5 @@
 // Your phone: what is on its screen, the handset itself, and holding it up. It lies on the charging pad until you pick it
-// up; then the same handset comes up in front of you, wrapped round the held-item picture (showInspect in main.js), so it
-// follows whatever size and place that picture is given.
+// up; then the same handset comes up in front of you as a held item (showInspect in main.js).
 import * as THREE from 'three';
 
 const W = 0.0789, H = 0.1619, SW = 0.0721, SH = 0.1551; // body and screen, in metres
@@ -17,10 +16,10 @@ const geos = () => geo ||= { frame: slab(W, H, 0.0134, 0.0078, 0.0016), glass: s
 export function phoneBody({ held = false } = {}) {
   const g = new THREE.Group(), G = geos(); g.name = 'Phone body'; g.userData.noBatch = true;
   const titanium = new THREE.MeshStandardMaterial({ color: '#8d8a86', roughness: 0.32, metalness: 0.9 }), glass = new THREE.MeshBasicMaterial({ color: '#000000', toneMapped: false });
-  if (held) { titanium.depthTest = glass.depthTest = false; }
+  if (held) for (const m of [titanium, glass]) { m.depthTest = false; m.transparent = true; } // drawn after the scene, back to front
   const add = (geometry, mat, pos, order, scale) => { const m = new THREE.Mesh(geometry, mat); m.position.set(...pos); if (scale) m.scale.set(...scale); m.name = 'Phone part'; m.userData.noBatch = true; m.castShadow = !held; m.receiveShadow = !held; if (held) m.renderOrder = order; g.add(m); return m; };
-  for (const [x, y, len] of [[W / 2, 0.03, 0.024], [-W / 2, 0.041, 0.008], [-W / 2, 0.026, 0.013], [-W / 2, 0.01, 0.013]]) add(G.button, titanium, [x, y, 0.0026], 9, [0.0016, len, 0.0026]);
-  add(G.frame, titanium, [0, 0, 0], 9.1); add(G.glass, glass, [0, 0, 0.0071], 9.2);
+  for (const [x, y, len] of [[W / 2, 0.03, 0.024], [-W / 2, 0.041, 0.008], [-W / 2, 0.026, 0.013], [-W / 2, 0.01, 0.013]]) add(G.button, titanium, [x, y, 0.0026], 10, [0.0016, len, 0.0026]);
+  add(G.frame, titanium, [0, 0, 0], 10.1); add(G.glass, glass, [0, 0, 0.0071], 10.2);
   return g;
 }
 
@@ -59,19 +58,23 @@ export function drawPhone(g, w, h) {
   g.restore();
 }
 
-// Holding it: `hand` is the group the held picture hangs in, `face` that picture, `resting` the handset on its pad
-export function createHeldPhone({ hand, face, resting }) {
-  const body = phoneBody({ held: true }); body.visible = false; face.add(body);
-  const PIVOT = new THREE.Vector3(0, -0.3, -0.8), _e = new THREE.Euler(), _v = new THREE.Vector3();
-  let at = 0;
-  return function update(holding, now) {
-    if (holding !== body.visible) { body.visible = holding; resting.visible = !holding; at = now; if (!holding) { hand.position.set(0, 0, 0); hand.rotation.set(0, 0, 0); } }
-    if (!holding) return;
-    // the handset is built round its screen; undo the picture's own stretch so it keeps its shape
-    const s = face.scale.y / SH; body.scale.set(s / face.scale.x, s / face.scale.y, s); body.position.z = -0.0084 * s;
-    // up from the table into your hand, then never perfectly still
-    const k = 1 - (1 - Math.min(1, (now - at) / 420)) ** 3, t = now / 1000;
-    _e.set(-1.05 * (1 - k) + 0.012 * Math.sin(t * 0.9), 0.35 * (1 - k) + 0.05 + 0.014 * Math.sin(t * 0.7 + 1), -0.12 * (1 - k) - 0.022 + 0.004 * Math.sin(t * 0.8));
-    hand.rotation.copy(_e); hand.position.copy(PIVOT).sub(_v.copy(PIVOT).applyEuler(_e)); hand.position.y += -0.42 * (1 - k) + 0.003 * Math.sin(t * 1.1);
+// Holding it up. `item` is what showInspect() / takeOut() in main.js take: an object one unit tall and centred, its aspect,
+// and the picture the journal shows. While it is up, the handset is gone from its pad (`resting`).
+export function createHeldPhone({ map, resting }) {
+  const object = new THREE.Group(), hand = new THREE.Group(), body = phoneBody({ held: true }); object.name = 'Held phone'; object.userData.noBatch = true; object.add(hand); hand.add(body);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map, toneMapped: false, depthTest: false, transparent: true })); screen.position.z = 0.0084; screen.renderOrder = 10.3; screen.userData.noBatch = true; body.add(screen);
+  body.scale.setScalar(0.94 / H); // a little under one unit, so it stays inside its space as it tilts
+  const PIVOT = new THREE.Vector3(0, -0.35, 0), _v = new THREE.Vector3();
+  let up = false, at = 0;
+  return {
+    item: { object, aspect: W / H, image: map.image },
+    update(holding, now) {
+      if (holding !== up) { up = holding; resting.visible = !holding; at = now; }
+      if (!holding) return;
+      // up from the table into your hand, then never perfectly still
+      const k = 1 - (1 - Math.min(1, (now - at) / 420)) ** 3, t = now / 1000;
+      hand.rotation.set(-1.05 * (1 - k) + 0.012 * Math.sin(t * 0.9), 0.35 * (1 - k) + 0.05 + 0.014 * Math.sin(t * 0.7 + 1), -0.12 * (1 - k) - 0.022 + 0.004 * Math.sin(t * 0.8));
+      hand.position.copy(PIVOT).sub(_v.copy(PIVOT).applyEuler(hand.rotation)); hand.position.y += -0.45 * (1 - k) + 0.003 * Math.sin(t * 1.1);
+    },
   };
 }
