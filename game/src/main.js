@@ -6130,7 +6130,7 @@ function updateBridgePan() {
   if (cargo.shot(camera)) return true;
   cargo.van.getWorldPosition(_panTarget); _panTarget.y += 1.2;
   bridgePan.view.setFromRotationMatrix(_panM.lookAt(p, _panTarget, camera.up));
-  const k = sm(t / 1.3);
+  const k = sm(t / 1.0);
   p.lerpVectors(bridgePan.fromPos, bridgePan.spot, k); // step to the clear spot as you turn, and stay there
   camera.quaternion.slerpQuaternions(bridgePan.from, bridgePan.view, k);
   camera.fov = bridgePan.fov + (30 - bridgePan.fov) * k; camera.updateProjectionMatrix(); // a slight zoom: the van is a long way off
@@ -6797,7 +6797,7 @@ const holdDoor = (() => {
 })();
 // The secured consignment, loaded under the gate windows before boarding (story/cargoScene.js)
 const cargo = createCargoScene({
-  world, person, apronY: APRON_Y, door: holdDoor, doorZ: HOLD.z, dockX: -16.65,
+  world, person, apronY: APRON_Y, door: holdDoor, doorZ: HOLD.z, dockX: -16.5,
   beep(at) { // a reversing alarm, quiet unless you are near the windows
     const d = camera.position.distanceTo(at), gain = 0.05 * Math.max(0, 1 - d / 40); // (you hear it in the film, where the camera stands by the van)
     if (gain > 0.004) playTone([1040], 0.18, gain);
