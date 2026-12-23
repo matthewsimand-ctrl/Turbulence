@@ -100,7 +100,7 @@ export function createGalleyService({ onEvent } = {}) {
         return act(`Add two drops to ${DROPS_SEAT}'s coffee`, 'drop', () => { h.dosed = true; });
       }
       if (h?.type === 'cup' && h.dosed) return { label: `Ready — place on ${DROPS_SEAT}'s tray` };
-      if (h?.type === 'cup') return { label: `Small amber bottle · for ${DROPS_SEAT}'s black coffee` };
+      if (h?.type === 'cup') return { label: `Small amber bottle · for ${DROPS_SEAT}'s cup` };
       return { label: 'Small amber bottle' };
     }
     if (what === 'pad') {
