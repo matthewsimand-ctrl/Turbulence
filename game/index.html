@@ -86,6 +86,22 @@
   </div>
   <div id="fade" class="fade" hidden></div>
   <div id="introCard" class="intro-card" hidden><div class="eyebrow">ROOM 01</div><div class="intro-title">Gate 03</div><div class="intro-sub">Concourse C · 20:15</div></div>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module">
+    // Start the game on files that belong together. A plain web server sends no caching rules, so after an update a browser
+    // can run a new main.js with an old module it kept. Ask the server about every script first: unchanged ones cost nothing.
+    const seen = new Set();
+    async function fresh(url) {
+      if (seen.has(url)) return; seen.add(url);
+      const code = await (await fetch(url, { cache: 'no-cache' })).text();
+      await Promise.all([...code.matchAll(/(?:from|import)\s*['"](\.{1,2}\/[^'"]+)['"]/g)].map(m => fresh(new URL(m[1], url).href)));
+    }
+    const sheet = document.querySelector('link[rel="stylesheet"]');
+    const style = fetch(sheet.href, { cache: 'no-cache' }).then(r => { // the style sheet is already on the page: swap it for the current one
+      const now = sheet.cloneNode(); now.href = `${sheet.href}?v=${encodeURIComponent(r.headers.get('last-modified') || r.headers.get('etag') || '')}`;
+      now.onload = () => sheet.remove(); sheet.after(now);
+    });
+    await Promise.allSettled([fresh(new URL('./src/main.js', location.href).href), style]); // offline or refused: carry on with what there is
+    import('./src/main.js');
+  </script>
 </body>
 </html>

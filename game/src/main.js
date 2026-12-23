@@ -13,6 +13,8 @@ import { PM, turnLatch, cupPull, leverHandle, extinguisher as fireExtinguisher, 
 import { staticBatch, compactGroup, fastAim, auditBatches, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
+import { WM, buildWardrobe, cabinetFront, kitCase, wallTorch } from './crewWardrobe.js';
+import { drawPhone, phoneBody, createHeldPhone, SCREEN as PHONE } from './phone.js';
 import { renderDocument } from './story/documents.js';
 import { DOCS, CATEGORIES, LINES } from './story/content.js';
 import { instantLook } from './look.js';
@@ -5118,27 +5120,18 @@ function makeCabin() {
     const decal = (name, tex, size, pos, parent) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 })); p.position.set(...pos); p.name = name; parent.add(p); return p; };
     // A face group: local x across, y up, +z out towards the crew. rotY turns it to face the aisle.
     const face = (x, z, rotY) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; world.add(g); return g; };
-    // a standard unit: grey drawer face with a handle, a white label and a red turn-latch on each side
-    const unit = (g, u, y, w, h) => {
-      box('Standard unit', [w - 0.012, h - 0.012, 0.03], [u, y, -0.015], grey, { parent: g });
-      decal('Unit label', labelTex, [Math.min(0.12, w * 0.35), 0.07], [u, y + h * 0.18, 0.002], g);
-      cupPull(g, [u, y - h * 0.2, 0.001], w * 0.38);
-      for (const s of [-1, 1]) turnLatch(g, [u + s * (w / 2 - 0.035), y - h / 2 + 0.05, 0]);
-    };
+    // a standard unit: a cabinet front with a steel pull, a small red latch and its stowage number engraved on a plate (crewWardrobe.js)
+    const plate = (text, w = 256, h = 96) => new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTexture((g, W, H) => { g.fillStyle = '#20252d'; g.fillRect(0, 0, W, H); g.fillStyle = '#f1ede2'; g.font = `600 ${H * 0.46}px "Segoe UI", Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, H * 0.53); }, w, h) });
+    let unitNo = 200;
+    const unit = (g, u, y, w, h) => cabinetFront(g, [u, y], [w, h], { tag: [0.052, 0.0195], tagTex: plate(String(++unitNo)) });
     // Operations kit for the two side stations (the food service stays in the forward crew galley): stowage lockers
     // with stencilled labels, a flight attendant panel, interphone/PA handsets and the emergency equipment.
-    const stencil = (text, bg = '#f4f4f0', fg = '#23262b') => canvasTexture((g, w, h) => {
-      g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.font = '700 30px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const lines = text.split('\n'); lines.forEach((t, i) => g.fillText(t, w / 2, h / 2 + (i - (lines.length - 1) / 2) * 34));
-    }, 256, 96);
     const LOCKER_TEX = {};
-    // a full-height stowage locker, w wide: door with louvres, a stencilled label, a red turn-latch and a kick strip
+    // a stowage locker under the worktop, w wide: a tall cabinet front with its contents on an engraved plate, a vent and a kick strip
     const locker = (g, u, w, label) => {
-      box('Stowage locker', [w - 0.012, 0.9, 0.04], [u, 0.47, -0.02], grey, { parent: g });
-      for (let k = 0; k < 4; k++) box('Locker louvre', [w * 0.6, 0.012, 0.012], [u, 0.2 + k * 0.035, 0.002], greyDark, { parent: g, cast: false });
-      decal('Locker label', LOCKER_TEX[label] ||= stencil(label), [Math.min(0.24, w * 0.8), 0.09], [u, 0.74, 0.002], g);
-      turnLatch(g, [u + w / 2 - 0.05, 0.6, 0], { across: true });
-      box('Locker kick strip', [w - 0.012, 0.03, 0.03], [u, 0.015, -0.005], black, { parent: g, cast: false });
+      const tw = Math.min(0.24, w * 0.7), text = label.replace('\n', ' ');
+      cabinetFront(g, [u, 0.5], [w, 0.86], { tag: [tw, 0.034], tagTex: LOCKER_TEX[text] ||= plate(text, 640, Math.round(640 * 0.034 / tw)), vent: true });
+      box('Locker kick strip', [w - 0.004, 0.06, 0.03], [u, 0.03, -0.03], black, { parent: g, cast: false });
     };
     // the flight attendant panel: a touch screen with the cabin plan, doors, lights and temperatures (side: +1 faces -x)
     const fapTex = (door) => canvasTexture((g, w, h) => {
@@ -5167,23 +5160,19 @@ function makeCabin() {
     const oxygen = (x, z) => {
       oxygenBottle(world, [x, 1.23, z], x > cx ? -Math.PI / 2 : Math.PI / 2, { h: 0.38 });
     };
-    const torch = (x, z, side) => {
-      rbox('Torch holder', [0.04, 0.2, 0.08], [x, 1.4, z], black, 0.01);
-      cylinder('Torch', 0.022, 0.022, 0.2, [x - side * 0.03, 1.4, z], material('#f3b234', 0.5, 0), 10);
-      box('Torch charge light', [0.006, 0.012, 0.012], [x - side * 0.021, 1.53, z], material('#000', 0.3, 0, '#3cff8a', 2), { cast: false });
-    };
+    const torch = (x, z, side) => wallTorch(world, [x + side * 0.02, 1.4, z], -side * Math.PI / 2);
     const megaphone = (x, z) => {
       const m = cylinder('Megaphone', 0.07, 0.035, 0.24, [x, 1.1, z], material('#e9e4d8', 0.5, 0), 14); m.rotation.z = Math.PI / 2;
       box('Megaphone grip', [0.03, 0.08, 0.03], [x + 0.02, 1.06, z], black, { cast: false });
     };
     const z0 = -26.1, z1 = -22.5, fx = cx + 2.65, gx = cx + 3.125;
     // body behind the faces (inset cleanly behind locker & unit backs to prevent z-fighting), worktop, splash-back, upper cabinet carcass
-    box('Galley counter', [0.64, 0.978, 3.6], [cx + 3.03, 0.489, -24.3], greyLight);
+    box('Galley counter', [0.64, 0.978, 3.6], [cx + 3.03, 0.489, -24.3], WM.front);
     box('Galley worktop', [0.74, 0.045, 3.64], [cx + 2.99, 1.0, -24.3], work);
-    box('Galley worktop edge', [0.016, 0.045, 3.64], [cx + 2.612, 1.0, -24.3], greyDark, { cast: false });
-    box('Galley splash-back', [0.03, 0.61, 3.6], [cx + 3.40, 1.328, -24.3], greyLight, { cast: false });
-    box('Galley cabinets', [0.45, 0.59, 3.6], [cx + 3.39, 1.955, -24.3], greyLight);
-    box('Galley cabinet sill', [0.47, 0.02, 3.6], [cx + 3.38, 1.648, -24.3], greyDark, { cast: false });
+    box('Galley worktop edge', [0.016, 0.045, 3.64], [cx + 2.612, 1.0, -24.3], PM.satin, { cast: false });
+    box('Galley splash-back', [0.03, 0.61, 3.6], [cx + 3.40, 1.328, -24.3], WM.glassBack, { cast: false });
+    box('Galley cabinets', [0.45, 0.59, 3.6], [cx + 3.39, 1.955, -24.3], WM.front);
+    box('Galley cabinet sill', [0.47, 0.02, 3.6], [cx + 3.38, 1.648, -24.3], PM.satin, { cast: false });
     box('Galley task light', [0.04, 0.012, 3.5], [gx + 0.05, 1.628, -24.3], serviceLightMat, { cast: false });
     // lower: stowage lockers either side of a drawer column (the crew document drawer sits cleanly under the worktop, see puzzle 4)
     const low = face(fx, 0, -Math.PI / 2); // local x runs along +z on the counter front
@@ -5200,18 +5189,16 @@ function makeCabin() {
     fap(cx + 3.365, -25.47, 1, '2R');
     for (const z of [-24.82, -24.42]) handset(cx + 3.36, z, 1);
     extinguisher(cx + 3.2, -24.0, 1);
-    rbox('First aid kit', [0.3, 0.2, 0.36], [cx + 3.12, 1.1225, -23.55], material('#2f7d4f', 0.55, 0), 0.02);
-    decal('First aid cross', canvasTexture((g, w, h) => { g.fillStyle = '#2f7d4f'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.fillRect(w * 0.4, h * 0.12, w * 0.2, h * 0.76); g.fillRect(w * 0.25, h * 0.38, w * 0.5, h * 0.24); }, 96, 96), [0.12, 0.12], [0, 0, 0], world).position.set(cx + 2.968, 1.13, -23.55);
-    world.getObjectByName('First aid cross').rotation.y = -Math.PI / 2;
-    rbox('Smoke hood box', [0.26, 0.22, 0.26], [cx + 3.14, 1.1325, -23.12], material('#e2701d', 0.5, 0), 0.02);
-    const hood = decal('Smoke hood label', stencil('SMOKE HOOD\nPBE', '#e2701d', '#ffffff'), [0.2, 0.08], [0, 0, 0], world); hood.position.set(cx + 3.008, 1.15, -23.12); hood.rotation.y = -Math.PI / 2;
+    const caseLabel = (bg, title, sub) => new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTexture((g, w, h) => {
+      g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(6, 6, h - 12, h - 12, 14); g.fill(); g.fillStyle = bg; const c = h / 2;
+      if (sub) { g.font = `800 ${h * 0.34}px "Segoe UI", Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(sub, c, c + 2); } else { g.fillRect(c - h * 0.08, h * 0.2, h * 0.16, h * 0.6); g.fillRect(h * 0.2, c - h * 0.08, h * 0.6, h * 0.16); }
+      g.fillStyle = '#ffffff'; g.font = `700 ${h * 0.34}px "Segoe UI", Arial, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(title, h + 14, c + 2);
+    }, 512, 128) });
+    kitCase(world, [cx + 3.14, 1.024, -23.52], -Math.PI / 2, [0.36, 0.2, 0.26], material('#25694a', 0.42, 0.02), caseLabel('#25694a', 'FIRST AID'), [0.24, 0.06]);
+    kitCase(world, [cx + 3.14, 1.024, -23.08], -Math.PI / 2, [0.3, 0.2, 0.24], material('#c9611c', 0.42, 0.02), caseLabel('#c9611c', 'SMOKE HOOD', 'PBE'), [0.24, 0.06]);
     torch(cx + 3.36, -23.6, 1);
     // placards and stickers (flush in front of splash-back at cx + 3.385)
     for (const [z, y] of [[-26.0, 1.3], [-22.95, 1.3]]) plane('Galley placard', [cx + 3.375, y, z], [0.12, 0.11], placardTex, [0, -Math.PI / 2, 0]);
-    // the end stack on the forward lavatory's aft wall: crew lockers, a worktop, the equipment chart and standard units
-    const ez = FWD_LAV.z1 + 0.082 - GALLEY_DZ, end = face(cx + 2.6, ez, 0); // clean clearance from starboard lavatory aft wall
-    locker(end, -0.3, 0.6, 'CREW\nCOATS'); locker(end, 0.3, 0.6, 'SPARE\nO2 MASKS');
-    box('End worktop', [1.3, 0.04, 0.08], [0, 0.94, 0.02], work, { parent: end });
     // Emergency equipment location chart, drawn at a high resolution so its text stays sharp up close
     const chartTex = canvasTexture((g, w, h) => {
       g.fillStyle = '#f6f5f0'; g.fillRect(0, 0, w, h);
@@ -5231,21 +5218,19 @@ function makeCabin() {
       });
     }, 1200, 640);
     chartTex.anisotropy = 8;
-    box('Equipment chart board', [0.5, 0.29, 0.01], [0, 1.33, 0.004], greyDark, { parent: end, cast: false });
-    decal('Emergency equipment chart', chartTex, [0.48, 0.256], [0, 1.33, 0.011], end);
-    for (const u of [-0.47, 0.47]) { unit(end, u, 1.13, 0.34, 0.36); unit(end, u, 1.47, 0.34, 0.3); }
-    for (let i = 0; i < 4; i++) { unit(end, -0.45 + i * 0.3, 1.78, 0.3, 0.28); unit(end, -0.45 + i * 0.3, 2.08, 0.3, 0.3); }
-    decal('Galley placard', placardTex, [0.12, 0.11], [0.56, 0.7, 0.028], end);
+    // The crew wardrobe fills the forward lavatory's aft wall, from the corridor to the hull, and closes the corner behind the counter
+    const wz = FWD_LAV.z1 + 0.042; buildWardrobe(world, [cx + 1.0, 0, wz - GALLEY_DZ], { w: 2.42, d: 0.42, top: MAIN_CEIL - 0.012, open: 1.6 }, { canvasTexture, chartTex, glow: WM.warm });
+    block(cx + 1.0, cx + 2.62, FWD_LAV.z1, wz + 0.42, ...MAIN);
     // Port station (door 2L), mirrored and simpler: lockers and drawers under a worktop, standard units above, the panel and
     // emergency kit; no end stack, to keep the lobby open
     {
       const lz0 = z0, lz1 = z1, lm = (lz0 + lz1) / 2, L = lz1 - lz0; // mirrors the starboard station, aft of the crew ladder enclosure
-      box('Galley counter', [0.64, 0.978, L], [cx - 3.03, 0.489, lm], greyLight);
+      box('Galley counter', [0.64, 0.978, L], [cx - 3.03, 0.489, lm], WM.front);
       box('Galley worktop', [0.74, 0.045, L + 0.04], [cx - 2.99, 1.0, lm], work);
-      box('Galley worktop edge', [0.016, 0.045, L + 0.04], [cx - 2.612, 1.0, lm], greyDark, { cast: false });
-      box('Galley splash-back', [0.03, 0.61, L], [cx - 3.40, 1.328, lm], greyLight, { cast: false });
-      box('Galley cabinets', [0.45, 0.59, L], [cx - 3.39, 1.955, lm], greyLight);
-      box('Galley cabinet sill', [0.47, 0.02, L], [cx - 3.38, 1.648, lm], greyDark, { cast: false });
+      box('Galley worktop edge', [0.016, 0.045, L + 0.04], [cx - 2.612, 1.0, lm], PM.satin, { cast: false });
+      box('Galley splash-back', [0.03, 0.61, L], [cx - 3.40, 1.328, lm], WM.glassBack, { cast: false });
+      box('Galley cabinets', [0.45, 0.59, L], [cx - 3.39, 1.955, lm], WM.front);
+      box('Galley cabinet sill', [0.47, 0.02, L], [cx - 3.38, 1.648, lm], PM.satin, { cast: false });
       box('Galley task light', [0.04, 0.012, L - 0.1], [cx - 3.175, 1.628, lm], serviceLightMat, { cast: false });
       const lowL = face(cx - 2.65, 0, Math.PI / 2), upL = face(cx - 3.125, 0, Math.PI / 2); // local x runs along -z
       locker(lowL, -(lz0 + 0.3), 0.6, 'CREW\nBAGGAGE');
@@ -5614,31 +5599,52 @@ function makeKiosk() {
   // RIGHT-SIDE clue: M. Vale's phone on a charging station
   rbox('Charging station', [0.6, 1.1, 0.4], [3.2, 0.55, 5.6], M.white, 0.05);
   rbox('Charging station top', [0.7, 0.04, 0.5], [3.2, 1.12, 5.6], M.steel, 0.015);
-  plane('Charging station sign', [3.2, 0.78, 5.81], [0.46, 0.18], screenTexture('CHARGE', [], { titleSize: 120, border: false, bg: '#1f63d6', accent: '#ffffff', rule: '#1f63d6' }));
+  {
+    // Front: a dark glass panel in a slim steel frame, its symbol and lettering lit from behind; a light line under the
+    // top and a recessed black plinth
+    const x = 3.2, z = 5.8, y = 0.62, w = 0.4, h = 0.52;
+    rbox('Charging station plinth', [0.54, 0.07, 0.42], [x, 0.035, 5.6], PM.black, 0.012);
+    rbox('Charging sign frame', [w + 0.018, h + 0.018, 0.014], [x, y, z + 0.002], PM.steel, 0.006); rbox('Charging sign glass', [w, h, 0.014], [x, y, z + 0.0045], PM.black, 0.005);
+    rbox('Charging station light', [0.5, 0.008, 0.008], [x, 1.092, z + 0.003], material('#ffffff', 0.4, 0, '#ffe2b0', 1.6), 0.003).castShadow = false;
+    const art = glow => canvasTexture((g, W, H) => {
+      if (glow) { g.fillStyle = '#000000'; g.fillRect(0, 0, W, H); }
+      else { const bg = g.createLinearGradient(0, 0, W * 0.5, H); bg.addColorStop(0, '#16253f'); bg.addColorStop(0.55, '#0b1424'); bg.addColorStop(1, '#070d18'); g.fillStyle = bg; g.fillRect(0, 0, W, H); }
+      const cx = W / 2, cy = H * 0.355, r = W * 0.215, gold = '#e7bd74', white = '#f6f3ea';
+      if (glow) { const halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 1.75); halo.addColorStop(0, 'rgba(231,189,116,.2)'); halo.addColorStop(1, 'rgba(231,189,116,0)'); g.fillStyle = halo; g.fillRect(0, 0, W, H); }
+      g.lineCap = 'round'; g.lineWidth = W * 0.013; g.strokeStyle = gold; // a ring, open at the top like a power symbol
+      g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2 + 0.34, Math.PI * 1.5 - 0.34); g.stroke();
+      g.fillStyle = white; g.beginPath(); // the bolt
+      [[0.12, -1.16], [-0.46, 0.14], [-0.04, 0.14], [-0.14, 0.72], [0.46, -0.22], [0.04, -0.22]].forEach(([a, b], i) => g[i ? 'lineTo' : 'moveTo'](cx + a * r, cy + b * r)); g.closePath(); g.fill();
+      const spaced = (text, px, weight, gap, at, color) => {
+        g.font = `${weight} ${px}px "Segoe UI", Arial, sans-serif`; g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'left';
+        const widths = [...text].map(c => g.measureText(c).width); let px0 = cx - (widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1)) / 2;
+        [...text].forEach((c, i) => { g.fillText(c, px0, at); px0 += widths[i] + gap; });
+      };
+      spaced('CHARGE', H * 0.088, 600, W * 0.03, H * 0.7, white);
+      g.fillStyle = gold; g.fillRect(cx - W * 0.06, H * 0.783, W * 0.12, H * 0.004);
+      spaced('WIRELESS  ·  USB', H * 0.036, 600, W * 0.012, H * 0.85, '#b9c3d3');
+    }, 800, 1040);
+    const sign = plane('Charging station sign', [x, y, z + 0.0121], [w - 0.014, h - 0.014], art(false));
+    sign.material = new THREE.MeshStandardMaterial({ map: sign.material.map, emissive: '#ffffff', emissiveMap: art(true), emissiveIntensity: 0.85, roughness: 0.16, metalness: 0.1 });
+  }
   block(2.85, 3.55, 5.35, 5.85, -1, 1.14);
-  const phoneTex = canvasTexture((g, w, h) => {
-    g.fillStyle = '#0c1418'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#9fb1b5'; g.font = '30px "Segoe UI", sans-serif'; g.fillText('M. Vale · Messages', 40, 70);
-    g.fillStyle = '#e9eef0'; g.font = '600 44px "Segoe UI", sans-serif'; g.fillText('Jo', 40, 140);
-    g.fillStyle = '#26363c'; g.beginPath(); g.roundRect(40, 190, w - 120, 260, 36); g.fill();
-    g.fillStyle = '#e9eef0'; g.font = '40px "Segoe UI", sans-serif';
-    ['Have a good flight!!', 'Sit on the RIGHT side so', 'you see the city lights', 'coming into Tokyo xx'].forEach((t, i) => g.fillText(t, 70, 255 + i * 54));
-    g.fillStyle = '#7e9095'; g.font = '28px "Segoe UI", sans-serif'; g.fillText('Today 18:42', 40, 500);
-    g.fillStyle = '#3a8fd6'; g.beginPath(); g.roundRect(w - 520, 540, 480, 120, 36); g.fill();
-    g.fillStyle = '#ffffff'; g.font = '40px "Segoe UI", sans-serif'; g.fillText('Ha. Already on it.', w - 480, 615);
-  }, 720, 1520);
+  const phoneTex = canvasTexture(drawPhone, 1080, Math.round(1080 / PHONE.aspect)); // (phone.js)
   { // your phone lying face up on the station's wireless charging pad; USB sockets on the front
     const px = 3.2, py = 1.14, pz = 5.55;
     const g = new THREE.Group(); g.position.set(px, py + 0.009, pz); g.rotation.y = 0.35; g.name = 'Phone'; world.add(g);
     rbox('Charging pad', [0.108, 0.01, 0.19], [0, -0.0045, 0], PM.dark, 0.0045, g); rbox('Charging pad edge', [0.112, 0.004, 0.194], [0, -0.0065, 0], PM.satin, 0.0018, g);
     rbox('Charging pad light', [0.026, 0.002, 0.004], [0, 0.0005, 0.0875], material('#2f6fd6', 0.4, 0, '#4f8fff', 1.4), 0.0008, g);
-    rbox('Phone frame', [0.0785, 0.0058, 0.1605], [0, 0.0038, 0], PM.steel, 0.0028, g);
-    for (const [bz, len] of [[-0.035, 0.012], [-0.012, 0.024]]) rbox('Phone button', [0.0014, 0.0026, len], [0.0396, 0.0038, bz], PM.satin, 0.0006, g);
-    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.0035, g);
-    clue(printed('Phone screen', [0, 0.0085, 0], [0.07, 0.148], phoneTex, [-Math.PI / 2, 0, 0], g), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
-    g.getObjectByName('Phone screen').material.emissive = new THREE.Color('#ffffff'); g.getObjectByName('Phone screen').material.emissiveMap = phoneTex; g.getObjectByName('Phone screen').material.emissiveIntensity = 0.6; // the screen is lit
-    rbox('Socket panel', [0.3, 0.09, 0.012], [px, 0.98, 5.806], M.steel, 0.004);
-    for (const dx of [-0.09, -0.03, 0.03, 0.09]) box('USB socket', [0.022, 0.012, 0.004], [px + dx, 0.98, 5.813], M.black, { cast: false });
+    const handset = new THREE.Group(); handset.name = 'Phone handset'; handset.userData.noBatch = true; handset.rotation.x = -Math.PI / 2; handset.position.y = 0.0004; g.add(handset); handset.add(phoneBody());
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(PHONE.w, PHONE.h), new THREE.MeshBasicMaterial({ map: phoneTex, toneMapped: false, alphaTest: 0.5 })); screen.name = 'Phone screen'; screen.position.z = 0.0085; screen.userData.noBatch = true; handset.add(screen);
+    const held = createHeldPhone({ map: phoneTex, resting: handset }); // what you hold up: the same handset, as a model
+    clue(screen, held.item, 'Pick up your phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
+    scene.userData.phone = held;
+    rbox('Socket panel frame', [0.418, 0.088, 0.014], [px, 0.99, 5.802], PM.steel, 0.006); rbox('Socket panel', [0.4, 0.07, 0.014], [px, 0.99, 5.8045], PM.black, 0.005);
+    const ready = material('#0c2a1b', 0.4, 0, '#59e6a0', 1.2);
+    for (const dx of [-0.135, -0.045, 0.045, 0.135]) { // each socket: a steel collar, the slot, its tongue and a small ready light
+      rbox('USB collar', [0.034, 0.019, 0.005], [px + dx, 0.995, 5.8125], PM.satin, 0.0024); rbox('USB socket', [0.026, 0.0115, 0.004], [px + dx, 0.995, 5.8142], M.black, 0.0018);
+      rbox('USB tongue', [0.018, 0.0028, 0.002], [px + dx, 0.995, 5.8158], PM.key, 0.0009); rbox('USB ready light', [0.009, 0.0025, 0.002], [px + dx, 0.971, 5.8118], ready, 0.0009);
+    }
   }
 }
 
@@ -6956,7 +6962,7 @@ function tick() {
   reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || !!doorReveal || !!bridgePan || introT >= 0;
   if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || journal.isOpen;
   waitingVan.visible = !flight && cargo.state.started && cargo.state.vanGone; // after loading it waits out on the open apron
-  jack.update();
+  jack.update(); scene.userData.phone.update(inspecting === scene.userData.phone.item, nowMs);
   updateGalleyMonitor(nowMs);
   updateMealService(dt);
   animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateBrace(dt, nowMs); updateService(nowMs); updateIFE(nowMs);
