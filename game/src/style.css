@@ -172,3 +172,5 @@
 .fc-crease:hover { background: linear-gradient(90deg, transparent, rgba(243, 178, 52, .28), transparent); }
 .fc-help { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; color: #dfe6ee; font: 500 14px Manrope, sans-serif; }
 .fc-help kbd { margin-right: 5px; padding: 2px 7px; border-radius: 5px; background: #f3b234; color: #13294f; font: 700 12px 'DM Mono', monospace; }
+/* looking around (look.js): no cursor anywhere, and on-screen buttons let the mouse through */
+.looking,.looking *{cursor:none!important}.looking #journalHud,.looking #devToggle,.looking #devPanel{pointer-events:none}
