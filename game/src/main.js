@@ -23,6 +23,9 @@ import { createOrderPuzzle, ORDERS, SEATS as MEAL_SEATS } from './story/mealOrde
 import { createGalleyService, HEAT } from './story/galleyService.js';
 import { createGalleyStations } from './story/galleyStations.js';
 import { createOrderTerminal, createTicketHud } from './story/galleyUI.js';
+import { createBracePuzzle, checkCard, drawCard, drawCleanCard, PULL_ORDER } from './story/braceCard.js';
+import { createFoldingCard } from './story/braceFold.js';
+import { createBraceScene } from './story/braceScene.js';
 import {
   detectSoftwareGl, createSkyDome, createAirportPMREM,
   createGlowSprite, createContactShadow, createMountainRange, createApronLightingRig,
@@ -3131,9 +3134,9 @@ function makeCrewStairs() {
   const leafShift = new THREE.Group(); leafShift.position.x = -0.019; hinge.add(leafShift);
   const leaf = rbox('Crew stair door', [0.042, 2.0, doorLen], [0, 1.0, -doorLen / 2], cabinMat.lavDoor, 0.006, leafShift);
   box('Door handle', [0.04, 0.03, 0.14], [0.04, 1.0, -doorLen + 0.12], M.chrome, { parent: leafShift, cast: false });
-  remark(leaf, 'Try the crew door', () => [null, crewResting ? 'Locked. The crew have gone up for their break.' : 'Locked. Crew only.'], 'rattle');
+  remark(leaf, 'Try the crew door', () => [null, braceAwake() ? 'Locked. You knock. Nobody answers.' : crewResting ? 'Locked. The crew have gone up for their break.' : 'Locked. Crew only.'], 'rattle');
   lockable('crewStair', innerX - 0.1, innerX + 0.06, zDoor0, zDoor1, MAIN, () => { hinge.rotation.y = -Math.PI * 0.95; leaf.userData.kind = null; });
-  { const deck = LOCKS.upperDeck, openDeck = deck.open; deck.open = () => { openDeck(); LOCKS.crewStair.open(); }; }
+  { const deck = LOCKS.upperDeck, openDeck = deck.open; deck.openStairs = openDeck; deck.open = () => { openDeck(); LOCKS.crewStair.open(); }; }
   wallSign('Crew stair sign', [innerX + 0.045, 2.34, (zDoor0 + zDoor1) / 2], [0.68, 0.19], signTexture('CREW REST  ↑', { bg: '#221b16', color: '#f3d58e', size: 62 }), Math.PI / 2);
 
   // Steep aluminium crew ladder climbing from foot (x1 = -0.96, y = 0) portward (-X) to hatch edge (x0 = -2.20, y = U)
@@ -4041,6 +4044,22 @@ function playTone(freqs, dur = 0.6, gain = 0.18) {
   } catch (e) { /* audio not available */ }
 }
 const ding = () => playTone([1175, 880], 0.7, 0.2);
+// A frightened cabin, some way off: a few voices, each a wavering tone through a mouth-shaped filter
+function playScreams(n = 3, gain = 1) {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime;
+    for (let i = 0; i < n; i++) {
+      const at = t0 + i * 0.35 + Math.random() * 0.5, len = 0.7 + Math.random() * 0.8, f = 480 + Math.random() * 420;
+      const o = audioCtx.createOscillator(), wob = audioCtx.createOscillator(), wg = audioCtx.createGain(), mouth = audioCtx.createBiquadFilter(), far = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.8, at); o.frequency.linearRampToValueAtTime(f * 1.25, at + len * 0.25); o.frequency.linearRampToValueAtTime(f * 0.75, at + len);
+      wob.frequency.value = 6 + Math.random() * 4; wg.gain.value = 22; wob.connect(wg).connect(o.frequency);
+      mouth.type = 'bandpass'; mouth.frequency.value = 1150 + Math.random() * 500; mouth.Q.value = 2.2; far.type = 'lowpass'; far.frequency.value = 1700;
+      g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.045 * gain, at + 0.09); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.connect(mouth).connect(far).connect(g).connect(audioCtx.destination); o.start(at); wob.start(at); o.stop(at + len); wob.stop(at + len);
+    }
+  } catch (err) { /* no sound: the captions carry it */ }
+}
 function binPlateTexture(open, text) {
   return canvasTexture((g, w, h) => {
     g.fillStyle = text ? '#68161a' : '#162030'; g.fillRect(0, 0, w, h);
@@ -5735,7 +5754,8 @@ let lastPrompt = '';
 function setPrompt(html) { if (html !== lastPrompt) { promptEl.innerHTML = html; promptEl.hidden = !html; lastPrompt = html; } }
 function updatePrompt() {
   if (!gameStarted) return setPrompt('');
-  if (introT >= 0 || bridgePan) return setPrompt('<kbd>Space</kbd> skip');
+  if (introT >= 0 || bridgePan || nap) return setPrompt('<kbd>Space</kbd> skip');
+  if (foldCard.isOpen) return setPrompt(''); // it has its own help line
   if (doorReveal) return setPrompt('');
   if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>Esc</kbd> look up');
   if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
@@ -5802,11 +5822,12 @@ function renderOverlay() {
   camera.layers.set(0); renderer.autoClear = true; scene.background = bg; scene.fog = fog; scene.environment = env;
 }
 function underCamera(o) { while (o) { if (o === camera) return true; o = o.parent; } return false; }
+const shown = o => { while (o) { if (!o.visible) return false; o = o.parent; } return true; }; // three.js aims at hidden things too
 function rayTarget(usePointer) {
   raycaster.setFromCamera(usePointer ? pointer : new THREE.Vector2(0, 0), camera);
   raycaster.far = usePointer ? 3.6 : 3.25;
   if (usePointer) return raycaster.intersectObjects(physicalButtons, false).find(h => h.distance < 3.5)?.object || null;
-  const hit = raycaster.intersectObjects(world.children, true).find(h => h.object.material !== M.glass && !underCamera(h.object));
+  const hit = raycaster.intersectObjects(world.children, true).find(h => h.object.material !== M.glass && !underCamera(h.object) && shown(h.object));
   if (!hit || hit.distance > 3.2) return null;
   // The window bezels are one merged mesh: aiming at one picks the window it surrounds.
   const hp = toCabinSpace(hit.point.clone()); // shades live in cabin space, which moves once we take off
@@ -5832,6 +5853,8 @@ function interact(obj) {
   if (kind === 'orderTerminal') useOrderTerminal();
   if (kind === 'station') mealService.use(obj.userData.station);
   if (kind === 'mealSeat') useMealSeat(obj.userData.seat);
+  if (kind === 'mask') pullMask(obj.userData.set);
+  if (kind === 'inkedCard') takeCard();
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -5842,6 +5865,7 @@ function sitDown() {
   camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.34, 0.08))));
   camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.1, -3)));
   if (!flight) { seatbeltOn = true; setTimeout(startTakeoff, 1200); }
+  else if (braceStage === 'tired') startNap(); // puzzle 6
 }
 function standUp() {
   if (seatbeltOn) { showCaption('Cabin', 'Please stay seated while the seat belt sign is on.', 2500); return; }
@@ -5852,7 +5876,7 @@ function standUp() {
 
 renderer.domElement.addEventListener('mousemove', updatePointer);
 renderer.domElement.addEventListener('click', () => {
-  if (ifeActive || orderTerminal.isOpen) return;
+  if (ifeActive || orderTerminal.isOpen || foldCard.isOpen) return;
   if (terminalActive) {
     const hit = rayTarget(true);
     if (hit) enterKey(hit.userData.value);
@@ -5946,13 +5970,15 @@ function resumeLook() {
 }
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) lockedAt = performance.now(); });
 window.addEventListener('mousemove', e => { if (performance.now() - lockedAt < 150 && Math.abs(e.movementX) + Math.abs(e.movementY) > 60) e.stopImmediatePropagation(); }, true);
-controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); orderTerminal.close(); journal.close(); });
+controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); orderTerminal.close(); foldCard.close(); journal.close(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
 addEventListener('keydown', e => {
   if (!gameStarted) return;
   if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
   if (bridgePan) { if (e.code === 'Space') cargo.skip(); return; }
+  if (nap) { if (e.code === 'Space') { e.preventDefault(); skipNap(); } return; }
+  if (foldCard.isOpen) { foldCard.key(e); return; }
   if (journal.isOpen) { journal.key(e); return; }
   if (ifeActive) { ifeKey(e); return; }
   if (orderTerminal.isOpen) { orderTerminal.key(e); return; }
@@ -5965,6 +5991,7 @@ addEventListener('keydown', e => {
   }
   const k = e.key.toLowerCase();
   if (k === 't') { hideInspect(); if (ticketGroup.visible) pocketTicket(); else ticketGroup.visible = true; return; }
+  if (k === 'c' && hasInkedCard && !peering) { openFoldCard(); return; }
   if (k === 'j') { journal.isOpen ? journal.close() : journal.open(); return; }
   if (e.key === 'Escape') { hideInspect(); pocketTicket(); return; }
   if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
@@ -6173,7 +6200,7 @@ let flight = null, seatbeltOn = false;
 const planeGroup = new THREE.Group(); planeGroup.name = 'EV-312 (moving)'; planeGroup.userData.carrier = true;
 function toCabinSpace(v) { return camera.parent === planeGroup ? planeGroup.worldToLocal(v) : v; }
 function toWorldFromCabin(v) { return camera.parent === planeGroup ? planeGroup.localToWorld(v) : v; }
-function seatTarget() { const t = rayTarget(false); return ['window', 'ife', 'clue', 'jack'].includes(t?.userData.kind) ? t : null; }
+function seatTarget() { const t = rayTarget(false); return !nap && ['window', 'ife', 'clue', 'jack'].includes(t?.userData.kind) ? t : null; }
 // Everything outside the aircraft that its swept path (fuselage, wings and tail, from here to the end of the runway) would pass through
 function inTakeoffPath() {
   const pb = new THREE.Box3(); for (const o of AIRCRAFT_PARTS) pb.expandByObject(o);
@@ -6619,7 +6646,7 @@ const ROOMS = Object.fromEntries(Object.entries({
 function updateRoomFill(dt) {
   const p = _lPos, up = p.y > AC.upperY - 0.4, r = lightZone === 'terminal' ? ROOMS.terminal : up ? (p.z < CABIN.front + 5 ? ROOMS.flightDeck : p.z < -22.6 ? ROOMS.service : ROOMS.lounge) : p.z < -18.2 || p.z > 16.3 ? ROOMS.service : ROOMS.cabin;
   const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 2.5);
-  roomFill.color.lerp(r.sky, k); roomFill.groundColor.lerp(r.ground, k); roomFill.intensity += (r.i - roomFill.intensity) * k;
+  roomFill.color.lerp(r.sky, k); roomFill.groundColor.lerp(r.ground, k); roomFill.intensity += (r.i * cabinDim - roomFill.intensity) * k;
 }
 function tick() {
   requestAnimationFrame(tick);
@@ -6636,18 +6663,18 @@ function tick() {
   if (!gameStarted || updateIntro(dt) || updateDoorReveal() || updateBridgePan()) target = null;
   else if (controls.isLocked && !terminalActive) {
     if (!seated && !peering) move(dt);
-    if (inspecting || peering) target = null;
+    if (inspecting || peering || nap) target = null;
     else if (nowMs - lastRayMs >= 66) { lastRayMs = nowMs; target = seated ? seatTarget() : rayTarget(false); }
   }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
-  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || !!doorReveal || !!bridgePan || introT >= 0;
-  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || journal.isOpen;
+  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || !!doorReveal || !!bridgePan || introT >= 0;
+  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || journal.isOpen;
   waitingVan.visible = !flight && cargo.state.started && cargo.state.vanGone; // after loading it waits out on the open apron
   jack.update();
   updateGalleyMonitor(nowMs);
   updateMealService(dt);
-  animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateService(nowMs); updateIFE(nowMs);
+  animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateBrace(dt, nowMs); updateService(nowMs); updateIFE(nowMs);
   updatePrompt();
   animateShades(dt);
   for (let i = 0; i < SUITE_SLIDES.length; i++) {
@@ -6715,6 +6742,7 @@ window.__gate = {
   hits() { raycaster.setFromCamera(new THREE.Vector2(0, 0), camera); return raycaster.intersectObjects(world.children, true).slice(0, 4).map(h => `${h.object.name} ${h.distance.toFixed(2)}`); },
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
   meal: () => ({ orders: orderPuzzle, service: mealService, terminal: orderTerminal, stations: galleyStations, dev: devMeals }),
+  brace: () => ({ puzzle: bracePuzzle, scene: braceScene, card: foldCard, dev: devBrace, update: updateBrace, tired() { braceStage = 'tired'; }, get stage() { return braceStage; }, get nap() { return nap; } }),
   galley: () => ({ puzzle: galleyPuzzle, lit: Object.keys(CALL_LIT), select: s => galleyPuzzle.select(s), unlock: unlockGalley, drawer: galleyDrawer, aimedSeat: callButtonAimed, press: pressCallButton }),
 };
 // ---------------------------------------------------------------------------
@@ -7050,7 +7078,10 @@ function useOrderTerminal() {
 }
 function useMealSeat(seat) {
   if (mealService.state.hand?.type === 'tray') { mealService.deliver(seat); return; }
-  playVoice(); showCaption(...LINES[`guest${seat}`], 7000);
+  if (braceAwake() && seat === '4B') { showCaption(null, 'Still asleep. Through all of that.', 4000); return; }
+  playVoice();
+  if (braceAwake()) { showCaption(...LINES[seat === '1C' ? 'brace1C' : 'brace6B'], 5500); return; }
+  showCaption(...LINES[`guest${seat}`], 7000);
   keep(`guest${seat}`); // jotted down, so it can be read beside the cards
 }
 function mealServed(seat, tray, done) {
@@ -7073,7 +7104,7 @@ function updateMealService(dt) {
   const step = Math.hypot(camera.position.x - _mealPrev.x, camera.position.z - _mealPrev.z); _mealPrev.copy(camera.position);
   mealMoving = step > 0.004 && step < 1 ? 0.1 : Math.max(0, mealMoving - dt);
   // the clock only runs while you are in control (not behind a menu)
-  if (gameStarted && controls.isLocked && !journal.isOpen) mealService.update(dt, mealMoving > 0);
+  if (gameStarted && controls.isLocked && !journal.isOpen && !nap) mealService.update(dt, mealMoving > 0);
   galleyStations.update({ talk: orderPuzzle.state.open });
   updateTickets(gameStarted && !orderTerminal.isOpen && !journal.isOpen && !ifeActive);
   orderScreen();
@@ -7096,6 +7127,145 @@ function devMeals(stage) {
   }
   S.version++;
   if (stage === 'served') for (const s of MEAL_SEATS) if (S.tickets[s]) { S.tickets[s].out = true; S.hand = { type: 'tray', seat: s }; mealService.deliver(s); }
+}
+// ---------------------------------------------------------------------------
+// Puzzle 6, "Brace Position". With the crew asleep upstairs you nod off in 5D, and wake to severe turbulence: a dark cabin,
+// oxygen masks down and screaming in Economy. A safety card on the floor is covered in ink. Fold it (story/braceCard.js has
+// the rules), match its marks to the mask doors in Economy, and pull four sets of masks in the order of the airline's brace
+// drill. The floor lights, which run aft to the exits, turn round and lead to the main stairs, and the rope drops.
+// ---------------------------------------------------------------------------
+const PUZZLE6_NEXT = { event: () => {} }; // the Sky Bar puzzle starts here
+let braceStage = 'before'; // before -> tired -> asleep -> awake -> done
+let nap = null, napAt = 0, hasInkedCard = false, cabinDim = 1, dimTo = 1, exposure = 0.94, exposureTo = 0.94, turbulence = 0, nextBump = 0, inkNoticed = false;
+const braceAwake = () => braceStage === 'awake' || braceStage === 'done';
+const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, box, add: o => { world.add(o); AIRCRAFT_PARTS.push(o); } }, rowZ: CABIN.rowZ, cx: AC.x, binY: BIN.y0,
+  rows: CABINS[1].rows,
+  // Where the floor lights run on the starboard side, from the back of the cabin to the stairs, as [x, z] from the centreline
+  // (port is a mirror image, except the Business doorway). They cut in between both pairs of aft washrooms, which close the aisles.
+  // If an exit or a wall moves at the back, change the first points here.
+  floorPath: side => [[1.85, 17.05], [0.95, 16.5], [0.95, 13.9], [1.85, 13.4], [1.85, 6.42], [0.42, 6.2], [0.42, 3.35], [1.85, 3.1], [1.85, -16.7], [side < 0 ? 1.4 : 1.87, -17.6], [side < 0 ? 1.4 : 1.87, -21.2], [0.16, CABIN.stair.z0 - 0.42]] });
+{ const ok = checkCard(); if (ok.length !== 1) console.error('The folding card has', ok.length, 'good folds; expected 1'); }
+const foldCard = createFoldingCard({
+  onFold: () => noiseBurst(0.22, 0.16, 3200, 0.7),
+  onClose: () => { resumeLook(); if (!inkNoticed) { inkNoticed = true; showCaption(null, 'There is ink on your fingers. It must have come off the card. (C takes it out again.)', 6000); } },
+});
+function openFoldCard() { hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
+const inkedTex = new THREE.CanvasTexture(drawCard(1)); inkedTex.colorSpace = THREE.SRGBColorSpace; inkedTex.userData.aspect = 1280 / 660; inkedTex.anisotropy = 8;
+const cleanTex = new THREE.CanvasTexture(drawCleanCard()); cleanTex.colorSpace = THREE.SRGBColorSpace; cleanTex.userData.aspect = 1400 / 720; cleanTex.anisotropy = 8;
+// The inked card, on the aisle floor beside 5D
+const inkedCard = printed('Inked safety card', [AC.x + 1.95, 0.02, CABIN.rowZ(5) - 0.35], [0.42, 0.217], inkedTex, [-Math.PI / 2, 0, -0.5], braceScene.root);
+inkedCard.material.emissive.set('#ffffff'); inkedCard.material.emissiveMap = inkedTex; inkedCard.material.emissiveIntensity = 0.3;
+inkedCard.userData.kind = 'inkedCard'; inkedCard.userData.label = 'Pick up the safety card';
+{ // a forgiving box to aim at: a flat card on the floor is a thin target
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.42), new THREE.MeshBasicMaterial({ visible: false })); hit.rotation.x = Math.PI / 2; hit.userData = { noBatch: true, kind: 'inkedCard', label: 'Pick up the safety card' }; inkedCard.add(hit);
+}
+// Clean cards: standing in the pockets of aisle seats all through Economy
+for (const [seat, L] of [[10, 'C'], [11, 'B'], [12, 'E'], [13, 'F'], [14, 'C'], [15, 'E'], [16, 'B'], [17, 'E'], [17, 'F']]) {
+  const m = printed('Economy safety card', [AC.x + CABIN.economy[L], 0.66, CABIN.rowZ(seat) + 0.365], [0.2, 0.103], cleanTex, [-0.08, 0, 0], braceScene.root);
+  clue(m, cleanTex, 'Read the safety card', { id: 'cleanCard', cat: 'Aircraft documents', title: 'Safety card, Economy', where: 'Seat pockets in Economy' });
+}
+// Three passengers who saw something
+for (const [row, L, line] of [[12, 'C', 'brace12C'], [13, 'F', 'brace13F'], [17, 'C', 'brace17C']]) {
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.95, 0.56), new THREE.MeshBasicMaterial({ visible: false })); hit.position.set(AC.x + CABIN.economy[L], 0.98, CABIN.rowZ(row)); hit.userData.noBatch = true; braceScene.root.add(hit);
+  remark(hit, `Talk to the passenger in ${row}${L}`, () => LINES[line], 'voice');
+}
+const economyPeople = PEOPLE_ANIM.filter(p => p.userData.opts.role === 'passenger' && !p.userData.opts.feetUp);
+
+const bracePuzzle = createBracePuzzle({
+  onPull(mark, n) {
+    braceScene.pulled(mark, true); noiseBurst(0.5, 0.12, 5200, 0.8); playTone([420 + n * 60], 0.06, 0.04);
+    // the floor lights hold their breath: dark until all four are down
+    braceScene.lights(-1, 1, 1 - n * 0.24);
+    if (n === 1) showCaption(null, 'The masks click down a notch and hiss. The floor lights dim.', 3500);
+  },
+  onTry(right, stray) {
+    braceScene.lights(1, 0, 1); lampRun = { t: performance.now() + 900, to: right === 4 ? 1.05 : right / 4 * 0.9 + 0.04, right, stray };
+  },
+});
+let lampRun = null;
+function pullMask(set) {
+  if (!set.mark) { showCaption(null, 'Ordinary masks. Nothing is written on this door.', 2400); return; }
+  if (!hasInkedCard) { showCaption(null, 'Somebody has inked a symbol inside the door. You have no idea what it means yet.', 4000); return; }
+  if (bracePuzzle.state.done) { showCaption(null, 'It has done its job.', 2200); return; }
+  if (!bracePuzzle.pull(set.mark)) showCaption(null, bracePuzzle.state.waiting ? 'The floor lights are changing. Watch them.' : 'Already pulled.', 2200);
+}
+function takeCard() {
+  hasInkedCard = true; inkedCard.visible = false; target = null; playCloth();
+  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, inked', where: 'On the floor beside 5D (C to fold it)', canvas: inkedTex.image, silent: true });
+  openFoldCard();
+}
+// Nodding off and waking up. Times in seconds from closing your eyes.
+const NAP = [
+  [0, () => { fadeEl.hidden = false; void fadeEl.offsetWidth; fadeEl.classList.remove('clear'); showCaption(null, 'Just a few minutes.', 2600); }],
+  [3.2, () => wakeCabin()],
+  [4.4, () => { noiseBurst(2.6, 0.12, 90, 0.8); }],
+  [5.6, () => { turbulence = 1; playRattle(); noiseBurst(3, 0.35, 120, 0.7); playScreams(5); }],
+  [6.4, () => { fadeEl.style.transitionDuration = '.35s'; fadeEl.classList.add('clear'); ding(); }],
+  [7.4, () => { showCaption('Automatic announcement', 'Brace. Brace. Heads down, stay down.', 3600); playVoice(); }],
+  [9.2, () => { playRattle(); noiseBurst(2.5, 0.3, 140, 0.7); playScreams(4); }],
+  [11.6, () => { playRattle(); turbulence = Math.max(turbulence, 0.8); }],
+  [15.5, () => { showCaption(null, 'The shaking stops. The screaming doesn\'t. It is coming from Economy.', 5500); playScreams(2); fadeEl.hidden = true; fadeEl.style.transitionDuration = ''; }],
+  [16.2, () => endNap()],
+];
+function startNap() { braceStage = 'asleep'; nap = { t: 0, last: performance.now() }; napAt = 0; hideInspect(); keys.clear(); }
+function runNap(now) { nap.t += Math.min(0.5, (now - nap.last) / 1000); nap.last = now; while (nap && napAt < NAP.length && NAP[napAt][0] <= nap.t) NAP[napAt++][1](); }
+function endNap() { nap = null; seatbeltOn = false; braceStage = 'awake'; nextBump = performance.now() + 45000; }
+function skipNap() { if (!braceScene.root.visible) wakeCabin(); turbulence = Math.min(turbulence, 0.15); fadeEl.classList.add('clear'); fadeEl.style.transitionDuration = ''; setTimeout(() => { fadeEl.hidden = true; }, 1500); endNap(); showCaption(null, 'Somebody is screaming in Economy.', 4500); }
+function wakeCabin() { // what changed while your eyes were shut
+  braceScene.root.visible = true; braceScene.lights(-1, 1, 1); braceScene.shake(0.5);
+  for (const s of SERVICE) { s.gone = true; s.p.visible = s.cart.visible = false; s.col.on = false; }
+  LOCKS.economy.open(); setSeatbeltSign(true); dimTo = 0.24; exposureTo = 0.4;
+  for (const p of economyPeople) p.userData.brace = 1;
+}
+function braceSolved() {
+  braceStage = 'done'; LOCKS.upperDeck.openStairs(); playRattle(); playTone([523, 659, 784], 0.5, 0.06);
+  dimTo = 0.5; exposureTo = 0.6;
+  showCaption(null, 'The lights have turned round. They run forward, away from every exit, and stop at the stairs. Something up there unclips.', 8500);
+  PUZZLE6_NEXT.event?.();
+}
+const BRACE_HINTS = [
+  'Back to the exits. The lights only came forward as far as you had it right.',
+  'Back to the exits again. Folded properly, the sentence along the bottom of the card should make sense, and every ink line above it should meet another.',
+  'Back to the exits. The little figures are bracing, and there is a proper order for that. The cards in the seat pockets number it.',
+];
+function updateBrace(dt, now) {
+  if (nap) runNap(now);
+  if (braceStage === 'tired' && !storyBeats.tired && !captionUntil) { storyBeats.tired = true; showCaption(null, 'Nothing left to do down here. Your seat in row 5 is still made up. You could shut your eyes for a minute.', 6500); }
+  if (!braceScene.root.visible) return;
+  // the lamps run forward after four pulls, then either reach the stairs or turn back
+  if (lampRun && now > lampRun.t) {
+    const k = (now - lampRun.t) / 2600, u = braceScene.lamps; u.reach.value = Math.min(lampRun.to, k);
+    if (k >= Math.max(lampRun.to, 0.15) + 0.25) {
+      const run = lampRun; lampRun = null;
+      if (run.right === 4) braceSolved();
+      else {
+        braceScene.lights(-1, 1, 1); braceScene.pulled(null, false); playTone([330, 247], 0.16, 0.06); bracePuzzle.reset();
+        const n = bracePuzzle.state.tries;
+        showCaption(null, run.stray && n > 1 ? 'Back to the exits. At least one of those marks is not in the message on the card.' : BRACE_HINTS[(n - 1) % BRACE_HINTS.length], 7500);
+      }
+    }
+  }
+  if (braceAwake() && now > nextBump) { nextBump = now + 38000 + Math.random() * 30000; turbulence = Math.max(turbulence, 0.28); noiseBurst(1.6, 0.12, 120, 0.8); if (braceStage === 'awake') playScreams(1, 0.4); }
+  turbulence *= Math.exp(-dt * (nap ? 0.22 : 0.9));
+  if (turbulence > 0.02) braceScene.shake(0.42 * turbulence);
+  if (!nap && braceStage !== 'asleep') for (const p of economyPeople) if (p.userData.brace > 0 && p.userData.opts.seed % 3) p.userData.brace = Math.max(0, p.userData.brace - dt * 0.12); // two in three sit up again
+  const p = camera.position; braceScene.update(dt, now, p.y < AC.upperY && p.z > -7);
+  // the light: low, and stuttering while the aircraft is being thrown about
+  const flick = turbulence > 0.35 ? 0.72 + 0.28 * Math.sign(Math.sin(now * 0.021) + Math.sin(now * 0.0347)) : 1, ease = 1 - Math.exp(-dt * 1.6);
+  cabinDim += (dimTo - cabinDim) * ease; exposure += (exposureTo - exposure) * ease; renderer.toneMappingExposure = exposure * flick; scene.environmentIntensity = 0.85 * cabinDim ** 0.6;
+  const el = renderer.domElement;
+  if (turbulence > 0.03) { const a = turbulence, t = now; el.style.transform = `translate(${((Math.sin(t / 37) * 9 + Math.sin(t / 113) * 13) * a).toFixed(1)}px, ${((Math.sin(t / 29) * 11 + Math.sin(t / 157) * 20) * a).toFixed(1)}px) rotate(${(Math.sin(t / 211) * 1.3 * a).toFixed(3)}deg) scale(${(1 + 0.07 * Math.min(1, a * 3)).toFixed(3)})`; shaking = true; }
+  else if (shaking) { shaking = false; el.style.transform = ''; }
+}
+let shaking = false;
+PUZZLE5_NEXT.event = () => { setTimeout(() => { if (braceStage === 'before') braceStage = 'tired'; }, 7500); };
+// TESTING: start or finish puzzle 6 at once (dev panel)
+function devBrace(stage) {
+  crewResting = true;
+  if (!braceAwake()) { if (!braceScene.root.visible) wakeCabin(); endNap(); }
+  if (stage === 'awake') return;
+  if (!hasInkedCard) { hasInkedCard = inkNoticed = true; inkedCard.visible = false; }
+  if (stage === 'solved' && !bracePuzzle.state.done) { bracePuzzle.reset(); braceScene.pulled(null, false); for (const m of PULL_ORDER) bracePuzzle.pull(m); }
 }
 // Ground layers (apron, grass, taxiway and runway paint, lines and markings) sit only a centimetre or two apart,
 // which flickers at a distance. Each thin horizontal piece near ground level gets a depth offset by its height
@@ -7163,7 +7333,7 @@ const BATCH = (() => {
 // Quality: a preset for this machine (ultra, high, medium, low) that steps down by itself if the frame rate sags.
 // G cycles the presets by hand (and remembers your choice).
 const quality = createQuality({ renderer, view, sun, isSoftwareGl: IS_SOFTWARE_GL });
-addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen && !foldCard.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
 // Loading screen (index.html). Everything the game will ever draw is prepared here, behind the loading screen, so nothing
 // has to be compiled or uploaded in the middle of play: models, then every shader (the browser builds them side by side),
 // then every texture, a few at a time.
@@ -7203,6 +7373,9 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
       { label: '5 · Orders entered (service ready to start)', run: () => { unlockGalley(); devMeals('orders'); } },
       { label: '5 · All three trays made', run: () => { unlockGalley(); devMeals('trays'); } },
       { label: '5 · All three trays served', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); devMeals('served'); } },
+      { label: '6 · Tired (sit in 5D to fall asleep)', run: () => { crewResting = true; braceStage = 'tired'; } },
+      { label: '6 · Awake in the dark cabin (card on the floor)', run: () => devBrace('awake') },
+      { label: '6 · Masks pulled in the right order', run: () => devBrace('solved') },
     ] },
     { title: 'Rooms', items: [
       { label: 'Unlock upper deck and crew rest', run: () => LOCKS.upperDeck.open() },
@@ -7217,6 +7390,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
       { label: 'Forward lobby (crew stations)', run: () => go(cx, -20.6, cx, 1.4, -24) },
       { label: 'Crew galley (nose)', run: () => go(cx, -28.2, cx, 1.2, -31) },
       { label: 'Seat 5D aisle', run: () => go(cx + 1.85, CABIN.rowZ(5), cx + 1.85, 1.4, CABIN.rowZ(5) - 4) },
+      { label: 'Economy (front, port aisle)', run: () => go(cx - 1.85, -2.2, cx - 1.85, 1.4, 4) },
       { label: 'Upper deck (top of the main stairs)', run: () => go(cx, -16.6, cx, U + 1.4, -8, U) },
       { label: 'Crew rest', run: () => go(cx - 1.45, -23.7, cx - 2.3, U + 1.3, -25.9, U) },
     ] },

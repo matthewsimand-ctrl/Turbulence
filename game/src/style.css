@@ -156,3 +156,19 @@
 #filmBars::before,#filmBars::after{content:'';position:fixed;z-index:2;left:0;right:0;height:0;background:#02070b;transition:height .7s ease;pointer-events:none}
 #filmBars::before{top:0}#filmBars::after{bottom:0}.film #filmBars::before,.film #filmBars::after{height:9vh}.film #prompt{bottom:1.6vh}
 #filmDip{position:fixed;z-index:2;inset:0;background:#02070b;opacity:0;pointer-events:none}
+/* Puzzle 6: the folding safety card (story/braceFold.js) */
+#foldCard { position: fixed; inset: 0; z-index: 12; background: radial-gradient(ellipse at center, rgba(4, 9, 16, .55), rgba(2, 5, 10, .86)); }
+#foldCard[hidden], .fc-crease[hidden] { display: none; }
+.fc-stage { position: absolute; left: 50%; top: 50%; perspective: 2600px; }
+.fc-card { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .65s cubic-bezier(.45, .05, .3, 1); }
+.fc-panel { position: absolute; top: 0; left: 0; transform-style: preserve-3d; transform-origin: 0 50%; transition: transform .65s cubic-bezier(.45, .05, .3, 1); }
+.fc-front, .fc-back { position: absolute; inset: 0; backface-visibility: hidden; }
+.fc-back { background: linear-gradient(90deg, #ddd6c3, #ebe5d5); transform: rotateY(180deg); }
+.fc-crease { position: absolute; top: 0; width: 34px; padding: 0; border: 0; background: none; cursor: pointer; transition: left .65s cubic-bezier(.45, .05, .3, 1); }
+.fc-crease::after { content: ''; position: absolute; left: 16px; top: 0; bottom: 0; width: 2px; background: repeating-linear-gradient(180deg, rgba(60, 48, 28, .5) 0 9px, transparent 9px 16px); }
+.fc-crease.join::after { background: rgba(60, 48, 28, .16); width: 1px; }
+.fc-crease.on::after { background: repeating-linear-gradient(180deg, rgba(178, 108, 14, .75) 0 9px, transparent 9px 16px); }
+.fc-crease.join.on::after { background: rgba(178, 108, 14, .3); }
+.fc-crease:hover { background: linear-gradient(90deg, transparent, rgba(243, 178, 52, .28), transparent); }
+.fc-help { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; color: #dfe6ee; font: 500 14px Manrope, sans-serif; }
+.fc-help kbd { margin-right: 5px; padding: 2px 7px; border-radius: 5px; background: #f3b234; color: #13294f; font: 700 12px 'DM Mono', monospace; }
