@@ -7642,6 +7642,11 @@ const skyBar = createSkyBar({
   },
 });
 function once(id, ms = 6500) { if (storyBeats[id]) return; storyBeats[id] = true; showCaption(...LINES[id], ms); }
+function placeChartText() { // the help line and subtitles go beside the switch panel, whatever the window's shape
+  const css = document.body.style, left = `${Math.round(Math.min(0.6, Math.max(0, skyBar.panelEdge())) * innerWidth + 14)}px`, up = `${promptEl.offsetHeight + 18}px`;
+  if (css.getPropertyValue('--chart-left') !== left) css.setProperty('--chart-left', left);
+  if (css.getPropertyValue('--chart-caption') !== up) css.setProperty('--chart-caption', up);
+}
 function openSkyChart() { hideInspect(); keys.clear(); target = null; skyBar.open(); document.body.classList.add('charting'); controls.unlock(); once('barChart'); }
 function takeLightList() {
   const item = skyBar.menuItem, hold = () => { lastItem = hold; showInspect(item); resumeLook(); };
@@ -7659,7 +7664,7 @@ const loungeLights = () => (loungeLights.list ||= VIRTUAL_LIGHTS.filter(l => l.d
 const _lamp = new THREE.Color(), SKY_FILL = { sky: ROOMS.lounge.sky, ground: ROOMS.lounge.ground, i: ROOMS.lounge.i }; let skyTint = -1;
 function updateSkyBar(dt) {
   const here = inLounge() || skyBar.isOpen; skyBar.update(dt, here);
-  if (!skyBar.isOpen) document.body.classList.remove('charting');
+  if (skyBar.isOpen) placeChartText(); else document.body.classList.remove('charting');
   if (here && gameStarted && (flight || crewResting)) once('barEmpty');
   if (here && skyBar.solved && !storyBeats.barPages && !inspecting && journal.has('barPage1') && journal.has('barPage2')) once('barPages', 8000);
   const { colour, amount } = skyBar.tint, sig = colour.r + colour.g * 3 + colour.b * 7;

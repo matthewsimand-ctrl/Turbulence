@@ -182,6 +182,8 @@
 /* an item is held up: the prompt drops into the strip under it, with the subtitles below that, and the corners clear (fitHeld in main.js) */
 .carrying #prompt{bottom:29%}.holding #prompt{bottom:var(--held-prompt)}.holding #caption{bottom:3%}.holding #journalHud,.holding #serviceTickets{visibility:hidden}
 
-/* Puzzle 7: at the Sky Chart the help line sits along the bottom edge and subtitles beside the switches, so neither covers the chart */
-.charting #prompt { bottom: 10px; font-size: 14px; }
-.charting #caption { left: 40%; right: auto; bottom: 62px; width: 34%; max-width: none; transform: none; font-size: clamp(14px, 1.9vh, 19px); padding: 6px 14px; border-radius: 10px; background: rgba(9, 20, 38, .62); }
+/* Puzzle 7: at the Sky Chart the help line and subtitles share the space to the right of the switches, so neither covers the
+   chart or the panel. --chart-left and --chart-caption are measured in placeChartText (main.js) */
+.charting #prompt, .charting #caption { left: var(--chart-left); right: 12px; width: fit-content; max-width: none; margin: 0 auto; transform: none; }
+.charting #prompt { bottom: 10px; font-size: 14px; white-space: normal; text-align: center; border-radius: 22px; }
+.charting #caption { bottom: var(--chart-caption); font-size: clamp(14px, 1.9vh, 19px); padding: 6px 14px; border-radius: 10px; background: rgba(9, 20, 38, .62); }

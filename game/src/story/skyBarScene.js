@@ -79,7 +79,7 @@ export function createSkyBar({ kit, camera, cx, U, barZ, wallZ, onEvent }) {
     });
     return holder;
   }
-  panel(wall, [-0.44, 0.945, 0.17], 0.95);
+  const chartPanel = panel(wall, [-0.44, 0.945, 0.17], 0.95);
 
   // --- on the bar: the Light List on its stand, the second panel, three poured drinks ---
   const bar = new THREE.Group(); bar.name = 'Sky Bar service'; bar.position.set(cx, U + 1.1, barZ); bar.rotation.y = Math.PI; add(bar);
@@ -144,6 +144,8 @@ export function createSkyBar({ kit, camera, cx, U, barZ, wallZ, onEvent }) {
     click(pointer, cross) { const p = pick(pointer); if (!p) return; if (p.light >= 0) { if (!cross) toggle(p.light); } else if (p.point) { if (cross) { puzzle.cross(p.point); onEvent('cross', {}); } else fly(p.point); } },
     undo() { const l = puzzle.state.line; if (l.length > 1) fly(l[l.length - 2]); },
     fly,
+    // how far across the screen the switch panel reaches, from 0 to 1
+    panelEdge() { camera.updateMatrixWorld(); return Math.max(...[-0.073, 0.073].map(y => (chartPanel.children[0].localToWorld(v.set(0.18, y, 0.011)).project(camera).x + 1) / 2)); },
     solve() { if (puzzle.state.done) return; puzzle.state.done = true; slideTo = 1; route = []; pos.copy(at('HND')); dirty = true; }, // testing
     update(dt, inLounge) {
       const ease = 1 - Math.exp(-dt * 7);
