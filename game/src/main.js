@@ -2752,7 +2752,7 @@ function makeCrewRest() {
     rbox(`${name} base`, [bW + 0.48, baseH - 0.02, bLen], [bXm - 0.24, U + baseH / 2, bZm], cream, 0.03);
     rbox(`${name} back wall`, [0.08, openH + 0.12, bLen], [bXOut + 0.02, bunkY + (openH + 0.12) / 2, bZm], backMat, 0.02);
     // Contoured end bulkheads closing the alcove into the curved hull
-    for (const bz of [bZ0, bZ1]) curvedCrossWall(bz, rmX0, bXIn + 0.04, U, baseH + openH + 0.24, cream, UPPER, `${name} end`);
+    for (const bz of [bZ0, bZ1]) curvedCrossWall(bz, rmX0, bXIn + 0.04, U, rmH, cream, UPPER, `${name} end`);
     // Rounded surround frame with a wide rounded-corner opening facing the room
     const fr = new THREE.Shape();
     fr.moveTo(0, 0); fr.lineTo(bLen, 0); fr.lineTo(bLen, openH); fr.lineTo(0, openH); fr.closePath();
@@ -2767,6 +2767,9 @@ function makeCrewRest() {
     frGeo.rotateY(Math.PI / 2);
     const surround = new THREE.Mesh(frGeo, cream);
     surround.name = `${name} surround`; surround.position.set(bXIn - 0.045, bunkY, bZ1); world.add(surround);
+    // The front carries on up to the ceiling, flush with the surround
+    const topY = bunkY + openH - 0.01, topH = U + rmH - topY;
+    box(`${name} upper wall`, [0.128, topH, bLen], [bXIn, topY + topH / 2, bZm], cream);
     // Fitted sheet, striped pillow, folded navy blanket with a buckled strap
     rbox(`${name} mattress`, [bW - 0.08, 0.14, bLen - 0.16], [bXm + 0.02, bunkY + 0.08, bZm], sheet, 0.04);
     rbox(`${name} pillow`, [0.36, 0.17, 0.42], [bXm - 0.1, bunkY + 0.22, bZ0 + 0.36], pillowMat, 0.06).rotation.z = -0.26;
@@ -3277,7 +3280,7 @@ function makeMidGalley(zFront = -5.26, z1 = -2.94, signs = ['GALLEY  ·  LAVATOR
       // Forward end facing Business Class row 7: clean wood fascia strip, GALLEY header & Economy 10-14 wayfinding sign
       box('Mid galley fascia band', [2 * xHalf - 0.08, 0.05, 0.02], [cx, 2.02, zFront - 0.006], M.brass, { cast: false });
       wallSign('Mid galley sign', [cx, 2.26, zFront - 0.008], [0.92, 0.20], signTexture(signs[0], { size: 54 }), Math.PI);
-      wallSign('Divider sign', [cx, 1.56, zFront - 0.008], [0.68, 0.17], signTexture(signs[1], { size: 68 }), Math.PI);
+      if (signs[1]) wallSign('Divider sign', [cx, 1.56, zFront - 0.008], [0.68, 0.17], signTexture(signs[1], { size: 68 }), Math.PI);
     }
   }
   box('Mid galley floor pad', [2 * xHalf + 0.06, 0.008, len], [cx, 0.004, zm], material('#6e757d', 0.72, 0.12), { cast: false });
@@ -3528,7 +3531,7 @@ function makeEmergencyExitDoor(side, zc, tag) {
 const AFT_ROOMS = { aftMain: [], aftStair: [], aftUpper: [] };
 function aftRoom(key, build) { const n = world.children.length; build(); AFT_ROOMS[key].push(...world.children.slice(n)); }
 function updateAftRooms(zone, deck, z) {
-  const main = zone !== 'aircraft' || (deck === 0 && z > 8), upper = zone !== 'aircraft' || (deck === 1 && z > -2);
+  const main = zone !== 'aircraft' || (deck === 0 && z > -3), upper = zone !== 'aircraft' || (deck === 1 && z > -2);
   for (const [key, on] of [['aftMain', main], ['aftStair', main || upper], ['aftUpper', upper]]) for (const o of AFT_ROOMS[key]) if (!o.isLight) o.visible = on;
 }
 // Rear crew area on the main deck, between the aft galley and the rear pressure bulkhead: vinyl floor, low stowage under the
@@ -4503,15 +4506,18 @@ function makeCabin() {
     box('Aisle runner', [1.1, 0.012, 30.9], [cx + s * 1.85, 0.006, -1.55], runnerMat, { cast: false });
     for (const e of [-0.52, 0.52]) box('Aisle light strip', [0.025, 0.014, 30.9], [cx + s * 1.85 + e, 0.008, -1.55], stripMat, { cast: false });
   }
-  // Centered runner leading straight between the twin rear washrooms (z = 14.0 .. 16.29) to the rear galley threshold
-  box('Rear aisle runner', [1.6, 0.012, 2.34], [cx, 0.006, 15.12], runnerMat, { cast: false });
-  for (const e of [-0.76, 0.76]) box('Rear aisle light strip', [0.025, 0.014, 2.34], [cx + e, 0.008, 15.12], stripMat, { cast: false });
+  // Both aisles carry on past the rear washrooms (z 14.0 .. 16.3) to the aft galley
+  for (const s of [-1, 1]) {
+    box('Rear aisle runner', [1.1, 0.012, 2.39], [cx + s * 1.85, 0.006, 15.095], runnerMat, { cast: false });
+    for (const e of [-0.52, 0.52]) box('Rear aisle light strip', [0.025, 0.014, 2.39], [cx + s * 1.85 + e, 0.008, 15.095], stripMat, { cast: false });
+  }
 
   makeCockpit();
   makeCrewGalley();
   makeStairs();
   makeCrewStairs();
   makeMidGalley();
+  makeMidGalley(14.04, 16.26, ['LAVATORIES  ·  AFT GALLEY']); // the same unit between the rear washrooms
   makeRearGalley(16.35, 18.74); // rear prep galley behind the twin rear washrooms
   aftRoom('aftMain', () => makeAftCrewArea(18.8));
   aftRoom('aftStair', makeAftStairs);
@@ -4653,9 +4659,9 @@ function makeCabin() {
   bathroom(1, FWD_LAV.z0, FWD_LAV.z1, 0, { lock: 'lavFwdStarboard', inner: FWD_LAV.inner });
   bathroom(-1, -5.3, -2.9, 0, { lock: 'lavMidPort', inner: 2.5 }); bathroom(1, -5.3, -2.9, 0, { lock: 'lavMidStarboard', inner: 2.5 });
   bathroom(-1, 3.5, 5.9, 0, { lock: 'lavAftPort' }); bathroom(1, 3.5, 5.9, 0, { lock: 'lavAftStarboard' });
-  // Traditional twin rear washrooms flanking the aisle (entrances facing straight inward on either side) ahead of the full-width rear prep galley
-  bathroom(-1, 14.0, 16.3, 0, { lock: 'lavRearPort', inner: 1.15 });
-  bathroom(1, 14.0, 16.3, 0, { lock: 'lavRearStarboard', inner: 1.15 });
+  // Rear washrooms against the cabin sides, like the middle pair, so both aisles run straight past them to the aft galley
+  bathroom(-1, 14.0, 16.3, 0, { lock: 'lavRearPort', inner: 2.5 });
+  bathroom(1, 14.0, 16.3, 0, { lock: 'lavRearStarboard', inner: 2.5 });
   // Paired-bathroom split-aisle hallways: two walls with two open frames splitting the port and starboard aisles
   // with a small enclosed hallway in between (mid lavatories and aft lavatories; rear pair stays open to the galley).
   const splitAisleFrames = (z0, z1, lavInner, centerHalf, openMin, openMax, opts = {}) => {
@@ -4699,6 +4705,8 @@ function makeCabin() {
   };
   // Mid lavatory pair (z = -5.3 .. -2.9) flanking makeMidGalley: walls sit just clear of the Economy curtain at -2.86
   splitAisleFrames(-5.30, -2.94, 2.5, 0.85, 0.98, 2.36);
+  // Rear lavatory pair (z = 14.0 .. 16.3): the same hallways, with the cross-aisle level with the washroom doors
+  splitAisleFrames(14.0, 16.26, 2.5, 0.85, 0.98, 2.36);
   // Aft lavatory pair (z = 3.5 .. 5.9): open hallway between the port and starboard washrooms (no center wall)
   box('Hallway ceiling light', [0.36, 0.018, 2.0], [cx, MAIN_CEIL - 0.018, 4.70], cabinMat.warmLight, { cast: false });
   // Business / Economy divide: a lit bulkhead with an EXIT sign, and gold curtains drawn across both aisles.
@@ -5062,14 +5070,14 @@ function makeCabin() {
         if (side > 0) { for (const o of [eg, exSign, numSign]) o.userData.noBatch = true; exSign.scale.x = numSign.scale.x = -1; }
         const wx = side < 0 ? wallX(0) : 2 * cx - wallX(0);
         block(Math.min(wx - side * 0.25, wx + side * 0.16), Math.max(wx - side * 0.25, wx + side * 0.16), D4 - doorW / 2 - framePad, D4 + doorW / 2 + framePad, ...MAIN);
-        // forward-facing double jumpseat mounted cleanly on the forward face of each rear washroom (z = 14.0), facing Door 4 vestibule
-        for (const x of [cx + side * 1.65, cx + side * 2.25]) {
-          rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, 13.86], leatherMat, 0.04);
-          rbox('Jumpseat headrest', [0.42, 0.2, 0.1], [x, 1.72, 13.86], leatherMat, 0.04);
-          rbox('Jumpseat pan (folded up)', [0.5, 0.42, 0.12], [x, 0.78, 13.78], leatherMat, 0.04);
-          for (const dx of [-0.12, 0.12]) box('Jumpseat harness', [0.05, 0.62, 0.012], [x + dx, 1.25, 13.80], M.darkSteel, { cast: false });
+        // forward-facing double jumpseat mounted cleanly on the partition between the rear aisles (z = 14.04), facing the door 4 vestibule
+        for (const x of [cx + side * 0.32]) {
+          rbox('Jumpseat back', [0.5, 0.6, 0.1], [x, 1.3, 13.98], leatherMat, 0.04);
+          rbox('Jumpseat headrest', [0.42, 0.2, 0.1], [x, 1.72, 13.98], leatherMat, 0.04);
+          rbox('Jumpseat pan (folded up)', [0.5, 0.42, 0.12], [x, 0.78, 13.9], leatherMat, 0.04);
+          for (const dx of [-0.12, 0.12]) box('Jumpseat harness', [0.05, 0.62, 0.012], [x + dx, 1.25, 13.92], M.darkSteel, { cast: false });
         }
-        block(cx + side * 1.35 - 0.3, cx + side * 2.55 + 0.3, 13.62, 14.0, ...MAIN);
+        if (side > 0) block(cx - 0.6, cx + 0.6, 13.82, 14.04, ...MAIN);
       }
     }
     remark(leaf2, 'Look at door 2L', [null, 'Door 2L. Armed and locked for flight.'], 'rattle');
@@ -7447,7 +7455,7 @@ const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, 
   // Where the floor lights run on the starboard side, from the back of the cabin to the stairs, as [x, z] from the centreline
   // (port is a mirror image, except the Business doorway). They cut in between both pairs of aft washrooms, which close the aisles.
   // If an exit or a wall moves at the back, change the first points here.
-  floorPath: side => [[1.85, 17.05], [0.95, 16.5], [0.95, 13.9], [1.85, 13.4], [1.85, 6.42], [0.42, 6.2], [0.42, 3.35], [1.85, 3.1], [1.85, -16.7], [side < 0 ? 1.4 : 1.87, -17.6], [side < 0 ? 1.4 : 1.87, -21.2], [0.16, CABIN.stair.z0 - 0.42]] });
+  floorPath: side => [[1.85, 17.05], [1.85, 6.42], [0.42, 6.2], [0.42, 3.35], [1.85, 3.1], [1.85, -16.7], [side < 0 ? 1.4 : 1.87, -17.6], [side < 0 ? 1.4 : 1.87, -21.2], [0.16, CABIN.stair.z0 - 0.42]] });
 { const ok = checkCard(); if (ok.length !== 1) console.error('The folding card has', ok.length, 'good folds; expected 1'); }
 const foldCard = createFoldingCard({
   onFold: () => noiseBurst(0.22, 0.16, 3200, 0.7),
