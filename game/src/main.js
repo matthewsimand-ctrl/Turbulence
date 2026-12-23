@@ -9,7 +9,7 @@ import { createIFE, TRAINING_CHANNEL } from './ife.js';
 import { SURFACES, boxUV, dress, tuneSurfaceAnisotropy } from './surfaces.js';
 import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
 import { createView } from './view.js';
-import { PM, turnLatch, cupPull, leverHandle, extinguisher as fireExtinguisher, oxygenBottle, tumblerGeo } from './props.js';
+import { PM, turnLatch, cupPull, leverHandle, extinguisher as fireExtinguisher, interphone, oxygenBottle, tumblerGeo } from './props.js';
 import { staticBatch, compactGroup, fastAim, auditBatches, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
@@ -1699,8 +1699,14 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
     // Side console: brushed body, veneer top, a seat-control panel and a reading lamp on a curved arm
     rbox(`${name} console`, [0.2, 0.64, 0.7], [aisleSide * 0.36, 0.32, -0.08], podMat.console, 0.04, inner);
     rbox(`${name} side table`, [0.25, 0.025, 0.72], [aisleSide * 0.36, 0.655, -0.08], podMat.veneer, 0.01, inner);
-    box(`${name} control panel`, [0.09, 0.006, 0.14], [aisleSide * 0.36, 0.67, 0.12], M.black, { parent: inner, cast: false });
-    for (let i = 0; i < 3; i++) cylinder(`${name} seat button`, 0.012, 0.012, 0.008, [aisleSide * 0.36, 0.675, 0.07 + i * 0.05], i === 0 ? podMat.lamp : M.chrome, 12, inner);
+    rbox(`${name} control panel rim`, [0.1, 0.006, 0.15], [aisleSide * 0.36, 0.6695, 0.12], podMat.trim, 0.0028, inner).castShadow = false;
+    rbox(`${name} control panel`, [0.09, 0.008, 0.14], [aisleSide * 0.36, 0.6702, 0.12], M.black, 0.0035, inner).castShadow = false;
+    for (let i = 0; i < 3; i++) {
+      const bz = 0.075 + i * 0.045;
+      cylinder(`${name} seat button ring`, 0.0145, 0.0145, 0.002, [aisleSide * 0.36, 0.6748, bz], PM.satin, 24, inner).castShadow = false;
+      cylinder(`${name} seat button`, 0.0115, 0.0125, 0.005, [aisleSide * 0.36, 0.6765, bz], i === 0 ? podMat.lamp : PM.dark, 24, inner).castShadow = false;
+      if (i) box(`${name} seat button mark`, [0.009, 0.0008, 0.0018], [aisleSide * 0.36, 0.6794, bz], PM.white, { parent: inner, cast: false });
+    }
     const arm = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.26, 0), new THREE.Vector3(-aisleSide * 0.12, 0.3, -0.05)), 12, 0.007, 6), M.chrome);
     arm.position.set(aisleSide * 0.36, 0.66, 0.26); inner.add(arm);
     const shade = cylinder(`${name} lamp`, 0.02, 0.045, 0.05, [aisleSide * 0.36 - aisleSide * 0.12, 0.94, 0.21], podMat.lamp, 16, inner); shade.rotation.x = 0.3;
@@ -1742,7 +1748,7 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
 }
 // Seat-back screen (blank until a later puzzle uses it), folded tray table and stowage pocket, on a seat back facing +z
 const seatScreens = {};
-const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0', 0.4, 0.4), pocket: material('#3a4150', 0.9, 0) };
+const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0', 0.4, 0.4), pocket: material('#3a4150', 0.9, 0), gap: material('#23272d', 0.7, 0.1), inset: material('#8b929a', 0.42, 0.12), hem: material('#2b313d', 0.8, 0), magazine: material('#c9b48c', 0.45, 0) };
 function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
   const sw = screenW, sh = screenW * 0.6;
   rbox(`${name} screen bezel`, [sw + 0.04, sh + 0.04, 0.025], [x, screenY, z], M.black, 0.01, parent);
@@ -1750,9 +1756,18 @@ function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
   const scr = plane(`${name} seat-back screen`, [x, screenY, z + 0.014], [sw, sh], tex, [0, 0, 0], parent);
   scr.material.side = THREE.FrontSide; scr.userData.seat = name.replace('Seat ', '');
   seatScreens[scr.userData.seat] = scr;
-  box(`${name} tray table`, [sw + 0.06, sw * 0.62, 0.02], [x, screenY - sh / 2 - 0.05 - sw * 0.31, z + 0.005], kitMat.tray, { parent, cast: false });
-  box(`${name} tray latch`, [0.05, 0.02, 0.02], [x, screenY - sh / 2 - 0.06, z + 0.018], kitMat.latch, { parent, cast: false });
-  box(`${name} seat pocket`, [sw + 0.02, 0.16, 0.03], [x, pocketY, z + 0.01], kitMat.pocket, { parent, cast: false });
+  // Folded tray in a dark surround with a raised rim and a turn-catch; a stitched pocket with a padded hem and a magazine in it.
+  // (Low-detail rounding: there is one of these on every seat.)
+  const soft = (part, size, pos, mat, r) => { const m = mesh(new RoundedBoxGeometry(...size, 1, r), mat, pos, `${name} ${part}`, parent); m.castShadow = false; return m; };
+  const th = sw * 0.62, ty = screenY - sh / 2 - 0.05 - th / 2;
+  soft('tray surround', [sw + 0.076, th + 0.016, 0.012], [x, ty, z + 0.002], kitMat.gap, 0.004);
+  soft('tray table', [sw + 0.06, th, 0.02], [x, ty, z + 0.006], kitMat.tray, 0.006);
+  soft('tray inset', [sw + 0.02, th - 0.055, 0.004], [x, ty - 0.012, z + 0.0155], kitMat.inset, 0.0015);
+  soft('tray latch', [0.018, 0.046, 0.014], [x, ty + th / 2 + 0.002, z + 0.021], kitMat.latch, 0.005);
+  soft('seat pocket', [sw + 0.02, 0.16, 0.034], [x, pocketY, z + 0.009], kitMat.pocket, 0.012);
+  soft('pocket hem', [sw + 0.028, 0.018, 0.039], [x, pocketY + 0.074, z + 0.0095], kitMat.hem, 0.007);
+  soft('pocket seam', [sw - 0.02, 0.003, 0.003], [x, pocketY - 0.055, z + 0.026], kitMat.hem, 0.001);
+  soft('pocket magazine', [Math.min(0.17, sw * 0.6), 0.1, 0.006], [x + sw * 0.16, pocketY + 0.075, z + 0.006], kitMat.magazine, 0.001);
   box(`${name} pocket card`, [0.1, 0.05, 0.005], [x - 0.05, pocketY + 0.09, z + 0.022], M.white, { parent, cast: false });
 }
 // Shared console between the centre pair, with a raised privacy divider
@@ -2334,16 +2349,16 @@ function makeCockpit() {
   rbox('Throttle quadrant box', [0.40, 0.09, 0.34], [cx, U + 0.785, F + 1.32], bezelMat, 0.02);
   for (const dx of [-0.125, -0.042, 0.042, 0.125]) {
     box('Thrust slot', [0.02, 0.02, 0.26], [cx + dx, U + 0.83, F + 1.32], rubberMat, { cast: false });
-    box('Thrust lever', [0.028, 0.24, 0.032], [cx + dx, U + 0.92, F + 1.28], M.darkSteel).rotation.x = 0.24;
-    rbox('Thrust handle', [0.052, 0.044, 0.064], [cx + dx, U + 1.03, F + 1.24], material('#e8eaee', 0.38, 0.2), 0.012);
-    // Reverse thrust piggyback lever
-    box('Reverse lever', [0.02, 0.08, 0.022], [cx + dx, U + 1.06, F + 1.20], M.chrome, { cast: false }).rotation.x = -0.35;
+    rbox('Thrust lever', [0.016, 0.17, 0.042], [cx + dx, U + 0.885, F + 1.30], PM.satin, 0.006).rotation.x = -0.2;
+    const grip = mesh(new THREE.CapsuleGeometry(0.0165, 0.034, 6, 16), material('#d4d7db', 0.45, 0.05), [cx + dx, U + 0.975, F + 1.281], 'Thrust handle'); grip.rotation.z = Math.PI / 2;
+    // Reverse thrust piggyback lever, folded down against the front of the handle
+    rbox('Reverse lever', [0.034, 0.05, 0.01], [cx + dx, U + 0.95, F + 1.258], PM.dark, 0.004).rotation.x = -0.35;
   }
   // Speedbrake (left) & Flap lever (right)
-  box('Speedbrake lever', [0.026, 0.15, 0.032], [cx - 0.24, U + 0.86, F + 1.32], M.darkSteel);
-  rbox('Speedbrake knob', [0.048, 0.032, 0.048], [cx - 0.24, U + 0.94, F + 1.32], material('#39404a', 0.5, 0.2), 0.008);
-  box('Flap lever', [0.024, 0.16, 0.028], [cx + 0.24, U + 0.86, F + 1.36], M.chrome);
-  rbox('Flap knob', [0.05, 0.032, 0.058], [cx + 0.24, U + 0.945, F + 1.36], material('#e8eaee', 0.4, 0.15), 0.008);
+  rbox('Speedbrake lever', [0.012, 0.13, 0.03], [cx - 0.24, U + 0.85, F + 1.32], PM.satin, 0.005); rbox('Speedbrake gate', [0.05, 0.02, 0.26], [cx - 0.24, U + 0.785, F + 1.34], bezelMat, 0.008);
+  rbox('Speedbrake knob', [0.044, 0.026, 0.05], [cx - 0.24, U + 0.92, F + 1.32], material('#39404a', 0.5, 0.2), 0.012);
+  rbox('Flap lever', [0.012, 0.13, 0.026], [cx + 0.24, U + 0.85, F + 1.36], PM.satin, 0.005); rbox('Flap gate', [0.05, 0.02, 0.26], [cx + 0.24, U + 0.785, F + 1.34], bezelMat, 0.008);
+  rbox('Flap knob', [0.056, 0.022, 0.034], [cx + 0.24, U + 0.92, F + 1.36], material('#d4d7db', 0.45, 0.05), 0.0105);
   // Dual large side pitch-trim wheels mounted flush outside the pedestal cheeks
   for (const s of [-1, 1]) {
     const tw = cylinder('Trim wheel', 0.16, 0.16, 0.038, [cx + s * 0.335, U + 0.54, F + 1.32], bezelMat, 22);
@@ -3907,7 +3922,7 @@ function cabinWindow(side, z, open, tabHex) {
   const g = new THREE.Group(); g.position.copy(f.position); g.quaternion.copy(f.quaternion); g.name = 'Cabin window'; world.add(g);
   const pane = new THREE.Mesh(windowPaneGeo, paneInMat); pane.position.z = -0.04; pane.name = 'Window pane'; g.add(pane);
   const shade = new THREE.Mesh(shadeGeo, shadeMat); shade.position.set(0, SHADE_H / 2, 0.004); shade.name = 'Window shade'; g.add(shade);
-  const tab = box('Shade pull tab', tabHex ? [WIN.w + 0.02, 0.06, 0.022] : [0.1, 0.035, 0.02], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0, tabHex || '#000000', tabHex ? 0.25 : 0), { parent: g, cast: false });
+  const tab = rbox('Shade pull tab', tabHex ? [WIN.w + 0.02, 0.06, 0.022] : [0.12, 0.028, 0.022], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0, tabHex || '#000000', tabHex ? 0.25 : 0), 0.0095, g); tab.castShadow = false;
   if (tabHex) { // a coloured dot sticker above key windows, so they stand out down the cabin
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), new THREE.MeshBasicMaterial({ color: tabHex })); dot.position.set(0, WIN.h / 2 + 0.1, 0.02); dot.name = 'Window colour sticker'; g.add(dot);
   }
@@ -3927,7 +3942,7 @@ function updateShade(s) {
 // Every pane, shade and plain pull tab in three draw calls instead of over two hundred
 let windowDraw = null;
 function drawWindows() {
-  const n = shades.length, m4 = new THREE.Matrix4(), parts = { pane: new THREE.InstancedMesh(windowPaneGeo, paneInMat, n), shade: new THREE.InstancedMesh(shadeGeo, shadeMat, n), tab: new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.035, 0.02), material('#c9c4b8', 0.5, 0), n) };
+  const n = shades.length, m4 = new THREE.Matrix4(), parts = { pane: new THREE.InstancedMesh(windowPaneGeo, paneInMat, n), shade: new THREE.InstancedMesh(shadeGeo, shadeMat, n), tab: new THREE.InstancedMesh(new RoundedBoxGeometry(0.12, 0.028, 0.022, 3, 0.0095), material('#c9c4b8', 0.5, 0), n) };
   const put = (inst, i, s, child) => { child.updateMatrix(); inst.setMatrixAt(i, m4.multiplyMatrices(s.group.matrix, child.matrix)); inst.instanceMatrix.needsUpdate = true; };
   for (const [k, inst] of Object.entries(parts)) { inst.name = `Cabin window ${k}s`; inst.raycast = () => {}; inst.receiveShadow = k !== 'pane'; inst.userData.noBatch = inst.userData.noSettle = true; world.add(inst); AIRCRAFT_PARTS.push(inst); }
   windowDraw = { place(s) { put(parts.shade, s.i, s, s.shade); if (!s.key) put(parts.tab, s.i, s, s.tab); } };
@@ -4925,9 +4940,7 @@ function makeCabin() {
     };
     // an interphone / PA handset in its cradle on the splash-back
     const handset = (x, z, side) => {
-      rbox('Handset cradle', [0.05, 0.3, 0.1], [x, 1.36, z], greyDark, 0.015);
-      rbox('Interphone handset', [0.05, 0.24, 0.06], [x - side * 0.045, 1.37, z], material('#d9d4c4', 0.5, 0), 0.02);
-      box('Handset keypad', [0.006, 0.08, 0.04], [x - side * 0.072, 1.33, z], black, { cast: false });
+      interphone(world, [x + side * 0.02, 1.36, z], -side * Math.PI / 2);
     };
     // emergency equipment: extinguisher in its bracket, first aid kit, smoke hood box, portable oxygen, megaphone, torch
     const extinguisher = (x, z, side) => {
@@ -5398,10 +5411,12 @@ function makeKiosk() {
   }, 720, 1520);
   { // your phone lying face up on the station's wireless charging pad; USB sockets on the front
     const px = 3.2, py = 1.14, pz = 5.55;
-    cylinder('Charging pad', 0.055, 0.058, 0.008, [px, py + 0.004, pz], M.black, 32);
-    cylinder('Charging pad ring', 0.04, 0.04, 0.001, [px, py + 0.0085, pz], material('#2f6fd6', 0.4, 0, '#2f6fd6', 0.8), 32);
     const g = new THREE.Group(); g.position.set(px, py + 0.009, pz); g.rotation.y = 0.35; g.name = 'Phone'; world.add(g);
-    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.006, g);
+    rbox('Charging pad', [0.108, 0.01, 0.19], [0, -0.0045, 0], PM.dark, 0.0045, g); rbox('Charging pad edge', [0.112, 0.004, 0.194], [0, -0.0065, 0], PM.satin, 0.0018, g);
+    rbox('Charging pad light', [0.026, 0.002, 0.004], [0, 0.0005, 0.0875], material('#2f6fd6', 0.4, 0, '#4f8fff', 1.4), 0.0008, g);
+    rbox('Phone frame', [0.0785, 0.0058, 0.1605], [0, 0.0038, 0], PM.steel, 0.0028, g);
+    for (const [bz, len] of [[-0.035, 0.012], [-0.012, 0.024]]) rbox('Phone button', [0.0014, 0.0026, len], [0.0396, 0.0038, bz], PM.satin, 0.0006, g);
+    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.0035, g);
     clue(printed('Phone screen', [0, 0.0085, 0], [0.07, 0.148], phoneTex, [-Math.PI / 2, 0, 0], g), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
     g.getObjectByName('Phone screen').material.emissive = new THREE.Color('#ffffff'); g.getObjectByName('Phone screen').material.emissiveMap = phoneTex; g.getObjectByName('Phone screen').material.emissiveIntensity = 0.6; // the screen is lit
     rbox('Socket panel', [0.3, 0.09, 0.012], [px, 0.98, 5.806], M.steel, 0.004);
@@ -6505,7 +6520,12 @@ const jack = (() => {
   const g = new THREE.Group(); g.name = 'Seat 5D headphone jack'; g.position.copy(arm.position).add(new THREE.Vector3(0, 0.035, 0.15)); g.rotation.y = Math.PI; arm.parent.add(g);
   const housing = rbox('Headphone jack housing', [0.06, 0.018, 0.08], [0, 0.009, 0], M.darkSteel, 0.006, g);
   const socket = cylinder('Headphone jack socket', 0.0075, 0.0075, 0.012, [0, 0.0145, 0.01], material('#030303', 0.5), 14, g);
-  const ring = cylinder('Headphone jack ring', 0.011, 0.011, 0.004, [0, 0.019, 0.01], M.chrome, 18, g);
+  const ring = cylinder('Headphone jack ring', 0.0125, 0.0125, 0.004, [0, 0.019, 0.01], PM.brass, 28, g);
+  rbox('Headphone jack bezel', [0.066, 0.009, 0.086], [0, 0.0035, 0], PM.satin, 0.004, g);
+  const mark = plane('Headphone jack symbol', [0, 0.0184, -0.021], [0.022, 0.022], canvasTexture((c, w, h) => { // a pair of headphones
+    c.clearRect(0, 0, w, h); c.strokeStyle = '#f1f0eb'; c.fillStyle = '#f1f0eb'; c.lineWidth = 11; c.beginPath(); c.arc(w / 2, h * 0.58, w * 0.32, Math.PI, 0); c.stroke();
+    for (const s of [-1, 1]) { c.beginPath(); c.roundRect(w / 2 + s * w * 0.32 - 13, h * 0.55, 26, h * 0.3, 9); c.fill(); }
+  }, 128, 128), [-Math.PI / 2, 0, Math.PI], g); mark.material.transparent = true;
   socket.position.y = 0.0185; // socket face sits 1.5 mm proud of the ring, never in the same plane
   socket.scale.set(1, 0.5, 1);
   // the plug, shown once plugged in

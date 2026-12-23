@@ -13,7 +13,7 @@ export const PM = {
   glass: std('#e4f1f7', 0.05, 0.1, { transparent: true, opacity: 0.32, depthWrite: false }), smoke: std('#39424c', 0.08, 0.2, { transparent: true, opacity: 0.45, depthWrite: false }),
 };
 const cache = new Map(), once = (key, make) => cache.get(key) || (cache.set(key, make()), cache.get(key));
-const rb = (w, h, d, r) => once(`rb${w},${h},${d},${r}`, () => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) / 2 - 0.0002)));
+const rb = (w, h, d, r) => once(`rb${w},${h},${d},${r}`, () => new RoundedBoxGeometry(w, h, d, Math.min(w, h, d) < 0.021 ? 1 : 2, Math.min(r, Math.min(w, h, d) / 2 - 0.0002)));
 const cy = (a, b, h, n = 16) => once(`cy${a},${b},${h},${n}`, () => new THREE.CylinderGeometry(a, b, h, n));
 const lathe = (key, pts, n = 24) => once(`la${key}`, () => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n));
 const tube = (key, pts, r, n = 14, sides = 8) => once(`tu${key}`, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, 'catmullrom', 0.3), n, r, sides, false));
@@ -68,6 +68,16 @@ export function extinguisher(parent, pos, rotY = 0, { r = 0.058, h = 0.36, back 
   put(g, cy(r + 0.0035, r + 0.0035, 0.02, 26), PM.satin, [0, h * 0.2, 0]);
   put(g, rb(0.026, 0.028, 0.012, 0.004), PM.steel, [0, h * 0.2, r + 0.006]);
   put(g, rb(0.09, 0.012, back + r * 0.6, 0.004), PM.satin, [0, -t - 0.007, -back + (back + r * 0.6) / 2]);
+  return g;
+}
+// Interphone handset hung on its cradle. Origin on the wall at the cradle's middle; local +z faces out.
+export function interphone(parent, pos, rotY) {
+  const g = group(parent, pos, [0, rotY, 0], 'Interphone');
+  put(g, rb(0.096, 0.3, 0.024, 0.01), PM.satin, [0, 0, 0.012]); put(g, rb(0.07, 0.262, 0.008, 0.0035), PM.dark, [0, 0, 0.024]);
+  put(g, rb(0.044, 0.19, 0.02, 0.009), PM.cream, [0, 0.005, 0.06], [0, 0, 0], 'Interphone grip', true); // grip, standing clear of the cradle
+  for (const s of [-1, 1]) { put(g, rb(0.056, 0.062, 0.036, 0.014), PM.cream, [0, 0.005 + s * 0.092, 0.05], [-s * 0.16, 0, 0], 'Interphone cup', true); put(g, cy(0.019, 0.019, 0.004, 18), PM.dark, [0, 0.005 + s * 0.092, 0.0315], [Q, 0, 0]); }
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) put(g, rb(0.0085, 0.0085, 0.004, 0.0015), PM.dark, [(k - 1) * 0.0115, 0.035 - r * 0.0125, 0.0705]);
+  put(g, cy(0.0045, 0.0045, 0.05, 10), PM.dark, [0.018, -0.132, 0.045]);
   return g;
 }
 // Portable oxygen bottle with its regulator and straps; same origin and facing as the extinguisher
