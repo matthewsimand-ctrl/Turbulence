@@ -18,7 +18,7 @@ export const DOCS = {
   booking: {
     cat: 'Personal', title: 'Booking confirmation', where: 'Your jacket pocket',
     spec: {
-      style: 'notice', title: 'Booking confirmation', sub: 'Reservations',
+      style: 'notice', size: [1000, 900], title: 'Booking confirmation', sub: 'Reservations',
       fields: [['Passenger', 'M. VALE'], ['Booking ref', 'VQ7L2D'], ['Flight', 'EV-312 · 18 DEC'], ['Cabin', 'Business'], ['Seat', 'Assigned at the gate'], ['Return', 'None booked'], ['Booked', '02 DEC · 03:12']],
       body: ['Thank you for choosing V-Air. Please be at Gate 03 no later than 30 minutes before departure. Your seat will be confirmed by the gate agent.', 'Checked baggage: none. Cabin baggage: 1 piece.'],
       footer: 'V-Air Reservations · This confirmation is not a boarding pass.',
@@ -28,7 +28,7 @@ export const DOCS = {
   handlingNotice: {
     cat: 'Aircraft documents', title: 'Handling notice, EV-312', where: 'Gate 03 podium',
     spec: {
-      style: 'notice', title: 'Special load notice', sub: 'Ground handling · Gate 03',
+      style: 'notice', size: [1000, 990], title: 'Special load notice', sub: 'Ground handling · Gate 03',
       fields: [['Flight', 'EV-312  YYZ–HND'], ['Aircraft', 'C-GEVA'], ['Hold', '4 · AFT · LEFT'], ['ULD', 'AKE 31842 EV'], ['SHC', 'VAL'], ['Pieces', '4 + 1 ESCORTED'], ['Seal no.', '0074419'], ['Contents', 'NOT DECLARED TO HANDLING']],
       body: ['Secured consignment. Load last, under escort, after all other aft-hold cargo is in position. The aft hold is to be closed and sealed immediately after loading.', 'Do not discuss this load with passengers or non-handling staff. Any enquiry to the duty manager.'],
       footer: 'Ground handling copy. Return to the duty office after departure.',
@@ -60,17 +60,17 @@ export const DOCS = {
   crewNotice: {
     cat: 'Crew', title: 'Crew notice, forward galley', where: 'Forward galley wall',
     spec: {
-      style: 'notice', title: 'Cabin crew notice', sub: 'Inflight services · EV-312 · 18 DEC',
+      style: 'notice', size: [1000, 800], title: 'Cabin crew notice', sub: 'Inflight services · EV-312 · 18 DEC',
       body: ['Tonight\'s aft hold carries a secured consignment with a travelling escort. Crew are not to discuss cargo with passengers. Refer any questions about the hold to the purser.', 'Bin 6 (Business, left) is reserved for crew use on this sector. Please relocate any passenger bags.', 'Seat 5D: special handling. See purser before service.'],
       footer: 'Purser\'s copy. Initial when read.',
-      hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 1180, size: 34, color: '#23292f', rot: 0 }],
+      hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 670, size: 34, color: '#23292f', rot: 0 }],
     },
   },
   ...ORDER_DOCS, // puzzle 5: the crew galley noticeboard, and the note on your tray
   techLog: {
     cat: 'Aircraft documents', title: 'Tech log extract, C-GEVA', where: 'Forward galley worktop',
     spec: {
-      style: 'memo', title: 'TECH LOG · CABIN DEFECTS', ref: 'C-GEVA · p. 0317',
+      style: 'memo', size: [1100, 980], title: 'TECH LOG · CABIN DEFECTS', ref: 'C-GEVA · p. 0317',
       fields: [['Flight', 'EV-311  HND–YYZ'], ['Date', '17 DEC 2026'], ['Reported by', 'Cabin crew (purser)'], ['ATA', '33-20 / 23-30']],
       boxes: [
         ['Defect', 'Passenger call and reading lights, rows 2, 3, 6 and 7, illuminating without input during cruise. Lights in those rows answer one another.'],

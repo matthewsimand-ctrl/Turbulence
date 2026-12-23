@@ -71,7 +71,7 @@ const journalHud = document.querySelector('#journalHud');
 const journalBadge = document.querySelector('#journalBadge');
 const journal = createJournal({
   categories: CATEGORIES,
-  onOpen: () => { controls.unlock(); hideInspect(); pocketTicket(); },
+  onOpen: () => { learn.journal = false; controls.unlock(); hideInspect(); },
   onClose: ({ free }) => { if (!free) resumeLook(); },
   onChange: ({ unread }) => {
     if (!journalBadge) return;
@@ -95,7 +95,7 @@ const colliders = [];
 // Game state
 let target = null, terminalActive = false, checkedIn = false, typedSeat = '', retryAt = 0, retrySecondsShown = 0;
 let agentLines = ['Gate 03 · EV-312', 'Speak to me to board.'];
-let inspecting = null;
+let inspecting = null, pendingReveal = false; // the item held up; the gate doors waiting for the new pass to be put away
 let doorReveal = null, doorsOpening = false;
 
 // ---------------------------------------------------------------------------
@@ -211,7 +211,7 @@ function keep(note, tex) {
   if (!note) return false;
   const d = typeof note === 'string' ? { id: note, ...DOCS[note] } : note;
   const t = tex || docTex(d.id);
-  return journal.add(d.id || d.title, { cat: d.cat, title: d.title, where: d.where, canvas: t.image, silent: d.silent });
+  return journal.add(d.id || d.title, { cat: d.cat, title: d.title, where: d.where, canvas: t.image, silent: d.silent, open: () => takeOut(t) });
 }
 // Printed matter lying in the world (labels, covers, pages): lit like paper, so it sits in the scene instead of glowing
 function printed(name, pos, size, texture, rot = [0, 0, 0], parent = world) {
@@ -306,7 +306,7 @@ function drawBoardingPass(g, W, H, p) {
 }
 function boardingPassTexture(p) { return canvasTexture((g, w, h) => drawBoardingPass(g, w, h, p), 1100, 500); }
 function ticketTexture(seat) {
-  return boardingPassTexture({ name: 'M. VALE', flight: 'EV-312', date: '18 DEC', seat, from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'BUSINESS', footer: 'T  POCKET PASS' });
+  return boardingPassTexture({ name: 'M. VALE', flight: 'EV-312', date: '18 DEC', seat, from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'BUSINESS' });
 }
 
 // Picture-only sticker: one bold aircraft window, as a modern die-cut vinyl sticker (flat colours, white cut line)
@@ -5678,26 +5678,49 @@ for (const [x, z] of [[-3, -6], [3, -6], [-3, 0], [3, 0], [-3, 6], [3, 6]]) {
 }
 
 // ---------------------------------------------------------------------------
-// Held items: boarding pass (T) and clue close-ups (E)
+// Held items: documents, cards and the boarding pass, held up in front of you
 // ---------------------------------------------------------------------------
-const ticketGroup = new THREE.Group(); ticketGroup.visible = false; camera.add(ticketGroup);
-const ticketCard = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.01), material('#e0c27d', 0.4, 0.2)); ticketCard.visible = false; ticketCard.position.set(0, -0.05, -0.82); ticketGroup.add(ticketCard); // (the pass is paper: no card behind it)
-const ticketFace = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.5), new THREE.MeshBasicMaterial({ map: ticketTexture(''), toneMapped: false, transparent: true }));
-ticketFace.position.set(0, -0.05, -0.808); ticketGroup.add(ticketFace);
-
-const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false }));
-inspectFace.renderOrder = 10; inspectFace.visible = false; inspectFace.position.set(0, 0.02, -0.8); camera.add(inspectFace);
-
-function showInspect(tex) {
-  const aspect = tex.userData.aspect || 1;
-  const maxH = 0.92, maxW = 1.25;
-  let hgt = maxH, wid = maxH * aspect;
-  if (wid > maxW) { wid = maxW; hgt = maxW / aspect; }
-  inspectFace.material.map = tex; inspectFace.material.needsUpdate = true;
-  inspectFace.scale.set(wid, hgt, 1); inspectFace.visible = true;
-  pocketTicket(); inspecting = tex;
+let passTex = ticketTexture(''); // your boarding pass: no seat on it until you check in
+// Everything held up sits in this frame, which is one unit tall and is scaled to fill the screen above the prompt and subtitles
+const heldFrame = new THREE.Group(); heldFrame.visible = false; camera.add(heldFrame);
+const HELD_DIST = 0.8, HELD_EDGE = 16; // metres from your eyes; pixels left clear around the item
+const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, transparent: true }));
+inspectFace.renderOrder = 10; heldFrame.add(inspectFace);
+// Hold up a texture (paper, a card, a screen), or a modelled object: { object, aspect, image }, where the object is one unit
+// tall and centred, aspect is its width / height, and image is the canvas the journal shows for it.
+function showInspect(item) {
+  hideInspect();
+  inspectFace.visible = !!item.isTexture;
+  if (item.isTexture) { inspectFace.material.map = item; inspectFace.material.needsUpdate = true; inspectFace.scale.x = item.userData.aspect || 1; }
+  else heldFrame.add(item.object);
+  heldFrame.visible = true; inspecting = item;
+  document.body.classList.add('holding'); clearHeldStrip();
 }
-function hideInspect() { inspectFace.visible = false; inspecting = null; }
+function hideInspect() {
+  if (inspecting && learn.items) learn.until ||= performance.now() + 15000; // now is the time to mention C
+  if (inspecting?.object) heldFrame.remove(inspecting.object);
+  heldFrame.visible = false; inspecting = null; document.body.classList.remove('holding');
+  if (pendingReveal) { pendingReveal = false; setTimeout(() => { doorsOpening = true; }, 400); } // pass put away: the gate doors open
+}
+// The strip under a held item: the prompt, and below it room for two lines of subtitles, or more when a line is longer
+let heldStrip = 0;
+function clearHeldStrip() {
+  if (!inspecting) return;
+  const promptAt = Math.round(innerHeight * 0.03 + Math.max(54, caption.offsetHeight) + 10);
+  document.body.style.setProperty('--held-prompt', `${promptAt}px`); heldStrip = promptAt + 42 + 12;
+}
+function fitHeld() { // each frame while something is held: the window and the zoom can both change
+  const unit = 2 * HELD_DIST * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / innerHeight; // metres per pixel at that distance
+  const aspect = inspecting.isTexture ? inspecting.userData.aspect || 1 : inspecting.aspect;
+  const h = Math.min(innerHeight - heldStrip - HELD_EDGE, (innerWidth - HELD_EDGE * 2) / aspect, innerHeight * 0.86);
+  heldFrame.scale.setScalar(h * unit); heldFrame.position.set(0, (heldStrip - HELD_EDGE) / 2 * unit, -HELD_DIST);
+}
+// Take an item out, from the journal or with C: exactly as if you had picked it up. Whatever opens an item notes itself in
+// lastItem, so C brings it back. It starts with the boarding pass.
+function takeOut(tex) { lastItem = () => takeOut(tex); showInspect(tex); resumeLook(); }
+let lastItem = () => takeOut(passTex);
+// Shown on the prompt line, when nothing else is, until each key has been used once
+const learn = { journal: true, items: true, until: 0 };
 
 // ---------------------------------------------------------------------------
 // Agent, keypad and gate state
@@ -5754,31 +5777,18 @@ function submitSeat() {
     checkedIn = true; terminalActive = false;
     // (the armoured van pulls up as you head down the jet bridge: see updateBridgePan)
     say(AGENT_LINES.correct);
-    ticketFace.material.map = ticketTexture(ANSWER); ticketFace.material.needsUpdate = true;
-    keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket' }, ticketFace.material.map);
-    ticketGroup.visible = true;
+    passTex.dispose(); passTex = ticketTexture(ANSWER);
+    keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: '' }, passTex);
+    takeOut(passTex);
     const sign = scene.userData.gateSign;
     sign.material.map = screenTexture('EV-312 · TOKYO', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
-    // The gate doors slide open once the pass is pocketed (the camera stays where you are).
-    // Take the mouse back right away (this runs inside the Enter key or click, so the browser allows it)
-    controls.lock(); renderer.domElement.style.cursor = 'none';
-    // The gate doors open once the pass is put away (T), see pocketTicket
-    pendingReveal = true;
+    pendingReveal = true; // the gate doors open where you stand once the pass is put away, see hideInspect
     return;
   }
   retryAt = performance.now() + 3500; retrySecondsShown = 4;
   say(AGENT_LINES[result.reason] || AGENT_LINES.unknown);
 }
-let pendingReveal = false;
-function pocketTicket() {
-  ticketGroup.visible = false;
-  if (!pendingReveal) return;
-  pendingReveal = false;
-  // the gate doors open where you stand; the camera stays yours (no reveal move)
-  setTimeout(() => { doorsOpening = true; hideInspect(); }, 400);
-}
-
 // ---------------------------------------------------------------------------
 // Input and on-screen prompt
 // ---------------------------------------------------------------------------
@@ -5795,13 +5805,14 @@ function updatePrompt() {
   if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>E</kbd> look up');
   if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>E</kbd> step away');
-  if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
+  if (inspecting) return setPrompt(pendingReveal ? '<kbd>E</kbd> put your boarding pass away and board' : '<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>E</kbd> look around');
   if (seated && !target) return setPrompt(seatbeltOn ? 'Seat belt sign on &nbsp; <kbd>Mouse</kbd> look around, aim at the window to look out' : '<kbd>E</kbd> stand up');
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
   if (target) return setPrompt(target.userData.idle ? target.userData.label : `<kbd>E</kbd> ${target.userData.label}`);
-  if (ticketGroup.visible) return setPrompt(pendingReveal ? '<kbd>T</kbd> pocket your boarding pass and board' : '<kbd>T</kbd> put away your boarding pass');
+  if (learn.journal) return setPrompt('<kbd>J</kbd> open your journal');
+  if (learn.items && performance.now() < learn.until) return setPrompt('<kbd>C</kbd> look at that again &nbsp; <kbd>J</kbd> everything you have kept');
   setPrompt('');
 }
 
@@ -5846,10 +5857,11 @@ function toOverlay(o) { o.traverse(c => c.layers.set(OVERLAY)); }
 function renderOverlay() {
   if (heldHeadphones.visible && performance.now() > headphonesUntil) heldHeadphones.visible = false;
   if (heldHeadphones.visible) { toOverlay(heldHeadphones); heldHeadphones.rotation.y = -0.5 + 0.15 * Math.sin(performance.now() / 600); }
-  const carrying = galleyStations.held.visible && !ticketGroup.visible && !inspectFace.visible; // one thing in your hands at a time
+  const carrying = galleyStations.held.visible && !inspecting; // one thing in your hands at a time
+  document.body.classList.toggle('carrying', carrying); // the prompt sits above a carried tray
   galleyStations.held.traverse(c => c.layers.set(carrying ? OVERLAY : 5));
-  if (!ticketGroup.visible && !inspectFace.visible && !heldHeadphones.visible && !carrying) return;
-  toOverlay(ticketGroup); toOverlay(inspectFace); // cheap, and catches anything added to them since
+  if (inspecting) { fitHeld(); toOverlay(heldFrame); }
+  if (!inspecting && !heldHeadphones.visible && !carrying) return;
   const bg = scene.background, fog = scene.fog, env = scene.environment;
   scene.background = null; scene.fog = null;
   camera.layers.set(OVERLAY); renderer.autoClear = false; renderer.clearDepth();
@@ -5874,7 +5886,9 @@ function interact(obj) {
   if (!obj) return;
   const kind = obj.userData.kind;
   if (kind === 'clue') { if (obj.userData.closeup === safetyCardTex && !hasSafetyCard) { hasSafetyCard = true; showCaption(null, 'Someone has circled four rows on this card in pen. You keep it.', 5000); }
-    if (inspecting !== obj.userData.closeup) keep(obj.userData.note, obj.userData.closeup); inspecting === obj.userData.closeup ? hideInspect() : showInspect(obj.userData.closeup); return; }
+    const { closeup, note } = obj.userData; keep(note, closeup);
+    if (note) takeOut(closeup); else showInspect(closeup); // a live screen on the wall is not something you can take out again
+    return; }
   if (kind === 'remark') { const l = typeof obj.userData.line === 'function' ? obj.userData.line() : obj.userData.line; ({ rattle: playRattle, voice: playVoice, cloth: playCloth })[obj.userData.sound]?.(); showCaption(l[0], l[1], 4500); return; }
   if (kind === 'agent' || kind === 'key' || kind === 'enter') openTerminal();
   if (kind === 'dial') turnDial(obj);
@@ -5896,7 +5910,7 @@ function interact(obj) {
 let seated = false;
 function sitDown() {
   const seat = scene.userData.mySeat;
-  seated = true; hideInspect(); ticketGroup.visible = false; target = null;
+  seated = true; hideInspect(); target = null;
   camera.position.copy(toCabinSpace(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.34, 0.08))));
   camera.lookAt(seat.localToWorld(new THREE.Vector3(seat.userData.seatX, 1.1, -3)));
   if (!flight) { seatbeltOn = true; setTimeout(startTakeoff, 1200); }
@@ -5963,7 +5977,7 @@ function startNewGame() {
   if (gameStarted) return;
   gameStarted = true; introT = 0; introStart = performance.now();
   if (controlsModal) controlsModal.hidden = true;
-  keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket', silent: true }, ticketFace.material.map); keep({ id: 'booking', ...DOCS.booking, silent: true });
+  keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: '', silent: true }, passTex); keep({ id: 'booking', ...DOCS.booking, silent: true });
   startScreen.classList.add('leaving');
   setTimeout(() => { startScreen.hidden = true; }, 650);
   introCard.hidden = false; requestAnimationFrame(() => introCard.classList.add('show'));
@@ -5975,7 +5989,7 @@ function finishIntro() {
   camera.position.set(0, EYE, 8.4); camera.lookAt(0, EYE, 0);
   introCard.classList.remove('show');
   // (the secured consignment arrives outside the gate windows once you board: see submitSeat)
-  if (!checkedIn) setTimeout(() => { if (!checkedIn && !ticketGroup.visible) showCaption(null, 'Your boarding pass is in your pocket (T).', 5000); }, 1200);
+  if (!checkedIn) setTimeout(() => { if (!checkedIn && learn.journal) showCaption(null, 'Your boarding pass is tucked in your journal. Everything you read goes in there too.', 7000); }, 1200);
 }
 function updateIntro(dt) {
   if (introT < 0) return false;
@@ -6004,9 +6018,9 @@ controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = '
 addEventListener('keydown', e => {
   if (!gameStarted) return;
   const isE = e.key.toLowerCase() === 'e';
-  if (isE && e.repeat) return; // one press, one action: holding E must not close a screen and open it again
+  if (e.repeat && /^[ecj]$/i.test(e.key)) return; // one press, one action: holding E must not close a screen and open it again
   if ((introT >= 0 || bridgePan || nap) && isE) { resumeLook(); return; }
-  if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
+  if (introT >= 0) { if (e.code === 'Space') finishIntro(); return; }
   if (bridgePan) { if (e.code === 'Space') cargo.skip(); return; }
   if (nap) { if (e.code === 'Space') { e.preventDefault(); skipNap(); } return; }
   if (foldCard.isOpen) { foldCard.key(e); return; }
@@ -6024,13 +6038,12 @@ addEventListener('keydown', e => {
   if (isE && !controls.isLocked) { hideInspect(); resumeLook(); return; }
   if (e.key === 'Escape' && controls.isLocked) { controls.unlock(); return; }
   const k = e.key.toLowerCase();
-  if (k === 't') { hideInspect(); if (ticketGroup.visible) pocketTicket(); else ticketGroup.visible = true; return; }
-  if (k === 'c' && hasInkedCard && !peering) { openFoldCard(); return; }
+  if (k === 'c') { if (inspecting) hideInspect(); else { learn.items = false; lastItem(); } return; } // the last thing you looked at
   if (k === 'j') { journal.isOpen ? journal.close() : journal.open(); return; }
-  if (e.key === 'Escape') { hideInspect(); pocketTicket(); return; }
+  if (e.key === 'Escape' || (isE && inspecting)) { hideInspect(); return; }
   if (peering) { if (k === 'q') { toggleShade(peering.shade); endPeer(); } else if (k === 'e' || e.key === 'Escape' || ['w', 'a', 's', 'd'].includes(k)) endPeer(); return; }
   if (k === 'q' && target?.userData.kind === 'window' && target.userData.shade.open) { toggleShade(target.userData.shade); return; }
-  if (k === 'e') { if (inspecting) hideInspect(); else if (seated && !target) standUp(); else if (target) interact(target); return; }
+  if (k === 'e') { if (seated && !target) standUp(); else if (target) interact(target); return; }
   if (e.code === 'Space') { e.preventDefault(); if (!seated && grounded && controls.isLocked) { vy = JUMP_VY; grounded = false; } return; }
   keys.add(e.code);
 });
@@ -6219,7 +6232,7 @@ function updateDoorReveal() {
   if (!doorReveal) return false;
   const now = performance.now();
   if (now < doorReveal.start) return true;
-  if (!doorsOpening) { doorsOpening = true; ticketGroup.visible = false; hideInspect(); doorReveal.from = camera.quaternion.clone(); doorReveal.fromPos = camera.position.clone(); }
+  if (!doorsOpening) { doorsOpening = true; hideInspect(); doorReveal.from = camera.quaternion.clone(); doorReveal.fromPos = camera.position.clone(); }
   const t = Math.min(1, (now - doorReveal.start) / 1300), e = t * t * (3 - 2 * t);
   camera.quaternion.slerpQuaternions(doorReveal.from, doorReveal.to, e);
   camera.position.lerpVectors(doorReveal.fromPos, doorReveal.vantage, e);
@@ -6586,7 +6599,7 @@ function updateIFE(now) {
 const caption = document.createElement('div'); caption.id = 'caption'; caption.hidden = true; document.body.appendChild(caption);
 let captionUntil = 0, greeted = false, greetedAt = 0;
 const storyBeats = {}, _crewPos = new THREE.Vector3(), _camPos = new THREE.Vector3();
-function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; }
+function showCaption(who, text, ms = 6500) { caption.className = who ? 'spoken' : 'thought'; caption.innerHTML = who ? `<b>${who}</b> ${text}` : text; caption.hidden = false; captionUntil = performance.now() + ms; clearHeldStrip(); }
 let peopleLast = performance.now();
 function animatePeople(now) {
   updatePeople(Math.min(0.05, (now - peopleLast) / 1000), now, camera); peopleLast = now;
@@ -6756,7 +6769,7 @@ function tick() {
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  view.resize();
+  view.resize(); clearHeldStrip();
 });
 
 renderMonitor();
@@ -6895,12 +6908,12 @@ waitingVan.visible = false; waitingVan.userData.noBatch = true; waitingVan.userD
 {
   const cx = AC.x;
   // Gate 03: the ground handling copy of the special load notice, left on the podium
-  docSheet('handlingNotice', [3.55, 1.113, -7.05], [0.21, 0.273], [-Math.PI / 2, 0, 0.18], 'Read the paper on the podium');
+  docSheet('handlingNotice', [3.55, 1.113, -7.05], [0.21, 0.208], [-Math.PI / 2, 0, 0.18], 'Read the paper on the podium');
   // Gate bar: a till receipt dropped under the stools
   docSheet('receipt', [-5.75, 0.004, 6.95], [0.075, 0.096], [-Math.PI / 2, 0, 2.4], 'Pick up the receipt');
   // Forward galley: the purser's crew notice beside the ramp card, and the tech log on the worktop
-  docSheet('crewNotice', [cx + 2.74, 1.55, -21.352], [0.2, 0.26], [0, Math.PI, 0], 'Read the crew notice');
-  docSheet('techLog', [cx + 2.86, 1.026, -21.62], [0.21, 0.238], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
+  docSheet('crewNotice', [cx + 2.74, 1.55, -21.352], [0.2, 0.16], [0, Math.PI, 0], 'Read the crew notice');
+  docSheet('techLog', [cx + 2.86, 1.026, -21.62], [0.21, 0.187], [-Math.PI / 2, 0, -Math.PI / 2 + 0.12], 'Read the tech log');
   // Business cabin: a passenger's bag moved out of bin 6 and left against the forward bulkhead, with a crew sticker
   const bag = suitcase('Relocated bag', [cx - 2.25, 0, -17.48], 0, material('#4d5a66', 0.4, 0.1), 0.36, 0.5, 0.22);
   bag.userData.noBatch = true;
@@ -7199,7 +7212,7 @@ const foldCard = createFoldingCard({
     showCaption(null, braceAwake() ? 'Wake 5D. That is your seat. Somebody expected you to be asleep.' : 'A card from Economy, in a Business seat, with your seat number on it. The ink is only halves of things. You keep it.', 6500);
   },
 });
-function openFoldCard() { hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
+function openFoldCard() { lastItem = openFoldCard; hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
 const inkedTex = new THREE.CanvasTexture(drawCard(1)); inkedTex.colorSpace = THREE.SRGBColorSpace; inkedTex.userData.aspect = 1280 / 660; inkedTex.anisotropy = 8;
 const cleanTex = new THREE.CanvasTexture(drawCleanCard()); cleanTex.colorSpace = THREE.SRGBColorSpace; cleanTex.userData.aspect = 1400 / 720; cleanTex.anisotropy = 8;
 // The inked card, folded shut in the seat pocket in front of 5D from the start, beside the flat card with the circled rows.
@@ -7247,7 +7260,7 @@ function pullMask(set) {
 }
 function takeCard() {
   hasInkedCard = true; inkedCard.visible = false; target = null; playCloth();
-  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, folded', where: 'Seat pocket in front of 5D', canvas: inkedTex.image, silent: true });
+  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, folded', where: 'Seat pocket in front of 5D', canvas: inkedTex.image, silent: true, open: openFoldCard });
   openFoldCard();
 }
 // Nodding off and waking up. Times in seconds from closing your eyes.
@@ -7402,7 +7415,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
   const frame = () => new Promise(r => requestAnimationFrame(r));
   window.__loading?.stage('Boarding passengers', 0.6);
   await loadPeople().catch(() => {});
-  updateLightZone(true); toOverlay(ticketGroup); toOverlay(inspectFace); // the lights and layers as they will be in play
+  updateLightZone(true); toOverlay(heldFrame); // the lights and layers as they will be in play
   window.__loading?.stage('Preparing the cabin', 0.75); await frame();
   renderer.setRenderTarget(view.on ? view.target : null); // shaders differ by where they draw
   const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await compiled.catch(() => {});
@@ -7426,7 +7439,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
   const cx = AC.x, U = AC.upperY;
   createDevPanel([
     { title: 'Puzzles', items: [
-      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); controls.unlock(); setTimeout(() => pocketTicket(), 50); } },
+      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); controls.unlock(); setTimeout(() => hideInspect(), 50); } },
       { label: '2 · Open bin 5D and stow the briefcase', run: () => { if (!binOpen) openBin(); } },
       { label: 'Take your seat (starts the take-off)', run: () => { checkedIn = true; sitDown(); } },
       { label: '3 · Seat-back screen solved (call board live)', run: () => { screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); } },

@@ -1,5 +1,5 @@
 // M. Vale's journal: a leather notebook that keeps every document you have read, sorted by kind, with no
-// commentary. J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or E goes back to
+// commentary. Clicking an entry takes the item out, as if you had picked it up (its open()). J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or E goes back to
 // looking around, Esc closes it and leaves the cursor free.
 // Entries come from DOCS in content.js (or any { cat, title, where, canvas }).
 export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
@@ -9,7 +9,7 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   const root = document.createElement('div'); root.id = 'journal'; root.hidden = true;
   root.innerHTML = `<div class="jr-book">
       <div class="jr-page jr-left"><div class="jr-owner">M. Vale</div><div class="jr-list"></div>
-        <div class="jr-hint">↑ ↓ turn the pages · J or E to close</div></div>
+        <div class="jr-hint">Click an item to take it out<br>↑ ↓ turn the pages · Enter takes it out · J or E to close</div></div>
       <div class="jr-spine"></div>
       <div class="jr-page jr-right"><div class="jr-doc"><img alt=""></div><div class="jr-title"></div><div class="jr-where"></div>
         <div class="jr-empty">Nothing kept yet.</div></div>
@@ -20,7 +20,7 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   root.addEventListener('mousedown', e => e.stopPropagation());
   root.addEventListener('click', e => {
     e.stopPropagation();
-    const id = e.target.closest('[data-id]')?.dataset.id; if (id) show(id);
+    const id = e.target.closest('[data-id]')?.dataset.id; if (id) take(id); else if (e.target.closest('.jr-doc img')) take(current);
     if (e.target === root) close();
   });
 
@@ -54,8 +54,10 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   }
   function show(id) { if (!entries.has(id)) return; current = id; render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }
 
+  function take(id) { const e = entries.get(id); if (!e) return; current = id; e.unread = false; close(true); e.open?.(); } // open() takes the mouse back if it needs it
+
   function add(id, e) {
-    if (entries.has(id)) { if (e.canvas) { entries.get(id).canvas = e.canvas; entries.get(id).url = null; } return false; }
+    if (entries.has(id)) { const old = entries.get(id); if (e.canvas && e.canvas !== old.canvas) { old.canvas = e.canvas; old.url = null; } if (e.open) old.open = e.open; return false; }
     entries.set(id, { ...e, order: order++, unread: !e.silent });
     if (e.silent) { notify(); return true; }
     clearTimeout(toastTimer); toast.textContent = `Kept in your journal: ${e.title}  ·  J`; toast.hidden = false;
@@ -72,6 +74,7 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   function key(e) {
     const k = e.key.toLowerCase();
     if (k === 'j' || k === 'e' || e.key === 'Escape') { close(e.key === 'Escape'); e.preventDefault(); return; }
+    if (e.key === 'Enter') { if (!e.repeat) take(current); e.preventDefault(); return; }
     const ids = sorted(), i = ids.indexOf(current);
     if (k === 'arrowdown' || k === 's' || k === 'arrowright' || k === 'd') show(ids[Math.min(ids.length - 1, i + 1)]);
     if (k === 'arrowup' || k === 'w' || k === 'arrowleft' || k === 'a') show(ids[Math.max(0, i - 1)]);
