@@ -405,8 +405,8 @@ const CABIN = {
     if (row <= 14) return -1.85 + (row - 10) * 1.1;
     // Aft Economy cabin with two extra-legroom emergency exit rows:
     // Exit Door Pair 1 (z = 6.30) -> Row 15 (7.15); regular Rows 16-17 (8.25, 9.35);
-    // Exit Door Pair 2 (z = 10.30) -> Row 18 (11.05) and Row 19 (12.00), which ends just ahead of doors 4L/4R
-    return [7.15, 8.25, 9.35, 11.05, 12.00][row - 15];
+    // Exit Door Pair 2 (z = 10.30) -> Row 18 (10.97) and Row 19 (12.00), which ends just ahead of doors 4L/4R
+    return [7.15, 8.25, 9.35, 10.97, 12.00][row - 15];
   }, // Economy: 1.1 m pitch so you can walk between rows
   ecoBins: [[-2.3, 2.95], [6.74, 12.28]], // the overhead bins of the two Economy sections (z), covering every row and its signs
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
@@ -6440,11 +6440,11 @@ ifePanel.addEventListener('click', e => {
 const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#f4efe2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d2a44'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
   g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('EV AIR · Safety on board', 40, 74);
-  g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 18', 40, 112);
-  // a simple seat plan: rows 1-7 Business, 10-18 Economy
-  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18], marked = [2, 3, 6, 7];
+  g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 19', 40, 112);
+  // a simple seat plan: rows 1-7 Business, 10-19 Economy
+  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], marked = [2, 3, 6, 7];
   rows.forEach((r, i) => {
-    const x = 50 + i * 58, y = 190;
+    const x = 48 + i * 55, y = 190;
     g.fillStyle = r < 10 ? '#1f63d6' : '#7a8aa3'; for (let s = 0; s < (r < 10 ? 4 : 6); s++) g.fillRect(x + 4, y + s * 34, 34, 26);
     g.fillStyle = '#1d2a44'; g.font = '700 22px "DM Mono", monospace'; g.fillText(String(r).padStart(2, '0'), x + 6, y - 16);
     if (marked.includes(r)) { g.strokeStyle = '#1f3fb0'; g.lineWidth = 5; g.beginPath(); g.ellipse(x + 21, y - 24, 26, 20, -0.1, 0, Math.PI * 2); g.stroke(); }
