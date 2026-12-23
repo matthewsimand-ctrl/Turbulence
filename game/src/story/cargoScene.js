@@ -163,9 +163,9 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
   const SLOT = [[1.45, 0], [0.5, 0], [-0.45, 0], [-1.4, 0], [-1.74, -1.02]];
 
   // ------------------------------------------------------------------ people
-  const handlers = [person({ model: 'men_Suit', role: 'crew', skin: '#c58c66', hair: '#1c1410', seed: 41 }), person({ model: 'women_Suit', role: 'crew', skin: '#e8c3a0', hair: '#3a2416', seed: 42 })];
-  const escort = person({ model: 'men_Suit', role: 'crew', skin: '#7a4f33', hair: '#0f0b08', seed: 43 });
-  const watcher = person({ model: 'men_Casual_2', role: 'crew', skin: '#d7a884', hair: '#4a3020', seed: 44 });
+  const handlers = [person({ model: 'Construction_Male_08', role: 'ground', seed: 41 }), person({ model: 'Construction_Female_01', role: 'ground', seed: 42 })]; // ramp crew in hi-vis
+  const escort = person({ model: 'Business_Male_03', role: 'crew', noBadge: true, seed: 43 }); // a plain-suited courier, not airline crew
+  const watcher = person({ model: 'Construction_Male_07', role: 'ground', seed: 44 });
   for (const p of [...handlers, escort, watcher]) { p.visible = false; p.position.y = apronY; root.add(p); }
 
   // ------------------------------------------------------------------ choreography (seconds from start)

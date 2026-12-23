@@ -1,4 +1,18 @@
-Character models and animations: "Ultimate Modular Men" and "Ultimate Modular Women" by Quaternius (https://quaternius.com)
-License: CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/
-Converted to GLB for Turbulence: animations stripped from each character into one shared animations.glb
-(Idle, Idle_Neutral, Wave, Interact, Walk), the pistol removed from the suit model, quantised and meshopt-compressed.
+Character models and animations: Microsoft Rocketbox Avatar Library (https://github.com/microsoft/Microsoft-Rocketbox)
+Copyright (c) 2020 Microsoft. MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Converted for Turbulence: FBX to GLB in Blender, textures downsized (colour 1024 px, normal and roughness 512 px; roughness
+derived from the specular maps) and compressed to KTX2, geometry meshopt-compressed. Animations: a selection of Rocketbox's
+motion-captured clips (idles, seated idles, wave, trolley, walk, hold bag), female and male sets, rotation tracks only.
