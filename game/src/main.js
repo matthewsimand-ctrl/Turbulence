@@ -333,7 +333,7 @@ function seatChartTexture() {
     g.font = '24px "Segoe UI", Arial, sans-serif';
     g.fillStyle = '#2bb3a7'; g.fillRect(620, 160, 34, 26); g.fillStyle = '#1d3438'; g.fillText('OPEN', 662, 182);
     g.fillStyle = '#9aa3a6'; g.fillRect(770, 160, 34, 26); g.fillStyle = '#1d3438'; g.fillText('TAKEN', 812, 182);
-    const rowH = 38, seatW = 66, seatH = 27;
+    const rowH = 36, seatW = 66, seatH = 27;
     let y = 198;
     const lav = (x0, x1) => {
       g.fillStyle = '#e2bd6b'; g.fillRect(x0, y, x1 - x0, seatH);
@@ -405,9 +405,10 @@ const CABIN = {
     if (row <= 14) return -1.85 + (row - 10) * 1.1;
     // Aft Economy cabin with two extra-legroom emergency exit rows:
     // Exit Door Pair 1 (z = 6.30) -> Row 15 (7.15); regular Rows 16-17 (8.25, 9.35);
-    // Exit Door Pair 2 (z = 10.30) -> Row 18 (11.10)
-    return [7.15, 8.25, 9.35, 11.10][row - 15] ?? (11.10 + (row - 18) * 1.1);
+    // Exit Door Pair 2 (z = 10.30) -> Row 18 (11.05) and Row 19 (12.00), which ends just ahead of doors 4L/4R
+    return [7.15, 8.25, 9.35, 11.05, 12.00][row - 15];
   }, // Economy: 1.1 m pitch so you can walk between rows
+  ecoBins: [[-2.3, 2.95], [6.74, 12.28]], // the overhead bins of the two Economy sections (z), covering every row and its signs
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
   business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
   economy: { A: -3.28, B: -2.76, C: -0.52, D: 0, E: 0.52, F: 2.76, G: 3.28 }, // 2-3-2 with generous 1.74 m aisles matching Business/galley lanes
@@ -687,6 +688,7 @@ function sweptPlan(points, depth, mat, name) {
 // ---------------------------------------------------------------------------
 const WIN = { w: 0.34, h: 0.5, holeW: 0.38, holeH: 0.54, mainY: 1.4, upperY: AC.upperY + 1.2, rMid: AC.r - 0.05 };
 const DOORS_Z = [AC.doorZ, -3.7]; // door positions on both decks and sides; windows skip them
+const EXITS_Z = [6.3, 10.3, 17.05]; // main-deck emergency exits EX-1, EX-2 and EX-3, one each side
 // A seat's key window is the one just ahead of its row, so it faces the gap you can step into and you look straight out of it.
 const keyWindowZ = seat => CABIN.rowZ(+seat.slice(0, -1)) - 0.9;
 const WINDOW_Z = [];
@@ -1112,6 +1114,9 @@ function makeAircraftExterior() {
     const boarding = side > 0 && z === AC.doorZ && y < 2;
     doorRings.push(hullConforming(boarding ? boardingRingGeo : ringGeo, R + 0.015, side, boarding ? 1.18 : y, z));
   }
+  const exitShape = roundedRectShape(0.86, 1.76, 0.16); exitShape.holes.push(roundedRectShape(0.78, 1.68, 0.12));
+  const exitRingGeo = new THREE.ShapeGeometry(exitShape, 6);
+  for (const side of [-1, 1]) for (const z of EXITS_Z) doorRings.push(hullConforming(exitRingGeo, R + 0.015, side, 1.27, z));
   mesh(mergeGeometries(doorRings), doorRingMat, [0, 0, 0], 'Door outlines').castShadow = false;
 
   // Swept wings with winglets, leading-edge chrome slats, flap-track fairings, navigation lights, strobes & engines.
@@ -1565,7 +1570,7 @@ function makeJetBridge() {
 
 // ---------------------------------------------------------------------------
 // Cabin interior (double-decker)
-// Main deck: cockpit, entry with stairs, Business 1–7, Economy 10–14, and walk-in bathrooms where the seat map
+// Main deck: cockpit, entry with stairs, Business 1–7, Economy 10–19, and walk-in bathrooms where the seat map
 // puts its lavatories (forward, between rows 7 and 10, aft). Upper deck: Sky Bar lounge, spa bathrooms, aft lounge.
 // ---------------------------------------------------------------------------
 const cabinMat = {
@@ -1716,6 +1721,13 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
   for (const s of [-1, 1]) {
     rbox(`${name} armrest`, [0.08, 0.07, 0.5], [s * 0.33, 0.62, 0.04], podMat.head, 0.03, sg);
     rbox(`${name} armrest base`, [0.07, 0.15, 0.46], [s * 0.33, 0.52, 0.05], podMat.console, 0.025, sg);
+  }
+  // Seat number plate on the aisle side of the shell, so every pod says which seat it is (B and C especially)
+  {
+    const px = aisleSide * (W / 2 + 0.045), ry = aisleSide * Math.PI / 2;
+    rbox(`${name} number plate`, [0.012, 0.15, 0.25], [px, 0.98, 0], podMat.trim, 0.005, inner).castShadow = false;
+    const num = plane(`${name} number`, [px + aisleSide * 0.01, 0.98, 0], [0.23, 0.13], signTexture(name.replace('Seat ', ''), { size: 150, w: 256, h: 144 }), [0, ry, 0], inner);
+    num.material.side = THREE.FrontSide;
   }
   // Ottoman: a leather-topped footrest on a brushed plinth
   rbox(`${name} ottoman`, [0.46, 0.28, 0.2], [so, 0.14, -0.38], podMat.shellDark, 0.04, inner);
@@ -3148,7 +3160,7 @@ function makeCrewStairs() {
   cylinder('Crew ladder foot', 0.032, 0.032, stairW - 0.16, [cx + S.x1 - 0.02, 0.03, zc], tread, 10).rotation.x = Math.PI / 2;
 }
 
-function makeMidGalley(z0 = -5.26, z1 = -2.94, signs = ['GALLEY  ·  LAVATORIES', 'ECONOMY  10 – 18']) {
+function makeMidGalley(z0 = -5.26, z1 = -2.94, signs = ['GALLEY  ·  LAVATORIES', 'ECONOMY  10 – 19']) {
   // Double-sided mid-cabin island galley positioned between the two mid washrooms (lavMidPort / lavMidStarboard at |x|=2.5, z=-5.3..-2.9),
   // creating two symmetrical 1.65 m wide hallways along the washroom doors leading aft to Economy.
   const cx = AC.x, xHalf = 0.85, zm = (z0 + z1) / 2, len = z1 - z0, h = MAIN_CEIL;
@@ -3273,7 +3285,7 @@ function makeRearGalley(z0 = 16.35, z1 = 18.74) {
     box('Rear galley latch red', [0.04, 0.024, 0.016], [ux + uStep * 0.28, 1.73, uzFront - 0.024], red, { cast: false });
   }
   // Glowing centered AFT GALLEY header sign mounted cleanly above the work zone facing forward down the aisle
-  wallSign('Rear galley header sign', [cx, 2.34, uzFront - 0.026], [1.45, 0.24], signTexture('AFT GALLEY', { sub: 'CREW PREP  ·  WASHROOMS', size: 68, subSize: 28 }), Math.PI);
+  wallSign('Rear galley header sign', [cx, 2.34, uzFront - 0.026], [1.45, 0.24], signTexture('AFT GALLEY', { sub: 'WASHROOMS  ·  EXITS', size: 68, subSize: 28 }), Math.PI);
 
   // Dual recessed stainless handwash sinks with curved swan-neck faucets flanking the center bank
   for (const sx of [-2.05, 2.05]) {
@@ -4216,8 +4228,9 @@ function makeCabin() {
   makeCrewStairs();
   makeMidGalley();
   makeRearGalley(16.35, 18.74); // traditional full-width rear prep galley behind the twin rear washrooms
-  makeEmergencyExitDoor(-1, 6.30, 'EX-1L'); makeEmergencyExitDoor(1, 6.30, 'EX-1R');
-  makeEmergencyExitDoor(-1, 10.30, 'EX-2L'); makeEmergencyExitDoor(1, 10.30, 'EX-2R');
+  makeEmergencyExitDoor(-1, EXITS_Z[0], 'EX-1L'); makeEmergencyExitDoor(1, EXITS_Z[0], 'EX-1R');
+  makeEmergencyExitDoor(-1, EXITS_Z[1], 'EX-2L'); makeEmergencyExitDoor(1, EXITS_Z[1], 'EX-2R');
+  makeEmergencyExitDoor(-1, EXITS_Z[2], 'EX-3L'); makeEmergencyExitDoor(1, EXITS_Z[2], 'EX-3R'); // the last pair, in the aft galley behind the washrooms
   makeUpperDeck();
 
   // Window bezels on both decks (skipping windows blanked behind enclosed lavatories and Crew Rest)
@@ -4241,7 +4254,7 @@ function makeCabin() {
   });
 
   // Overhead bins: side bins over the window seats and a centre bin over the middle seats, in both cabins
-  const ECO_EDGE = 2.5, BIZ_MID = 1.25, binFaces = [];
+  const ECO_EDGE = 2.5, ECO_MID = 0.5, BIZ_MID = 1.25, binFaces = [];
   const bin = (x0, x1, z0, z1) => {
     rbox('Overhead bin', [x1 - x0, BIN.y1 - BIN.y0, z1 - z0], [(x0 + x1) / 2, (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
     for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) binFaces.push({ x, dir: x === x0 ? -1 : 1, z0, z1 });
@@ -4262,14 +4275,12 @@ function makeCabin() {
   for (const s of [-1, 1]) {
     if (s < 0) bin(cx - wallX, cx - ECO_EDGE, -17.0, -5.6);
     else { bin(cx + ECO_EDGE, cx + wallX, -17.0, z5 - 0.5); hollowBin(cx + ECO_EDGE, cx + wallX, z5 - 0.5, z5 + 0.5); bin(cx + ECO_EDGE, cx + wallX, z5 + 0.5, -5.6); }
-    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -2.2, 2.4);
-    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, 6.85, 11.55);
+    for (const [z0, z1] of CABIN.ecoBins) bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, z0, z1);
     box('Side ledge', [0.12, 0.05, 23], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.0], cabinMat.wall, { cast: false });
     box('Aft side ledge', [0.12, 0.05, 2.8], [cx + s * (skinX(0.62) - 0.08), 0.62, 8.35], cabinMat.wall, { cast: false });
   }
   bin(cx - BIZ_MID, cx + BIZ_MID, -17.0, -5.6);
-  bin(cx - 0.5, cx + 0.5, -2.2, 2.4);
-  bin(cx - 0.5, cx + 0.5, 6.85, 11.55);
+  for (const [z0, z1] of CABIN.ecoBins) bin(cx - ECO_MID, cx + ECO_MID, z0, z1);
 
   // Cabin architecture detail (merged, a few draw calls): bin doors with seams and latch handles, a warm
   // indirect light cove along the ceiling edge, a wash light under the side bins, ceiling panel joints, and
@@ -4284,7 +4295,7 @@ function makeCabin() {
       seams.push(m4(fx, BIN.y1 - 0.13, (f.z0 + f.z1) / 2, 0.006, 0.004, len - 0.04)); // shut line along the door's hinge
       coves.push(m4(f.x - f.dir * 0.05, MAIN_CEIL - 0.012, (f.z0 + f.z1) / 2, 0.05, 0.008, len)); // indirect cove on the ceiling, just behind the bin
     }
-    const sideZ = [[-17.0, -5.6], [-2.2, 2.4], [6.85, 11.55]];
+    const sideZ = [[-17.0, -5.6], ...CABIN.ecoBins];
     for (const s of [-1, 1]) for (const [z0, z1] of sideZ) {
       const x = cx + s * (skinX(BIN.y0) - 0.2);
       coves.push(m4(x, BIN.y0 - 0.012, (z0 + z1) / 2, 0.04, 0.008, z1 - z0)); // wash light down the sidewall from under the bin
@@ -4292,8 +4303,8 @@ function makeCabin() {
       for (let z = z0; z < z1 - 0.3; z += 0.34) grilles.push(m4(gx, 0.12, z + 0.15, 0.03, 0.08, 0.28));
     }
     for (let z = -16.2; z < -5.6; z += 1.6) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
-    for (let z = -1.8; z < 2.4; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
-    for (let z = 7.1; z < 11.6; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
+    for (let z = -1.8; z < 2.95; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
+    for (let z = 7.1; z < 12.3; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
     const merged = (name, geo, list, mat) => { if (!list.length) return; const mm = mesh(mergeGeometries(list.map(m => geo.clone().applyMatrix4(m))), mat, [0, 0, 0], name); mm.castShadow = false; mm.raycast = () => {}; return mm; };
     merged('Bin door seams', unit, seams, material('#8d939a', 0.6, 0.1));
     merged('Bin latch handles', handle, latches, M.chrome);
@@ -4333,13 +4344,16 @@ function makeCabin() {
           const [lo, hi] = binEdge[sec];
           // Row 5 D's placard is part of the locked bin door (see makeBinLock)
           if (row === 5 && sec === 'D') { scene.userData.row5Placard = label; return; }
-          if (lo !== null) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
-          if (hi !== null) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
+          // Over the centre pair, each aisle's placard names only the seat on that side: B from the left aisle, C from the right
+          const side = L => sec.length > 1 ? signTexture(`${row}  ${L}`, { size: 96 }) : label;
+          if (lo !== null) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], side(sec[0]), -Math.PI / 2);
+          if (hi !== null) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], side(sec[sec.length - 1]), Math.PI / 2);
           return;
         }
         const sx = sec.split('').map(L => xs[L]), lo = Math.min(...sx) - half, hi = Math.max(...sx) + half;
-        if (si > 0) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
-        if (si < sections.length - 1) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
+        // Placards sit flat on the bin doors (the bins are narrower than the seat blocks), below the latches
+        const faces = [[null, -ECO_EDGE], [-ECO_MID, ECO_MID], [ECO_EDGE, null]][si];
+        faces.forEach((x, i) => { if (x !== null) wallSign('Row placard', [cx + x + (i ? 0.012 : -0.012), BIN.y0 + 0.2, z], [0.34, 0.13], label, i ? Math.PI / 2 : -Math.PI / 2); });
         block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.25, z + 0.28, ...MAIN);
       });
     }
@@ -5044,7 +5058,7 @@ function makeCabin() {
   // NO SMOKING / FASTEN SEAT BELT signs: under the bins above every row, and on the Business bulkhead
   for (const cabin of CABINS) for (const row of cabin.rows) for (const x of [-2.95, 0, 2.95]) cabinSign([cx + x, BIN.y0 - 0.006, CABIN.rowZ(row) - 0.35], [Math.PI / 2, 0, 0]);
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
-  cabinSign([cx, 2.02, -2.42 - 0.07], [0, Math.PI, 0], [0.5, 0.156]);
+  cabinSign([cx, 2.02, -2.86 - 0.066], [0, Math.PI, 0], [0.5, 0.156]);
   // Cabin lighting: main deck and upper deck
   // Five warm lights along the main deck (with the service light by the door: six, the same count as the terminal,
   // so swapping light sets between zones never recompiles a shader). The upper deck stays on its glowing strips while it is closed.
@@ -5994,9 +6008,10 @@ function ceilingHeightAt(x, z, from) {
       return Math.min(UPPER_CEIL - 0.05, hullY - 0.04);
     }
     // Overhead bins on main deck
-    const inBinZ = (z >= -17.0 - RADIUS && z <= -5.6 + RADIUS) || (z >= -2.2 - RADIUS && z <= 2.4 + RADIUS) || (z >= 6.85 - RADIUS && z <= 11.55 + RADIUS);
+    const ecoBinZ = CABIN.ecoBins.some(([z0, z1]) => z >= z0 - RADIUS && z <= z1 + RADIUS);
+    const inBinZ = (z >= -17.0 - RADIUS && z <= -5.6 + RADIUS) || ecoBinZ;
     const bizMidZ = z >= -17.0 - RADIUS && z <= -5.6 + RADIUS;
-    const ecoMidZ = (z >= -2.2 - RADIUS && z <= 2.4 + RADIUS) || (z >= 6.85 - RADIUS && z <= 11.55 + RADIUS);
+    const ecoMidZ = ecoBinZ;
     if (inBinZ && Math.abs(lx) >= 2.5 - RADIUS) return BIN.y0 - 0.05;
     if (bizMidZ && Math.abs(lx) <= 1.25 + RADIUS) return BIN.y0 - 0.05;
     if (ecoMidZ && Math.abs(lx) <= 0.5 + RADIUS) return BIN.y0 - 0.05;
