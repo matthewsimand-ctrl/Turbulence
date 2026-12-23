@@ -7069,7 +7069,7 @@ window.__gate = {
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
   meal: () => ({ orders: orderPuzzle, service: mealService, terminal: orderTerminal, stations: galleyStations, dev: devMeals }),
   brace: () => ({ puzzle: bracePuzzle, scene: braceScene, card: foldCard, dev: devBrace, update: updateBrace, tired() { braceStage = 'tired'; }, get stage() { return braceStage; }, get nap() { return nap; } }),
-  sky: () => ({ bar: skyBar, update: updateSkyBar, open: openSkyChart, take: takeLightList }),
+  skyBar: () => ({ bar: skyBar, update: updateSkyBar, open: openSkyChart, take: takeLightList }),
   galley: () => ({ puzzle: galleyPuzzle, lit: Object.keys(CALL_LIT), select: s => galleyPuzzle.select(s), unlock: unlockGalley, drawer: galleyDrawer, aimedSeat: callButtonAimed, press: pressCallButton }),
 };
 // ---------------------------------------------------------------------------
