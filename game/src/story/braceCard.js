@@ -146,7 +146,7 @@ export function drawCard(scale = 2) {
   g.fillStyle = '#f3eee0'; g.fillRect(0, 0, W, H);
   g.fillStyle = NAVY; g.fillRect(0, 0, W, 74);
   g.fillStyle = '#c99a3b'; g.fillRect(0, 74, W, 4);
-  g.fillStyle = '#fff'; g.font = `800 34px ${SANS}`; g.fillText('EV AIR', 22, 38); g.font = `600 24px ${SANS}`; g.fillText('Safety on board', 178, 39);
+  g.fillStyle = '#fff'; g.font = `800 34px ${SANS}`; g.fillText('V-AIR', 22, 38); g.font = `600 24px ${SANS}`; g.fillText('Safety on board', 178, 39);
   g.textAlign = 'right'; g.font = `500 20px ${SANS}`; g.fillText('Economy cabin', W - 22, 39); g.textAlign = 'center';
   for (let i = 0; i < PANELS; i++) {
     const x = i * CARD.w;
@@ -171,7 +171,7 @@ export function drawCleanCard() {
   const c = document.createElement('canvas'); c.width = 1400; c.height = 720;
   const g = c.getContext('2d'); g.textBaseline = 'middle';
   g.fillStyle = '#f6f2e6'; g.fillRect(0, 0, 1400, 720); g.fillStyle = NAVY; g.fillRect(0, 0, 1400, 96); g.fillStyle = '#c99a3b'; g.fillRect(0, 96, 1400, 5);
-  g.fillStyle = '#fff'; g.font = `800 42px ${SANS}`; g.fillText('EV AIR', 40, 50); g.font = `600 32px ${SANS}`; g.fillText('Brace position', 220, 52);
+  g.fillStyle = '#fff'; g.font = `800 42px ${SANS}`; g.fillText('V-AIR', 40, 50); g.font = `600 32px ${SANS}`; g.fillText('Brace position', 220, 52);
   g.textAlign = 'right'; g.font = `500 26px ${SANS}`; g.fillText('Economy cabin', 1360, 52);
   g.textAlign = 'center';
   DRILL.forEach(([pose, text], i) => {

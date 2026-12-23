@@ -13,7 +13,7 @@ function decalSet() {
   const word = lettering('CATERING', { color: '#e2620f', size: 150, weight: 900, w: 1024, h: 200 });
   const fleet = decalMaterial(1024, 200, (g, w, h) => {
     g.fillStyle = NAVY; g.font = 'italic 800 110px "Segoe UI", Arial, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
-    g.fillText('EV AIR', 20, h / 2 + 4);
+    g.fillText('V-AIR', 20, h / 2 + 4);
     g.fillStyle = '#f3b234'; g.fillRect(24, h - 34, 360, 12);
     g.fillStyle = '#3a4352'; g.font = '600 46px "Segoe UI", Arial, sans-serif'; g.fillText('INFLIGHT SERVICES', 430, h / 2 + 6);
   });
