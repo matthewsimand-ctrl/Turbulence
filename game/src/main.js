@@ -27,7 +27,7 @@ import { createOrderPuzzle, ORDERS, SEATS as MEAL_SEATS } from './story/mealOrde
 import { createGalleyService, HEAT } from './story/galleyService.js';
 import { createGalleyStations } from './story/galleyStations.js';
 import { createOrderTerminal, createTicketHud } from './story/galleyUI.js';
-import { createBracePuzzle, checkCard, drawCard, drawCleanCard, drawCover, PULL_ORDER } from './story/braceCard.js';
+import { createBracePuzzle, checkCard, drawCard, drawCover, solved as cardSolved, PULL_ORDER } from './story/braceCard.js';
 import { createFoldingCard } from './story/braceFold.js';
 import { createBraceScene } from './story/braceScene.js';
 import { checkChart, hintFor, drawCoaster } from './story/skyChart.js';
@@ -206,7 +206,7 @@ function plane(name, pos, size, texture, rot = [0, 0, 0], parent = world) {
 const HELD = {
   pass: [0.38, 270], tag: [0.3, 210], sticker: [0.28, 180], display: [0.4, 240], receipt: [0.56, 390], note: [0.48, 320],
   ramp: [0.5, 300], binlock: [0.46, 300], kit: [0.44, 280], travelnotes: [0.52, 340], menu: [0.52, 340], magazine: [0.56, 360],
-  ruiz: [0.5, 320], phone: [0.62, 405], safetyCard: [0.5, 340], cleanCard: [0.5, 340], transcript: [0.6, 390], valecase: [0.6, 380], okafor: [0.6, 380],
+  ruiz: [0.5, 320], phone: [0.62, 405], safetyCard: [0.5, 340], transcript: [0.6, 390], valecase: [0.6, 380], okafor: [0.6, 380],
 };
 function clue(obj, closeup, label, note) { closeup.held ||= HELD[note?.id?.split('-')[0] || note]; obj.userData.kind = 'clue'; obj.userData.closeup = closeup; obj.userData.label = label; obj.userData.note = note; return obj; }
 // Story documents (story/documents.js): one texture per document, drawn once
@@ -7462,9 +7462,9 @@ function devMeals(stage) {
 // ---------------------------------------------------------------------------
 // Puzzle 6, "Brace Position". With the crew asleep upstairs you nod off in 5D, and wake to severe turbulence: a dark cabin,
 // oxygen masks down and screaming in Economy. The folded safety card in your seat pocket is covered in ink (it has been there
-// all flight, but the masks and marks it speaks of only appear now). Fold it (story/braceCard.js has
-// the rules), match its marks to the mask doors in Economy, and pull four sets of masks in the order of the airline's brace
-// drill. The floor lights, which run aft to the exits, turn round and lead to the main stairs, and the rope drops.
+// all flight, but the masks and marks it speaks of only appear now). Fold it (story/braceCard.js has the rules) and a pen
+// line runs whole from 5D to the stairs, through four marks. Find the same marks on the mask doors in Economy and pull those
+// masks in the order the line reaches them. The floor lights, which run aft to the exits, turn round and lead to the main stairs, and the rope drops.
 // ---------------------------------------------------------------------------
 const PUZZLE6_NEXT = { event: () => {} }; // the Sky Bar puzzle starts here
 let braceStage = 'before'; // before -> tired -> asleep -> awake -> done
@@ -7479,16 +7479,20 @@ const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, 
 { const ok = checkCard(); if (ok.length !== 1) console.error('The folding card has', ok.length, 'good folds; expected 1'); }
 const foldCard = createFoldingCard({
   onFold: () => noiseBurst(0.22, 0.16, 3200, 0.7),
+  note: tucks => cardSolved(tucks) ? 'One line, unbroken, from 5D to the stairs.' : '',
   onClose: ({ free }) => {
     if (!free) resumeLook();
+    if (cardSolved(foldCard.tucks) && braceAwake() && braceStage !== 'done' && !storyBeats.cardRead) {
+      storyBeats.cardRead = inkNoticed = true;
+      showCaption(null, 'From 5D to the stairs, through four marks, one after another. Something back in Economy must carry the same marks.', 7000); return;
+    }
     if (inkNoticed) return;
     inkNoticed = true;
-    showCaption(null, braceAwake() ? 'Wake 5D. That is your seat. Somebody expected you to be asleep.' : 'A card from Economy, in a Business seat, with your seat number on it. The ink is only halves of things. You keep it.', 6500);
+    showCaption(null, braceAwake() ? 'Wake 5D. That is your seat. Somebody expected you to be asleep.' : 'A card from Economy, in a Business seat, with your seat number on it. The pen line on it is cut to pieces. You keep it.', 6500);
   },
 });
 function openFoldCard() { lastItem = openFoldCard; hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
 const inkedTex = new THREE.CanvasTexture(drawCard(1)); inkedTex.colorSpace = THREE.SRGBColorSpace; inkedTex.userData.aspect = 1280 / 660; inkedTex.anisotropy = 8;
-const cleanTex = new THREE.CanvasTexture(drawCleanCard()); cleanTex.colorSpace = THREE.SRGBColorSpace; cleanTex.userData.aspect = 1400 / 720; cleanTex.anisotropy = 8;
 // The inked card, folded shut in the seat pocket in front of 5D from the start, beside the flat card with the circled rows.
 // It is narrower and taller than that one, with "5D" in pen on its cover.
 const coverTex = new THREE.CanvasTexture(drawCover()); coverTex.colorSpace = THREE.SRGBColorSpace; coverTex.anisotropy = 8;
@@ -7501,11 +7505,6 @@ const inkedCard = new THREE.Group(); inkedCard.name = 'Folded safety card';
   cover.material.emissive.set('#ffffff'); cover.material.emissiveMap = coverTex; cover.material.emissiveIntensity = 0.25;
   const hit = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.22, 0.03), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.noBatch = true; inkedCard.add(hit);
   Object.assign(inkedCard.userData, { noBatch: true, kind: 'inkedCard', label: 'Take the folded safety card' });
-}
-// Clean cards: standing in the pockets of aisle seats all through Economy
-for (const [seat, L] of [[10, 'C'], [11, 'B'], [12, 'E'], [13, 'F'], [14, 'C'], [15, 'E'], [16, 'B'], [17, 'E'], [17, 'F']]) {
-  const m = printed('Economy safety card', [AC.x + CABIN.economy[L], 0.66, CABIN.rowZ(seat) + 0.365], [0.2, 0.103], cleanTex, [-0.08, 0, 0], braceScene.root);
-  clue(m, cleanTex, 'Read the safety card', { id: 'cleanCard', cat: 'Aircraft documents', title: 'Safety card, Economy', where: 'Seat pockets in Economy' });
 }
 // Three passengers who saw something
 for (const [row, L, line] of [[12, 'C', 'brace12C'], [13, 'F', 'brace13F'], [17, 'C', 'brace17C']]) {
@@ -7569,8 +7568,8 @@ function braceSolved() {
 }
 const BRACE_HINTS = [
   'Back to the exits. The lights only came forward as far as you had it right.',
-  'Back to the exits again. Folded properly, the sentence along the bottom of the card should make sense, and every ink line above it should meet another.',
-  'Back to the exits. The little figures are bracing, and there is a proper order for that. The cards in the seat pockets number it.',
+  'Back to the exits again. Folded properly, the pen line on the card runs from 5D to the stairs without a break.',
+  'Back to the exits. The line on the card starts at 5D. Pull the masks in the order it reaches the marks.',
 ];
 function updateBrace(dt, now) {
   if (nap) runNap(now);
@@ -7788,7 +7787,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
       { label: '5 · All three trays made', run: () => { unlockGalley(); devMeals('trays'); } },
       { label: '5 · All three trays served', run: () => { unlockGalley(); for (const s of CLEAR_SEQUENCE) galleyPuzzle.select(s); devMeals('served'); } },
       { label: '6 · Tired (sit in 5D to fall asleep)', run: () => { crewResting = true; braceStage = 'tired'; } },
-      { label: '6 · Awake in the dark cabin (card on the floor)', run: () => devBrace('awake') },
+      { label: '6 · Awake in the dark cabin (card in the seat pocket)', run: () => devBrace('awake') },
       { label: '6 · Masks pulled in the right order', run: () => devBrace('solved') },
       { label: '7 · Sky Bar (go there, stairs open)', run: () => { crewResting = true; LOCKS.upperDeck.open(); go(cx, -15.2, cx, U + 1.2, -12.9, U); } },
       { label: '7 · Sky Chart solved (drawer open)', run: () => { skyBar.solve(); } },

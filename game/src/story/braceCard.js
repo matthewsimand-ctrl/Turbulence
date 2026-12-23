@@ -1,14 +1,14 @@
 // Puzzle 6, "Brace Position": the rules and the artwork of the folding safety card. No three.js in here.
 //
-// The card has eight printed panels with a crease between each. Somebody has inked half-symbols along the edges of the
-// panels. Tucking a crease behind hides the two panels either side of it and brings the next two edges together, so
-// halves that were printed far apart meet and make a whole symbol. Two tucks give the message:
-//   - down the first join, four marks: the same marks are inked inside some of the oxygen mask doors in Economy
-//   - down the second join, four little figures bracing: the clean card in the Economy seat pockets numbers the brace
-//     steps, and that number is the order in which to pull the masks
-//   - along the bottom, the printed advice closes up into a new sentence, so you know when the fold is right
-// Other tucks also make neat symbols, but they are false: two of their marks are on no door, and two of their figures
-// are not in the airline's brace drill. checkCard() proves that only one fold holds up.
+// The card has eight printed panels with a crease between each. Somebody has drawn a pen line across it, cut up so that
+// its pieces sit on panels far apart, with half-symbols where it passes from one panel to the next. Tucking a crease behind
+// hides the two panels either side of it and brings the next two edges together. Two tucks put the drawing right:
+//   - the line starts at "5D", your seat, and runs without a break to the stairs drawn on the last panel
+//   - on the way it goes through four marks. The same marks are inked inside some of the oxygen mask doors in Economy, and
+//     the order in which the line reaches them is the order in which to pull the masks. The card says it all by itself.
+//   - along the bottom, the printed advice closes up into a new sentence
+// Any other fold leaves the line cut somewhere. checkCard() proves that only one fold holds up, and the pull order is read
+// off the drawing itself by following the line, so the artwork and the answer cannot drift apart.
 
 export const PANELS = 8, ROWS = 4;
 export const WORDS = ['FOLLOW', 'CREW ORDERS.', 'IN SMOKE,', 'THE LIGHTS', 'SHOW EXITS,', 'SO LOOK', 'UP', 'FRONT.'];
@@ -20,23 +20,24 @@ export const MARKS = {
   boxRingDot: ['box', 'arc', 'dot'], pointBox: ['chev', 'box', ''], ring: ['arc', 'arc', 'bar'], boxPoint: ['box', 'chev', 'two'],
   pointRing: ['chev', 'arc', 'dot'],
 };
-// Row by row, what each join says. 'true' is panels 0|3 and 3|6, 'false' is panels 1|4 and 4|7.
-const TRUE_MARKS = ['ringBox', 'diamond', 'boxRing', 'ringPoint'], FALSE_MARKS = ['boxRingDot', 'pointBox', 'ring', 'boxPoint'];
-const TRUE_POSES = ['fold', 'reach', 'cover', 'belt'], FALSE_POSES = ['belt', 'armsUp', 'reach', 'recline'];
-// The airline's own brace drill, as printed and numbered on the clean card
-export const DRILL = [
-  ['reach', 'Hands on the seat in front. Measure the gap.'], ['belt', 'Belt low and tight across the hips.'],
-  ['fold', 'Chest to knees. Hold your ankles.'], ['cover', 'Both hands over your head. Stay down.'],
-];
-export const PULL_ORDER = DRILL.map(([pose]) => TRUE_MARKS[TRUE_POSES.indexOf(pose)]);
 // The mask doors that carry a mark: row and seat block (AB, CDE, FG). Three of them are not wanted.
 export const DOORS = { ringBox: [16, 'CDE'], diamond: [13, 'FG'], boxRing: [10, 'AB'], ringPoint: [18, 'AB'], boxRingDot: [11, 'CDE'], ring: [15, 'FG'], pointRing: [14, 'AB'] };
 
-// What is inked on each edge of each panel
-const EDGE = {
-  right: { 0: ['mark', TRUE_MARKS], 1: ['mark', FALSE_MARKS], 3: ['pose', TRUE_POSES], 4: ['pose', FALSE_POSES] },
-  left: { 3: ['mark', TRUE_MARKS], 4: ['mark', FALSE_MARKS], 6: ['pose', TRUE_POSES], 7: ['pose', FALSE_POSES] },
-};
+// The pen line, panel by panel. Each piece runs between two ends, in the direction of travel: L or R and a row (0 at the top)
+// is a point on the panel's left or right edge; 'seat' is the start, 'stairs' the finish, 'stub' a piece that just stops.
+// Where a piece meets an edge there may be half a mark; the line then goes through the mark.
+const INK = [
+  { wires: [['seat', 'R3'], ['R2', 'R1']], right: { 3: 'diamond', 2: 'ringPoint', 1: 'ringBox' } },
+  { wires: [['stub', 'R3'], ['R2', 'R1']], right: { 3: 'pointRing', 2: 'ring', 1: 'boxRingDot' } },
+  { wires: [['stub', 'R0'], ['stub', 'R3']] },
+  { wires: [['L3', 'L2'], ['L1', 'R0']], left: { 3: 'diamond', 2: 'ringPoint', 1: 'ringBox' }, right: { 0: 'boxRing' } },
+  { wires: [['L3', 'L2'], ['L1', 'R0']], left: { 3: 'pointRing', 2: 'ring', 1: 'boxRingDot' } },
+  { wires: [['L0', 'R2'], ['L3', 'stub']] },
+  { wires: [['L0', 'R0']], left: { 0: 'boxRing' } },
+  { wires: [['L0', 'stairs']] },
+];
+// What is on one edge, row by row: the name of a mark, 'line', or nothing
+const edge = (i, side) => [...Array(ROWS).keys()].map(r => INK[i][side === 'L' ? 'left' : 'right']?.[r] || (INK[i].wires.flat().includes(side + r) ? 'line' : ''));
 
 // --- folding -----------------------------------------------------------------------------------------------------
 export const hiddenBy = tucks => new Set(tucks.flatMap(k => [k, k + 1]));
@@ -44,28 +45,32 @@ export const visible = tucks => { const h = hiddenBy(tucks); return [...Array(PA
 // A crease can be tucked if both its panels are showing and there is card left on either side
 export const canTuck = (tucks, k) => { const h = hiddenBy(tucks); return k >= 1 && k <= PANELS - 3 && !h.has(k) && !h.has(k + 1); };
 export const sentence = tucks => visible(tucks).map(i => WORDS[i]).join(' ');
-// The whole symbols made where two edges have been brought together
-export function joins(tucks) {
-  const v = visible(tucks), out = [];
-  for (let i = 1; i < v.length; i++) {
-    const a = EDGE.right[v[i - 1]], b = EDGE.left[v[i]];
-    if (v[i] !== v[i - 1] + 1 && a && b && a[1] === b[1]) out.push({ kind: a[0], rows: a[1] });
+// Follow the line from the seat. Gives the marks it goes through, in order, and whether it gets to the stairs unbroken.
+export function trace(tucks) {
+  const v = visible(tucks), marks = []; let at = 0, from = 'seat';
+  for (;;) {
+    const wire = INK[v[at]].wires.find(w => w.includes(from)), to = wire && wire[wire[0] === from ? 1 : 0];
+    if (to === 'stairs') return { marks, whole: true };
+    if (!to || !/^[LR]\d$/.test(to)) return { marks, whole: false };
+    const side = to[0], row = +to[1], next = at + (side === 'R' ? 1 : -1), back = side === 'R' ? 'L' : 'R';
+    if (!(next in v)) return { marks, whole: false };
+    const here = edge(v[at], side)[row];
+    if (here !== edge(v[next], back)[row]) return { marks, whole: false };
+    if (here !== 'line') marks.push(here);
+    at = next; from = back + row;
   }
-  return out;
 }
+// Every bit of ink along every join meets its other half
+export const clean = tucks => visible(tucks).every((p, i, v) => !i || edge(v[i - 1], 'R').join() === edge(p, 'L').join());
+export const solved = tucks => trace(tucks).whole && clean(tucks);
+export const PULL_ORDER = trace(SOLUTION).marks;
 export function allFolds() {
   const out = [];
   (function go(tucks, from) { out.push(tucks); for (let k = from; k <= PANELS - 3; k++) if (canTuck(tucks, k)) go([...tucks, k], k + 1); })([], 1);
   return out;
 }
-// Self-check: exactly one fold gives four marks that are all in the cabin and four figures that are all in the drill
-export function checkCard() {
-  const drill = DRILL.map(d => d[0]);
-  return allFolds().filter(t => {
-    const j = joins(t), m = j.find(x => x.kind === 'mark'), p = j.find(x => x.kind === 'pose');
-    return m && p && m.rows.every(x => DOORS[x]) && p.rows.every(x => drill.includes(x)) && new Set(p.rows).size === ROWS;
-  });
-}
+// Self-check: the folds that give a whole line. There must be exactly one, through four different marks that are all in the cabin
+export const checkCard = () => allFolds().filter(t => { const m = trace(t).marks; return solved(t) && m.length === ROWS && new Set(m).size === ROWS && m.every(x => DOORS[x]); });
 
 // --- pulling the masks ---------------------------------------------------------------------------------------------
 // Four pulls make a try. A wrong try says how far it was right: the floor lights run that far forward, then turn back.
@@ -108,24 +113,30 @@ export function drawMark(g, name, side = 0, r = 36) {
   g.stroke();
   if (core === 'dot') { g.beginPath(); if (side) g.arc(0, 0, r * 0.24, -Math.PI / 2, Math.PI / 2, side < 0); else g.arc(0, 0, r * 0.24, 0, Math.PI * 2); g.fill(); }
 }
-// A small figure in a seat, side on, facing right, about 92 across
-const POSES = {
-  belt: { sh: [-24, -14], head: [-24, -30], arm: [[-8, 0], [-14, 12]] }, reach: { sh: [-22, -12], head: [-21, -29], arm: [[8, -11], [37, -12]] },
-  fold: { sh: [9, 1], head: [23, 5], arm: [[20, 22], [17, 38]] }, cover: { sh: [9, 0], head: [23, 3], arm: [[14, -20], [30, -9]] },
-  armsUp: { sh: [-23, -8], head: [-23, -22], arm: [[-8, -20], [4, -42]] }, recline: { sh: [-37, -8], head: [-42, -23], arm: [[-22, -16], [-34, -32]], legs: [[12, 8], [38, 2]] },
-};
-export function drawPose(g, name) {
-  const p = POSES[name], line = pts => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
-  const w = g.lineWidth;
-  g.lineWidth = w * 0.6; line([[name === 'recline' ? -46 : -36, -26], [-34, 22], [4, 22]]); line([[42, -32], [40, 30]]); g.lineWidth = w; // the seat, and the one in front
-  line([[-24, 14], p.sh]); line([[-24, 14], ...(p.legs || [[15, 14], [15, 42], [24, 42]])]); line([p.sh, ...p.arm]);
-  g.beginPath(); g.arc(p.head[0], p.head[1], 9, 0, Math.PI * 2); g.stroke();
+function drawHalf(g, name, side) { // half of a mark, cut clean at the panel edge (x = 0)
+  g.save(); g.beginPath(); g.rect(side < 0 ? -60 : 0, -60, 60, 120); g.clip(); g.lineCap = 'butt'; drawMark(g, name, side); g.restore();
 }
-function drawEdge(g, kind, name, side) { // half of a symbol, cut clean at the panel edge (x = 0)
-  g.save(); g.beginPath(); g.rect(side < 0 ? -60 : 0, -60, 60, 120); g.clip();
-  g.strokeStyle = g.fillStyle = PEN; g.lineWidth = 5; g.lineCap = 'butt'; g.lineJoin = 'round';
-  if (kind === 'mark') drawMark(g, name, side); else drawPose(g, name);
-  g.restore();
+// One piece of the pen line on panel i, in the panel's own coordinates, with an arrow on it for the direction of travel
+function drawWire(g, i, [a, b]) {
+  const end = p => {
+    if (!/^[LR]\d$/.test(p)) return null;
+    const left = p[0] === 'L', mark = INK[i][left ? 'left' : 'right']?.[p[1]], off = mark ? { arc: 36, box: 32, chev: 37 }[MARKS[mark][left ? 1 : 0]] : 0; // the line stops at a mark's outline
+    return { x: left ? off : CARD.w - off, y: rowY(+p[1]), left };
+  };
+  let A = end(a), B = end(b), pts;
+  if (a === 'seat') A = { x: 34, y: B.y }; if (a === 'stub') A = { x: 84, y: B.y };
+  if (b === 'stub') B = { x: 76, y: A.y }; if (b === 'stairs') B = { x: 46, y: A.y };
+  if (A.y === B.y) pts = [A, B];
+  else { const x = A.left === B.left ? (A.left ? 104 : 56) : 84; pts = [A, { x, y: A.y }, { x, y: B.y }, B]; }
+  g.beginPath(); g.moveTo(A.x, A.y); for (let k = 1; k < pts.length - 1; k++) g.arcTo(pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y, 24); g.lineTo(B.x, B.y); g.stroke();
+  const [p, q] = pts.length > 2 ? [pts[1], pts[2]] : [A, B], ang = Math.atan2(q.y - p.y, q.x - p.x);
+  g.save(); g.translate((p.x + q.x) / 2, (p.y + q.y) / 2); g.rotate(ang); g.beginPath(); g.moveTo(-6, -11); g.lineTo(7, 0); g.lineTo(-6, 11); g.stroke(); g.restore();
+  if (a === 'seat') { g.beginPath(); g.arc(A.x, A.y, 9, 0, Math.PI * 2); g.fill(); g.save(); g.translate(A.x + 6, A.y - 36); g.rotate(-0.06); g.font = `italic 700 34px ${HAND}`; g.fillText('5D', 0, 0); g.restore(); }
+  if (a === 'stub' || b === 'stub') { const s = a === 'stub' ? A : B; g.beginPath(); g.moveTo(s.x, s.y - 13); g.lineTo(s.x, s.y + 13); g.stroke(); }
+  if (b === 'stairs') { // four steps up and an arrow
+    g.beginPath(); g.moveTo(B.x, B.y); for (let n = 0; n < 4; n++) { g.lineTo(B.x + n * 20, B.y - (n + 1) * 19); g.lineTo(B.x + (n + 1) * 20, B.y - (n + 1) * 19); } g.stroke();
+    g.beginPath(); g.moveTo(B.x + 36, B.y); g.lineTo(B.x + 82, B.y - 44); g.moveTo(B.x + 62, B.y - 42); g.lineTo(B.x + 82, B.y - 44); g.lineTo(B.x + 81, B.y - 23); g.stroke();
+  }
 }
 
 // Printed pictures, pale and small, one down the middle of each panel, so the card reads as an ordinary safety card
@@ -151,12 +162,15 @@ export function drawCard(scale = 2) {
   for (let i = 0; i < PANELS; i++) {
     const x = i * CARD.w;
     g.strokeStyle = g.fillStyle = '#b3b6b6'; g.lineWidth = 2;
-    for (let r = 0; r < ROWS; r++) { g.save(); g.translate(x + CARD.w / 2, rowY(r)); g.scale(1.1, 1.1); ICONS[(i * 3 + r * 5) % 8](g); g.restore(); }
+    const used = new Set(INK[i].wires.flatMap(w => { const rows = w.filter(p => /\d/.test(p)).map(p => +p[1]), a = Math.min(...rows); return [...Array(Math.max(...rows) - a + 1).keys()].map(n => n + a); })); // keep the print clear of the pen
+    for (let r = 0; r < ROWS; r++) if (!used.has(r)) { g.save(); g.translate(x + CARD.w / 2, rowY(r)); g.scale(1.1, 1.1); ICONS[(i * 3 + r * 5) % 8](g); g.restore(); }
     // the printed advice along the foot, one piece to a panel
     g.fillStyle = '#e4ddc8'; g.fillRect(x, H - 74, CARD.w, 74); g.fillStyle = NAVY; g.font = `800 19px ${SANS}`; g.fillText(WORDS[i], x + CARD.w / 2, H - 37);
-    for (const [side, set] of [[-1, EDGE.right[i]], [1, EDGE.left[i]]]) if (set) for (let r = 0; r < ROWS; r++) {
-      g.save(); g.translate(side < 0 ? x + CARD.w : x, rowY(r)); drawEdge(g, set[0], set[1][r], side); g.restore();
-    }
+    g.save(); g.translate(x, 0); g.beginPath(); g.rect(0, 0, CARD.w, H); g.clip(); // nothing spills onto the next panel
+    g.strokeStyle = g.fillStyle = PEN; g.lineWidth = 5; g.lineCap = 'butt'; g.lineJoin = 'round';
+    for (const w of INK[i].wires) drawWire(g, i, w);
+    for (let r = 0; r < ROWS; r++) for (const [set, at, side] of [[INK[i].right, CARD.w, -1], [INK[i].left, 0, 1]]) if (set?.[r]) { g.save(); g.translate(at, rowY(r)); drawHalf(g, set[r], side); g.restore(); }
+    g.restore();
   }
   // the one thing written out in words, on the panel that stays in view
   g.save(); g.translate(3.5 * CARD.w, 112); g.rotate(-0.05); g.fillStyle = PEN; g.font = `italic 700 31px ${HAND}`; g.fillText('WAKE 5D', 0, 0); g.restore();
@@ -174,27 +188,5 @@ export function drawCover() {
   g.fillStyle = '#fff'; g.font = `800 50px ${SANS}`; g.fillText('V-AIR', W / 2, 48);
   g.save(); g.translate(W / 2, 170); g.rotate(-0.08); g.fillStyle = PEN; g.font = `italic 700 100px ${HAND}`; g.fillText('5D', 0, 0); g.restore();
   g.fillStyle = NAVY; g.font = `700 30px ${SANS}`; g.fillText('Safety', W / 2, 262); g.fillText('on board', W / 2, 298); g.font = `500 24px ${SANS}`; g.fillText('Economy', W / 2, 342);
-  return c;
-}
-// The clean card from the Economy seat pockets: the brace drill, numbered
-export function drawCleanCard() {
-  const c = document.createElement('canvas'); c.width = 1400; c.height = 720;
-  const g = c.getContext('2d'); g.textBaseline = 'middle';
-  g.fillStyle = '#f6f2e6'; g.fillRect(0, 0, 1400, 720); g.fillStyle = NAVY; g.fillRect(0, 0, 1400, 96); g.fillStyle = '#c99a3b'; g.fillRect(0, 96, 1400, 5);
-  g.fillStyle = '#fff'; g.font = `800 42px ${SANS}`; g.fillText('V-AIR', 40, 50); g.font = `600 32px ${SANS}`; g.fillText('Brace position', 220, 52);
-  g.textAlign = 'right'; g.font = `500 26px ${SANS}`; g.fillText('Economy cabin', 1360, 52);
-  g.textAlign = 'center';
-  DRILL.forEach(([pose, text], i) => {
-    const x = 40 + i * 335, cx = x + 157;
-    g.fillStyle = '#fffdf6'; g.strokeStyle = '#c9c2ae'; g.lineWidth = 2; g.beginPath(); g.roundRect(x, 136, 315, 420, 12); g.fill(); g.stroke();
-    g.fillStyle = NAVY; g.beginPath(); g.arc(x + 40, 176, 24, 0, Math.PI * 2); g.fill(); g.fillStyle = '#fff'; g.font = `800 28px ${SANS}`; g.fillText(i + 1, x + 40, 177);
-    g.save(); g.translate(cx, 310); g.scale(2.5, 2.5); g.strokeStyle = NAVY; g.lineWidth = 4; g.lineJoin = g.lineCap = 'round'; drawPose(g, pose); g.restore();
-    g.fillStyle = '#23292f'; g.font = `600 22px ${SANS}`;
-    const words = text.split(' '), lines = ['']; for (const w of words) { if (g.measureText(`${lines.at(-1)} ${w}`).width > 275) lines.push(w); else lines[lines.length - 1] = `${lines.at(-1)} ${w}`.trim(); }
-    lines.forEach((l, k) => g.fillText(l, cx, 472 + k * 30));
-  });
-  g.fillStyle = '#4a5568'; g.font = `500 25px ${SANS}`;
-  g.fillText('Oxygen: pull the mask down firmly to start the flow.   In the dark, follow the floor lights to an exit.', 700, 604);
-  g.fillText('Learn these four steps in order. Do not remove this card from the aircraft.', 700, 652);
   return c;
 }
