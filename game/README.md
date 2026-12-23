@@ -18,7 +18,7 @@ Then open [http://localhost:8000](http://localhost:8000). The Three.js module is
 - Aim at anything you can use and a prompt at the bottom of the screen says what it is and which key to press. Press **E** to read it close up; **E** or **Escape** puts it down.
 - Press **T** to raise the boarding pass; press **T** again to pocket it.
 - Press **J** to open M. Vale's journal: every document you read is kept there by type (personal, aircraft documents, passengers, crew, unexplained). **Up/Down** turns the pages; **J** or **Escape** closes it.
-- Press **C** (from puzzle 6 on) to take out the inked safety card and fold it: click a crease to tuck it behind, click a join to open it, or use the arrows and **Enter**. **C** or **Escape** puts it away; the folds stay.
+- Press **C** (from puzzle 6 on) to take out the inked safety card and fold it: click a crease to tuck it behind, click a join to open it, or use the arrows and **Enter**. **C** or **E** puts it away and **Escape** does too, leaving the cursor free; the folds stay.
 - Press **G** to cycle graphics quality (ultra, high, medium, low). The game starts on high and steps down by itself if the frame rate drops; a choice made with G is remembered.
 - Press **E** on the gate agent to use the podium keypad. Click its keys or type the seat; **Backspace** deletes, **Enter** submits, **Escape** leaves the keypad. Click the scene to look around again.
 

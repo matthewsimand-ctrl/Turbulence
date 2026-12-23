@@ -7147,7 +7147,7 @@ const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, 
 { const ok = checkCard(); if (ok.length !== 1) console.error('The folding card has', ok.length, 'good folds; expected 1'); }
 const foldCard = createFoldingCard({
   onFold: () => noiseBurst(0.22, 0.16, 3200, 0.7),
-  onClose: () => { resumeLook(); if (!inkNoticed) { inkNoticed = true; showCaption(null, 'There is ink on your fingers. It must have come off the card. (C takes it out again.)', 6000); } },
+  onClose: ({ free }) => { if (!free) resumeLook(); if (!inkNoticed) { inkNoticed = true; showCaption(null, 'There is ink on your fingers. It must have come off the card. (C takes it out again.)', 6000); } },
 });
 function openFoldCard() { hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
 const inkedTex = new THREE.CanvasTexture(drawCard(1)); inkedTex.colorSpace = THREE.SRGBColorSpace; inkedTex.userData.aspect = 1280 / 660; inkedTex.anisotropy = 8;

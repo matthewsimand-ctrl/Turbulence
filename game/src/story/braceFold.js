@@ -4,7 +4,7 @@ import { PANELS, CARD, canTuck, drawCard } from './braceCard.js';
 
 export function createFoldingCard({ onClose, onFold } = {}) {
   const root = document.createElement('div'); root.id = 'foldCard'; root.hidden = true;
-  root.innerHTML = '<div class="fc-stage"><div class="fc-card"></div></div><div class="fc-help"><span><kbd>Click</kbd> a crease to tuck it behind</span><span><kbd>Click</kbd> a join to open it</span><span><kbd>←</kbd><kbd>→</kbd><kbd>Enter</kbd> by keyboard</span><span><kbd>C</kbd> put it away</span></div>';
+  root.innerHTML = '<div class="fc-stage"><div class="fc-card"></div></div><div class="fc-help"><span><kbd>Click</kbd> a crease to tuck it behind</span><span><kbd>Click</kbd> a join to open it</span><span><kbd>←</kbd><kbd>→</kbd><kbd>Enter</kbd> by keyboard</span><span><kbd>C</kbd> or <kbd>E</kbd> put it away</span></div>';
   document.body.appendChild(root);
   const stage = root.querySelector('.fc-stage'), card = root.querySelector('.fc-card');
   const panels = [], creases = [];
@@ -44,7 +44,7 @@ export function createFoldingCard({ onClose, onFold } = {}) {
     cursor = k; onFold?.(tucks); layout();
   }
   function move(d) { let k = cursor; do k += d; while (k >= 1 && k <= PANELS - 3 && creases[k].hidden); if (k >= 1 && k <= PANELS - 3) { cursor = k; layout(); } }
-  function close() { if (!open) return; open = false; root.hidden = true; onClose?.(); }
+  function close(free = false) { if (!open) return; open = false; root.hidden = true; onClose?.({ free }); } // free: leave the cursor out
   root.addEventListener('mousedown', e => e.stopPropagation());
   root.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('.fc-crease'); if (b) { toggle(+b.dataset.k); b.blur(); } else if (e.target === root) close(); });
   addEventListener('resize', () => { if (open) layout(); });
@@ -53,7 +53,7 @@ export function createFoldingCard({ onClose, onFold } = {}) {
     close, toggle,
     key(e) {
       const k = e.key.toLowerCase();
-      if (k === 'c' || k === 'e' || k === 'escape') close(); else if (k === 'arrowleft' || k === 'a') move(-1); else if (k === 'arrowright' || k === 'd') move(1);
+      if (k === 'c' || k === 'e' || k === 'escape') { if (!e.repeat) close(k === 'escape'); } else if (k === 'arrowleft' || k === 'a') move(-1); else if (k === 'arrowright' || k === 'd') move(1);
       else if (k === 'enter' || k === ' ') toggle(cursor); else return;
       e.preventDefault();
     },
