@@ -7208,11 +7208,11 @@ const coverTex = new THREE.CanvasTexture(drawCover()); coverTex.colorSpace = THR
 const inkedCard = new THREE.Group(); inkedCard.name = 'Folded safety card';
 {
   const flat = world.getObjectByName('Seat 4D pocket card');
-  inkedCard.position.copy(flat.position).add(new THREE.Vector3(-0.13, 0.03, 0.002)); inkedCard.rotation.z = 0.05; flat.parent.add(inkedCard);
+  inkedCard.position.copy(flat.position).add(new THREE.Vector3(-0.097, 0.03, -0.004)); inkedCard.rotation.z = 0.05; flat.parent.add(inkedCard);
   const paper = box('Folded safety card paper', [0.072, 0.2, 0.007], [0, 0, 0], material('#e9e2cf', 0.85, 0), { parent: inkedCard, cast: false }); paper.userData.noBatch = true;
   const cover = printed('Folded safety card cover', [0, 0, 0.0045], [0.07, 0.198], coverTex, [0, 0, 0], inkedCard);
   cover.material.emissive.set('#ffffff'); cover.material.emissiveMap = coverTex; cover.material.emissiveIntensity = 0.25;
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.05), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.noBatch = true; inkedCard.add(hit);
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.22, 0.03), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.noBatch = true; inkedCard.add(hit);
   Object.assign(inkedCard.userData, { noBatch: true, kind: 'inkedCard', label: 'Take the folded safety card' });
 }
 // Clean cards: standing in the pockets of aisle seats all through Economy
