@@ -108,10 +108,11 @@ export const LINES = {
   cargoPA: ['Captain', 'Ladies and gentlemen, from the flight deck. We\'re just waiting on the last of the cargo paperwork. Once the aft hold is signed off, we\'ll close up and be on our way.'],
   boardNearlyQuiet: ['Flight attendant (from the galley)', 'Board\'s nearly quiet. Three meals still showing. Once they\'re dealt with, we can finally get our heads down.'],
   // Puzzle 5: the three pending trays (1C, 6B, 4B)
-  trayRequest: ['Flight attendant (from the galley)', 'You\'re doing our job for us, M. Vale. Those last three are only waiting on trays. Front galley, orders on the board, if you\'re still not tired.'],
-  guest1C: ['Passenger, 1C', 'Still waiting on my vegetarian meal — I think it\'s docket one-oh-four. Any hot tea besides chamomile is fine.'],
-  guest6B: ['Passenger, 6B', 'Sorry to chase — I asked for whatever M. Vale had in 5D on last night\'s flight, just with sparkling water instead of coffee.'],
-  guest4B: ['Passenger, 4B', 'I asked for the short rib a good while ago — no bread, and I changed my drink to black coffee. It\'s going to be a long stretch over the water.'],
+  trayRequest: ['Flight attendant (from the galley)', 'You\'re doing our job for us, M. Vale. Those last three are only waiting on trays. Front galley. The dockets are on the board, but the printer\'s stopped giving us seat numbers.'],
+  // each says the one thing that picks out their docket (mealOrders.js), and never lists the tray
+  guest1C: ['Passenger, 1C', 'Still waiting on my vegetarian meal. I\'m working all the way to Halifax, so I can\'t afford to nod off.'],
+  guest6B: ['Passenger, 6B', 'Sorry to chase. I asked for whatever M. Vale had in 5D on last night\'s flight. Just not the same drink.'],
+  guest4B: ['Passenger, 4B', 'I saw 6B ring for dinner. I rang ten minutes after that, and I\'ve been waiting since. It\'s going to be a long stretch over the water.'],
   served1C: ['Passenger, 1C', 'Oh, lovely — the risotto. Thank you so much.'],
   served6B: ['Passenger, 6B', 'Miso salmon, just like last night. You have a good memory.'],
   served4B: ['Passenger, 4B', 'Appreciate it. Been looking forward to that coffee.'],

@@ -6945,7 +6945,7 @@ function updateGalleyMonitor(now) {
 }
 // Puzzle 5: the last three calls (1C, 6B, 4B) want their meals. In the crew galley in the nose: work out all three orders
 // from the clean paperwork on the noticeboard (story/mealOrders.js), enter them at the terminal, then build the trays
-// against the clock (story/galleyService.js) — slipping two drops from the amber bottle into 4B's black coffee per
+// against the clock (story/galleyService.js) — slipping two drops from the amber bottle into 4B's cup per
 // M. Vale's note — and carry each tray to its seat. Serving all three empties the call board and releases crew rest.
 const PUZZLE5_NEXT = {
   unlock: null, // a key of LOCKS to open (LOCKS.upperDeck is the main staircase)
@@ -6996,15 +6996,15 @@ const updateTickets = createTicketHud(mealService);
     const m = docSheet(id, [cx + x, y, z - 0.019], [w, h], [0, Math.PI, tilt], label); parts.push(m);
     const p = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), M.amber); p.position.set(cx + x, y + h / 2 - 0.014, z - 0.022); world.add(p); parts.push(p);
   };
-  pin('orderSheet', -1.26, 1.50, 0.44, 0.36, 0.018, 'Read the galley call-in log');
-  pin('specialMeals', -1.78, 1.50, 0.44, 0.352, -0.016, 'Read the special meals list');
+  pin('orderSheet', -1.26, 1.50, 0.44, 0.368, 0.018, 'Read the meal dockets');
+  pin('specialMeals', -1.78, 1.50, 0.44, 0.304, -0.016, 'Read the special meals list');
   // Side galley walls (taped in front of upper cabinet latches so players scan around the galley):
   // Port upper cabinet (above chilled food): YESTERDAY'S EV-311 return sheet
-  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.376], [0, Math.PI / 2, -0.02], 'Read yesterday\'s EV-311 return sheet');
+  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.36], [0, Math.PI / 2, -0.02], 'Read yesterday\'s EV-311 return sheet');
   const portPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), material('#a6261d', 0.5, 0.1));
   portPin.position.set(cx - 2.789, 2.12, -29.0); world.add(portPin);
-  // Starboard upper cabinet (above meal trays): Purser's shift handover (clock offset & late drink swaps)
-  const stbdSheet = docSheet('galleyAmend', [cx + 2.792, 1.95, -29.1], [0.46, 0.376], [0, -Math.PI / 2, 0.018], 'Read the purser\'s shift handover');
+  // Starboard upper cabinet (above meal trays): tonight's menu card (what each dish and drink is)
+  const stbdSheet = docSheet('menuCard', [cx + 2.792, 1.95, -29.1], [0.46, 0.376], [0, -Math.PI / 2, 0.018], 'Read tonight\'s menu card');
   const stbdPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), M.amber);
   stbdPin.position.set(cx + 2.789, 2.12, -29.1); world.add(stbdPin);
   // Single copy of the handwritten note, sitting ONLY beside the small amber bottle on the forward counter
@@ -7022,7 +7022,7 @@ const orderScreen = (() => {
   let last = '';
   return () => {
     const s = mealService.state, on = orderPuzzle.state.open, left = MEAL_SEATS.filter(x => !s.served[x]).length;
-    const [head, sub, col] = !on ? ['STANDBY', '', '#2b3a50'] : s.phase === 'locked' ? [`${left} TRAYS OUTSTANDING`, 'Re-enter orders', '#ffb020'] : s.phase === 'ready' ? ['ORDERS ON FILE', 'Start service', '#36d07a'] : s.phase === 'running' ? ['SERVICE RUNNING', `${left} to serve`, '#ffb020'] : ['SERVICE COMPLETE', 'Nothing outstanding', '#36d07a'];
+    const [head, sub, col] = !on ? ['STANDBY', '', '#2b3a50'] : s.phase === 'locked' ? [`${left} TRAYS OUTSTANDING`, 'Match the dockets', '#ffb020'] : s.phase === 'ready' ? ['ORDERS ON FILE', 'Start service', '#36d07a'] : s.phase === 'running' ? ['SERVICE RUNNING', `${left} to serve`, '#ffb020'] : ['SERVICE COMPLETE', 'Nothing outstanding', '#36d07a'];
     if (head + sub === last) return; last = head + sub;
     const g = c.getContext('2d'); g.fillStyle = '#0a0f16'; g.fillRect(0, 0, 640, 400); g.fillStyle = '#132c5a'; g.fillRect(0, 0, 640, 64);
     g.fillStyle = '#f3b234'; g.font = '700 25px "DM Mono", Consolas, monospace'; g.fillText('GALLEY ORDER TERMINAL', 26, 42);
@@ -7036,10 +7036,8 @@ function useOrderTerminal() {
 }
 function useMealSeat(seat) {
   if (mealService.state.hand?.type === 'tray') { mealService.deliver(seat); return; }
-  playVoice();
-  if (seat === '1C') showCaption(...LINES.guest1C, 6500);
-  else if (seat === '6B') showCaption(...LINES.guest6B, 6500);
-  else showCaption(...LINES.guest4B, 6500);
+  playVoice(); showCaption(...LINES[`guest${seat}`], 7000);
+  keep(`guest${seat}`); // jotted down, so it can be read beside the cards
 }
 function mealServed(seat, tray, done) {
   galleyStations.served(seat, tray); galleyPuzzle.serve(seat); playTone([880, 1175], 0.12, 0.05);

@@ -1,9 +1,9 @@
-// Puzzle 5's on-screen parts: the galley order terminal (enter what 1C, 6B and 4B ordered, and when) and the service
+// Puzzle 5's on-screen parts: the galley order terminal (enter which docket is 1C's, 6B's and 4B's, and what is on each tray) and the service
 // tickets shown while the trays are being made. Styles are at the end of style.css.
 import { MENU, SEATS, ORDERS, DROPS_SEAT, nameOf } from './mealOrders.js';
 
 const FIELDS = [['main', 'Main'], ['side', 'Side'], ['drink', 'Drink']];
-const clock = t => `${(t + '____').slice(0, 2)}:${(t + '____').slice(2, 4)}`;
+const docketNo = n => `#${(n + '___').slice(0, 3)}`;
 
 export function createOrderTerminal({ puzzle, service, onStart, onClose, beep }) {
   const root = document.createElement('div'); root.id = 'orderTerminal'; root.hidden = true; document.body.appendChild(root);
@@ -12,48 +12,49 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
 
   function summary() {
     const served = service.state.served;
-    const card = s => `<div class="ot-card${served[s] ? ' served' : ''}"><b>${s}</b>${FIELDS.map(([k]) => `<span>${nameOf(k, ORDERS[s][k])}${k === 'drink' && s === DROPS_SEAT ? ' + drops' : ''}</span>`).join('')}<i>${served[s] ? 'SERVED' : `ORDERED ${clock(ORDERS[s].time)}`}</i></div>`;
+    const card = s => `<div class="ot-card${served[s] ? ' served' : ''}"><b>${s}</b>${FIELDS.map(([k]) => `<span>${nameOf(k, ORDERS[s][k])}${k === 'drink' && s === DROPS_SEAT ? ' + drops' : ''}</span>`).join('')}<i>${served[s] ? 'SERVED' : `DOCKET #${ORDERS[s].docket}`}</i></div>`;
     const phase = service.state.phase;
     return `<div class="ot-cards">${SEATS.map(card).join('')}</div>
       <ul class="ot-rules"><li>Heat mains and bread in the ovens. Take them out on the green light, before they burn.</li>
       <li>Fill cups at the brewers. Lift them away before they run over.</li>
-      <li>Check the note beside the small amber bottle for ${DROPS_SEAT}'s black coffee.</li>
+      <li>Check the note beside the small amber bottle before you finish ${DROPS_SEAT}'s cup.</li>
       <li>Seat belt chime: stand still with drinks until the bumps pass. Serve in any order.</li></ul>
       <button data-go class="ot-send"${phase === 'ready' ? '' : ' disabled'}>${phase === 'done' ? 'SERVICE COMPLETE' : phase === 'running' ? 'SERVICE RUNNING' : service.state.timeouts ? 'START SERVICE AGAIN' : 'START SERVICE'}</button>`;
   }
   function form() {
     const e = entry(), done = puzzle.state.accepted[seat], on = i => i === row && !done ? ' on' : '';
     const tabs = SEATS.map(s => `<button data-seat="${s}" class="ot-tab${s === seat ? ' on' : ''}${puzzle.state.accepted[s] ? ' ok' : ''}">SEAT ${s}</button>`).join('');
-    const rows = FIELDS.map(([k, label], i) => `<div class="ot-row${on(i)}" data-row="${i}"><label>${label}</label><button data-step="-1" data-f="${k}" aria-label="Previous ${k}">◀</button><output>${e[k] ? nameOf(k, e[k]) : 'Select'}</output><button data-step="1" data-f="${k}" aria-label="Next ${k}">▶</button></div>`).join('');
+    const rows = FIELDS.map(([k, label], i) => `<div class="ot-row${on(i + 1)}" data-row="${i + 1}"><label>${label}</label><button data-step="-1" data-f="${k}" aria-label="Previous ${k}">◀</button><output>${e[k] ? nameOf(k, e[k]) : 'Select'}</output><button data-step="1" data-f="${k}" aria-label="Next ${k}">▶</button></div>`).join('');
     const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(n => `<button data-n="${n}">${n}</button>`).join('');
-    return `<div class="ot-tabs">${tabs}</div>${rows}
-      <div class="ot-row${on(3)}" data-row="3"><label>Order placed at</label><output class="ot-time">${clock(e.time)}</output></div>
+    return `<div class="ot-tabs">${tabs}</div>
+      <div class="ot-row${on(0)}" data-row="0"><label>1 · Docket</label><output class="ot-docket">${docketNo(e.docket)}</output></div>
       <div class="ot-keys">${keys}<button data-n="back">DEL</button></div>
+      <div class="ot-step">2 · What is on the tray</div>${rows}
       <button data-send class="ot-send"${done ? ' disabled' : ''}>${done ? 'ORDER ACCEPTED' : 'SEND ORDER'}</button>`;
   }
   function render() {
     const ready = puzzle.state.done;
     root.innerHTML = `<div class="ot-top"><span>EV AIR · GALLEY ORDER TERMINAL</span><span class="ot-esc">E to step away</span></div>
-      ${ready ? summary() : form()}<div class="ot-msg${bad ? ' bad' : ''}">${message || (ready ? 'All three orders on file.' : 'Three trays outstanding. Enter each order and time to release it.')}</div>`;
+      ${ready ? summary() : form()}<div class="ot-msg${bad ? ' bad' : ''}">${message || (ready ? 'All three orders on file.' : 'Three trays outstanding. Match each seat to its docket, then set the tray.')}</div>`;
   }
   function say(text, isBad = false) { message = text; bad = isBad; render(); }
   function step(k, d) {
     if (puzzle.state.accepted[seat]) return;
     const ids = Object.keys(MENU[k]), i = ids.indexOf(entry()[k]);
     entry()[k] = ids[i < 0 ? (d > 0 ? 0 : ids.length - 1) : (i + d + ids.length) % ids.length];
-    row = FIELDS.findIndex(f => f[0] === k); beep?.('key'); say('');
+    row = FIELDS.findIndex(f => f[0] === k) + 1; beep?.('key'); say('');
   }
   function digit(n) {
     if (puzzle.state.accepted[seat]) return;
-    const e = entry(); row = 3;
-    e.time = n === 'back' ? e.time.slice(0, -1) : e.time.length < 4 ? e.time + n : e.time;
+    const e = entry(); row = 0;
+    e.docket = n === 'back' ? e.docket.slice(0, -1) : e.docket.length < 3 ? e.docket + n : e.docket;
     beep?.('key'); say('');
   }
   function send() {
     if (performance.now() < lockUntil) return;
     const s = seat, r = puzzle.submit(s);
     if (r === 'incomplete') say('Order incomplete.', true);
-    if (r === 'wrong') { lockUntil = performance.now() + 2000; beep?.('bad'); say(`Doesn't match the order on file for ${s}.`, true); }
+    if (r === 'docket' || r === 'tray') { lockUntil = performance.now() + 2000; beep?.('bad'); say(r === 'docket' ? `That docket isn't ${s}'s.` : `Docket #${ORDERS[s].docket} is ${s}'s, but the tray doesn't match the request.`, true); }
     if (r === 'ok') { beep?.('ok'); seat = SEATS.find(x => !puzzle.state.accepted[x]); row = 0; say(`${s} accepted.`); }
     if (r === 'complete') { beep?.('ok'); say(''); }
   }
@@ -81,8 +82,8 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
     else if (e.key === 'Tab') { seat = SEATS[(SEATS.indexOf(seat) + 1) % SEATS.length]; row = 0; say(''); }
     else if (e.key === 'ArrowDown') { row = Math.min(3, row + 1); render(); }
     else if (e.key === 'ArrowUp') { row = Math.max(0, row - 1); render(); }
-    else if (e.key === 'ArrowLeft' && row < 3) step(FIELDS[row][0], -1);
-    else if (e.key === 'ArrowRight' && row < 3) step(FIELDS[row][0], 1);
+    else if (e.key === 'ArrowLeft' && row > 0) step(FIELDS[row - 1][0], -1);
+    else if (e.key === 'ArrowRight' && row > 0) step(FIELDS[row - 1][0], 1);
   }
   function show() { open = true; message = ''; bad = false; render(); root.hidden = false; }
   function close(free = false) { if (!open) return; open = false; root.hidden = true; onClose?.({ free }); }
