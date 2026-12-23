@@ -181,3 +181,7 @@
 .looking,.looking *{cursor:none!important}.looking #journalHud,.looking #devToggle,.looking #devPanel{pointer-events:none}
 /* an item is held up: the prompt drops into the strip under it, with the subtitles below that, and the corners clear (fitHeld in main.js) */
 .carrying #prompt{bottom:29%}.holding #prompt{bottom:var(--held-prompt)}.holding #caption{bottom:3%}.holding #journalHud,.holding #serviceTickets{visibility:hidden}
+
+/* Puzzle 7: at the Sky Chart the help line sits along the bottom edge and subtitles beside the switches, so neither covers the chart */
+.charting #prompt { bottom: 10px; font-size: 14px; }
+.charting #caption { left: 40%; right: auto; bottom: 62px; width: 34%; max-width: none; transform: none; font-size: clamp(14px, 1.9vh, 19px); padding: 6px 14px; border-radius: 10px; background: rgba(9, 20, 38, .62); }
