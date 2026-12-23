@@ -2687,15 +2687,19 @@ function makeCrewRest() {
     // Pleated curtains tied back at both ends, under a valance
     box(`${name} curtain valance`, [0.06, 0.08, bLen - 0.24], [bXIn - 0.06, bunkY + openH - 0.15, bZm], curtainGrey, { cast: false });
     const pleated = (w, h) => { const geo = new THREE.PlaneGeometry(w, h, Math.max(6, Math.round(w * 40)), 5), pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin((pos.getX(i) + w / 2) / 0.05 * Math.PI) * 0.03); geo.computeVertexNormals(); return geo; };
+    // tied back while the bunk is free; the drawn curtain replaces both curtains and their ties when the crew turn in
+    const open = new THREE.Group(); open.name = `${name} curtains (open)`; open.userData.noBatch = true; world.add(open);
     for (const cz of [bZ0 + 0.26, bZ1 - 0.26]) {
       const cur = new THREE.Mesh(pleated(0.3, openH - 0.22), curtainGrey); cur.name = `${name} curtain`;
-      cur.rotation.y = Math.PI / 2; cur.position.set(bXIn - 0.07, bunkY + openH / 2 - 0.03, cz); world.add(cur);
-      rbox('Curtain red tie', [0.055, 0.042, 0.28], [bXIn - 0.055, bunkY + openH * 0.34, cz], redStrap, 0.012);
+      cur.rotation.y = Math.PI / 2; cur.position.set(bXIn - 0.07, bunkY + openH / 2 - 0.03, cz); open.add(cur);
+      rbox('Curtain red tie', [0.055, 0.042, 0.28], [bXIn - 0.055, bunkY + openH * 0.34, cz], redStrap, 0.012, open);
     }
-    // Drawn shut while the crew sleep (hidden until then)
-    const shut = new THREE.Mesh(pleated(bLen - 0.26, openH - 0.2), curtainGrey); shut.name = `${name} curtain (drawn)`;
-    shut.rotation.y = Math.PI / 2; shut.position.set(bXIn - 0.035, bunkY + openH / 2 - 0.04, bZm); shut.visible = false; shut.userData.noBatch = true; world.add(shut);
-    closedCurtains.push(shut);
+    // Drawn shut while the crew sleep (hidden until then): hung just proud of the frame and a little larger than the opening, so it covers it edge to edge
+    const shut = new THREE.Mesh(pleated(bLen - 0.16, openH - 0.105), curtainGrey); shut.name = `${name} curtain (drawn)`;
+    shut.rotation.y = Math.PI / 2; shut.position.set(bXIn + 0.105, bunkY + openH / 2 - 0.0175, bZm); shut.visible = false; shut.userData.noBatch = true; world.add(shut);
+    // the folds flatten into a straight hem along the bottom
+    { const pos = shut.geometry.attributes.position, h = openH - 0.105; for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) * Math.min(1, (pos.getY(i) + h / 2) / 0.18)); shut.geometry.computeVertexNormals(); }
+    closedCurtains.push({ shut, open });
     block(rmX0, bXIn + 0.04, bZ0 - 0.04, bZ1 + 0.04, ...UPPER);
     return { bXm, bZm };
   }
@@ -2712,15 +2716,15 @@ function makeCrewRest() {
     box('Bunk toe step tread', [0.04, 0.014, 0.34], [bXIn + 0.01, U + y - 0.055, bZ1 - 0.36 - dz], stepStripeMat, { cast: false });
   }
   const lipGrab = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-    new THREE.Vector3(bXIn + 0.02, bunkY + 0.04, bZ1 - 0.42),
-    new THREE.Vector3(bXIn + 0.09, bunkY + 0.12, bZ1 - 0.42),
-    new THREE.Vector3(bXIn + 0.09, bunkY + 0.12, bZ1 - 0.18),
-    new THREE.Vector3(bXIn + 0.02, bunkY + 0.04, bZ1 - 0.18),
+    new THREE.Vector3(bXIn + 0.02, bunkY - 0.06, bZ1 - 0.42),
+    new THREE.Vector3(bXIn + 0.09, bunkY + 0.02, bZ1 - 0.42),
+    new THREE.Vector3(bXIn + 0.09, bunkY + 0.02, bZ1 - 0.18),
+    new THREE.Vector3(bXIn + 0.02, bunkY - 0.06, bZ1 - 0.18),
   ]), 14, 0.014, 8, false), railSteel);
   lipGrab.name = 'Bunk lip grab handle'; world.add(lipGrab);
   // The second, smaller bunk aft of it: shorter, lower and no steps needed
   crewBunk('Aft bunk', bZ1, rmZ1 - 0.08, bXOut, bXIn, U + 0.5, 1.0);
-  closeCrewBunks = () => { for (const c of closedCurtains) c.visible = true; };
+  closeCrewBunks = () => { for (const c of closedCurtains) { c.shut.visible = true; c.open.visible = false; } };
 
   // BUNK OCCUPANCY placard on the aft end panel facing the room
   const occTex = canvasTexture((g, w, h) => {
