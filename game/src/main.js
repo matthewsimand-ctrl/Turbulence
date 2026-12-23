@@ -7129,7 +7129,7 @@ function mealServed(seat, tray, done) {
   playVoice();
   if (seat === '1C') showCaption(...LINES.served1C, 5000);
   else if (seat === '6B') showCaption(...LINES.served6B, 5000);
-  else showCaption(...LINES.served4B, 6000);
+  else { showCaption(...LINES.served4B, 6000); setTimeout(() => world.getObjectByName('Seat 4B')?.traverse(o => { if (o.userData?.opts?.role === 'passenger') o.userData.asleep = true; }), 25000); } // the drops take a little while
   if (!done) return;
   crewResting = true; closeCrewBunks();
   setTimeout(() => {

@@ -1,232 +1,224 @@
-// People: passengers, gate agent and cabin crew, built from Quaternius "Ultimate Modular Men / Women" (CC0) rigged models.
-// Each person is a THREE.Group returned straight away (so it can be placed, parented and given interactions at once);
-// the animated model drops into it as soon as the shared files have loaded.
+// People: passengers, cabin crew, gate agent and ground crew, built from Microsoft Rocketbox avatars (MIT licence):
+// realistic, fully textured adults (about 9,000 triangles each, KTX2 textures) on a shared "Bip01" biped skeleton, animated
+// with Rocketbox's motion-captured clips (standing and seated idles, waving, trolley work, walking).
 //
-// Per person: one skinned mesh (all parts merged, colours in vertex colours, one shared material), its own skeleton,
-// an AnimationMixer playing the shared Idle / Walk / Wave clips, and a few procedural poses layered on top:
-// sitting (legs and arms aimed into a seated pose), pointing down the aisle, and hands on a trolley.
+// Each person is a THREE.Group returned straight away (so it can be placed, parented and given interactions at once);
+// the avatar drops into it as soon as its file and clips have loaded. Only the avatars actually used are fetched.
+//
+// Per person: the avatar's skinned meshes (body, head, hair) sharing one skeleton, an AnimationMixer, and a small
+// procedural layer on top of the clips: Business passengers' legs stretched out on the ottoman, the brace position,
+// sleeping, the attendant's point down the aisle, and hands forward on a trolley or a carried case.
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { initAssets } from './assets.js';
 
 const BASE = new URL('../assets/people/', import.meta.url);
 const SEAT_HIP_Y = 0.56; // hips on the cushion, in the figure's own space (matches the seat placement in main.js)
 
-// Which material slots in each model are hair, top, bottoms and shoes ("Node/Material" or just "Material")
-export const MODELS = {
-  men_Casual_2: { hair: ['Hair', 'Eyebrows'], top: ['Casual2_Body/LightBrown'], bottom: ['LightBlue'], shoes: ['Casual2_Feet/Red_Dark'] },
-  men_Casual_Hoodie: { hair: ['Hair', 'Eyebrows'], top: ['Casual_Body/Purple'], bottom: ['LightBlue'], shoes: ['Casual_Feet/Purple'] },
-  men_Suit: { hair: ['Hair', 'Eyebrows'], top: ['Suit'], bottom: [], accent: ['Tie'], shirt: ['White'] },
-  women_Casual: { hair: ['Hair_Blond', 'Hair_Brown'], top: ['Casual_Body/White'], bottom: ['Orange'], shoes: ['Casual_Feet/Grey'] },
-  women_Formal: { hair: ['Formad_Head/Red'], top: ['LimeGreen'], bottom: [], shoes: ['Formal_Feet/Red'] },
-  women_Suit: { hair: ['Hair_Blond', 'Hair_Brown'], top: ['Black'], bottom: [], shirt: ['White'] },
+// The cast. f / m picks the female or male clip set.
+const SEX = {
+  Female_Adult_01: 'f', Female_Adult_04: 'f', Female_Adult_05: 'f', Female_Adult_06: 'f', Female_Adult_07: 'f', Female_Adult_08: 'f',
+  Female_Adult_09: 'f', Female_Adult_13: 'f', Female_Adult_14: 'f', Female_Adult_15: 'f', Business_Female_02: 'f', Business_Female_03: 'f',
+  Male_Adult_02: 'm', Male_Adult_03: 'm', Male_Adult_04: 'm', Male_Adult_05: 'm', Male_Adult_06: 'm', Male_Adult_07: 'm', Male_Adult_08: 'm',
+  Male_Adult_09: 'm', Male_Adult_10: 'm', Male_Adult_14: 'm', Male_Adult_16: 'm', Male_Adult_20: 'm', Business_Male_03: 'm', Business_Male_04: 'm',
+  Business_Male_05: 'm', Business_Male_07: 'm',
+  Business_Female_01: 'f', Business_Female_04: 'f', Business_Male_02: 'm', Pilot_Male_01: 'm',
+  Construction_Female_01: 'f', Construction_Male_08: 'm', Construction_Male_07: 'm',
 };
-export const PALETTE = {
-  skins: ['#f1d0b5', '#e3b896', '#cf9c74', '#b07a52', '#8a5a3a', '#5e3b25'],
-  hairs: ['#17110d', '#2e1f14', '#4a311e', '#6e4a2a', '#a8864f', '#c9ae78', '#8c8c8c', '#7a2f1c'],
-  tops: ['#7d2f34', '#33566e', '#4f6a35', '#b99a52', '#4a3a6e', '#2b2b2f', '#cfcac0', '#2f6e62', '#9a4a60', '#e6e1d8', '#5b6b7a', '#8a6a4a'],
-  bottoms: ['#262a33', '#33415c', '#46382c', '#1d1d20', '#5f646b', '#6b604f'],
-  shoes: ['#1b1b1d', '#3a2a20', '#e8e6e0', '#5a4636'],
+// Passengers, interleaved so neighbours rarely match
+export const PASSENGERS = ['Female_Adult_01', 'Male_Adult_04', 'Female_Adult_08', 'Business_Male_03', 'Female_Adult_05', 'Male_Adult_09',
+  'Female_Adult_14', 'Male_Adult_02', 'Business_Female_02', 'Male_Adult_16', 'Female_Adult_07', 'Male_Adult_06', 'Female_Adult_13',
+  'Business_Male_05', 'Female_Adult_04', 'Male_Adult_10', 'Female_Adult_09', 'Male_Adult_03', 'Business_Female_03', 'Male_Adult_08',
+  'Female_Adult_15', 'Male_Adult_14', 'Female_Adult_06', 'Business_Male_04', 'Male_Adult_05', 'Male_Adult_07', 'Male_Adult_20', 'Business_Male_07'];
+const ROLE_MODELS = {
+  crew: ['Business_Female_01', 'Business_Male_02'], agent: ['Business_Female_04'], pilot: ['Pilot_Male_01'],
+  ground: ['Construction_Male_08', 'Construction_Female_01', 'Construction_Male_07'],
 };
-const UNIFORM = { navy: '#16264a', gold: '#d2a03a', shirt: '#eef1f4' };
+// Older code and story scenes still name the first cast's models: map them onto the new one
+const LEGACY = { women_Suit: 'Business_Female_01', men_Suit: 'Business_Male_02', men_Casual_2: 'Male_Adult_08', men_Casual_Hoodie: 'Male_Adult_04',
+  women_Casual: 'Female_Adult_01', women_Formal: 'Female_Adult_05' };
+export const MODELS = SEX;
 
-let ready = null, templates = {}, clips = {};
-const sharedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
-const PEOPLE = [];
+const CLIP = {
+  stand: ['idle_neutral_01', 'idle_neutral_02', 'idle_look_around_01'],
+  sit: ['sit_chair_idle_neutral_01', 'sit_chair_breathe_01', 'sit_chair_idle_relaxed_01', 'sit_chair_idle_look_around'],
+};
 
-// Merge a loaded model's skinned parts into one geometry with per-vertex colours, and remember which vertices belong to
-// which material slot so each person can be recoloured cheaply.
-function buildTemplate(gltf) {
-  const root = gltf.scene, parts = [], slots = [];
-  let skeleton = null, bindMatrix = null, offset = 0;
-  root.updateMatrixWorld(true);
-  root.traverse(o => {
-    if (!o.isSkinnedMesh) return;
-    skeleton ||= o.skeleton; bindMatrix ||= o.bindMatrix.clone();
-    const src = o.geometry, n = src.attributes.position.count, g = new THREE.BufferGeometry();
-    for (const k of ['position', 'normal', 'skinIndex', 'skinWeight']) {
-      const a = src.attributes[k], f = new Float32Array(n * a.itemSize);
-      for (let i = 0; i < n; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
-      g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize));
+const PEOPLE = [], files = {}, clipSets = {};
+let ready = null;
+const loader = () => initAssets(); // the shared loader (meshopt / Draco / KTX2), set up in main.js
+
+function loadClips(sex) {
+  return clipSets[sex] ||= loader().loadAsync(new URL(`anim_${sex}.glb`, BASE).href).then(g => {
+    const out = {};
+    for (const c of g.animations) {
+      // In place: the walk's pelvis keeps only its bounce
+      for (const t of c.tracks) if (t.name.endsWith('Pelvis.position') && c.name.startsWith('walk')) {
+        const v = t.values, x0 = v[0], z0 = v[2]; for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
+      }
+      out[c.name] = c;
     }
-    const base = new THREE.Color().copy(o.material.color), vc = src.attributes.color, shade = new Float32Array(n);
-    for (let i = 0; i < n; i++) shade[i] = vc ? (vc.getX(i) + vc.getY(i) + vc.getZ(i)) / 3 : 1; // keep any painted shading
-    g.setIndex(src.index ? Array.from(src.index.array) : null);
-    // Each part has its own skin, whose inverse bind matrices carry that part's dequantisation transform:
-    // bring every part into the first part's bind space so one skeleton drives them all
-    const j = o.skeleton.bones[0], k = skeleton.bones.findIndex(b => b.name === j.name);
-    const fix = new THREE.Matrix4().copy(skeleton.boneInverses[k]).invert().multiply(o.skeleton.boneInverses[0])
-      .premultiply(new THREE.Matrix4().copy(bindMatrix).invert()).multiply(o.bindMatrix);
-    g.applyMatrix4(fix);
-    parts.push(g);
-    const node = (o.parent && o.parent.type !== 'Bone' && o.parent.name && !o.parent.isBone) ? o.parent.name : o.name;
-    slots.push({ start: offset, count: n, mat: o.material.name, node: o.userData.name || node, base, shade });
-    offset += n;
+    return out;
   });
-  const geometry = mergeGeometries(parts, false);
-  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(offset * 3), 3));
-  // Strip the meshes from the loaded scene; keep the armature (bones) for cloning
-  const meshes = []; root.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
-  const mesh = new THREE.SkinnedMesh(geometry, sharedMat);
-  mesh.name = 'Person body'; mesh.castShadow = true; mesh.frustumCulled = false;
-  mesh.position.copy(meshes[0].position); mesh.quaternion.copy(meshes[0].quaternion); mesh.scale.copy(meshes[0].scale);
-  meshes[0].parent.add(mesh);
-  for (const m of meshes) m.parent.remove(m);
-  mesh.bind(skeleton, bindMatrix);
-  return { root, slots };
+}
+// Hair cards face every which way: light them like a soft shell round the head instead, the same from both sides
+function hairNormals(g) {
+  const pos = g.attributes.position, nor = g.attributes.normal, c = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  g.computeBoundingBox(); g.boundingBox.getCenter(c);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).sub(c).normalize(); n.fromBufferAttribute(nor, i);
+    if (n.dot(v) < 0) n.negate();
+    n.multiplyScalar(0.35).add(v).normalize(); nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  nor.needsUpdate = true;
+}
+function loadModel(name) {
+  return files[name] ||= loader().loadAsync(new URL(`${name}.glb`, BASE).href).then(g => {
+    g.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      if (/opacity/.test(m.name)) { // hair, lashes and brows: soft blended strands over the painted scalp (cut-out cards turn into solid grey slabs at a distance)
+        m.transparent = true; m.alphaTest = 0.04; m.depthWrite = false; m.side = THREE.DoubleSide; m.roughness = 0.8;
+        hairNormals(o.geometry); m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfaceDirection = 1.0;'); };
+        m.customProgramCacheKey = () => 'hair'; o.castShadow = o.receiveShadow = false; // cards sit millimetres off the scalp: shadows there only make dark stripes
+      } else o.castShadow = o.receiveShadow = true;
+      m.envMapIntensity = 0.7;
+    });
+    return g.scene;
+  });
 }
 
 export function loadPeople() {
-  const loader = initAssets(); // the shared loader (meshopt / Draco / KTX2), set up in main.js
-  ready ||= Promise.all([
-    loader.loadAsync(new URL('animations.glb', BASE).href).then(g => { for (const c of g.animations) clips[c.name] = c; }),
-    ...Object.keys(MODELS).map(name => loader.loadAsync(new URL(`${name}.glb`, BASE).href).then(g => {
-      // GLTFLoader names a skinned primitive after its mesh; recover the node name from the glTF node for slot matching
-      g.scene.traverse(o => { if (o.isSkinnedMesh) o.userData.name = (o.parent && !o.parent.isBone && o.parent.name && o.parent !== g.scene && !/Armature/.test(o.parent.name)) ? o.parent.name : o.name.replace(/_\d+$/, ''); });
-      templates[name] = buildTemplate(g);
-    })),
-  ]).then(() => { for (const p of PEOPLE) attach(p); });
+  ready ||= Promise.all([loadClips('f'), loadClips('m')]);
   return ready;
 }
 
-const pick = (arr, k) => arr[((k % arr.length) + arr.length) % arr.length];
-function slotMatch(list, s) { return (list || []).some(key => key.includes('/') ? key === `${nodeKey(s.node)}/${s.mat}` : key === s.mat); }
-function nodeKey(n) { return n.replace(/_\d+$/, ''); }
-
-// Colours for one person: by role, or picked from the palette by seed
-function lookFor(opts) {
-  const seed = opts.seed ?? Math.floor(Math.random() * 1000);
-  if (opts.role === 'crew' || opts.role === 'agent') {
-    return { skin: opts.skin || pick(PALETTE.skins, seed), hair: opts.hair || pick(PALETTE.hairs, seed * 3 + 1), top: UNIFORM.navy, bottom: UNIFORM.navy, accent: UNIFORM.gold, shirt: UNIFORM.shirt, shoes: '#141414' };
-  }
-  return {
-    skin: opts.skin || pick(PALETTE.skins, seed * 7 + 3), hair: opts.hair || pick(PALETTE.hairs, seed * 3 + 2),
-    top: pick(PALETTE.tops, seed * 11 + 5), bottom: pick(PALETTE.bottoms, seed * 13 + 1), shoes: pick(PALETTE.shoes, seed * 5 + 2),
-    accent: pick(PALETTE.tops, seed * 17 + 9), shirt: '#e9e6df', keepOriginal: seed % 4 === 0,
-  };
-}
-function paint(geometry, slots, spec, look) {
-  const col = geometry.attributes.color.array, c = new THREE.Color(), skin = new THREE.Color(look.skin);
-  for (const s of slots) {
-    if (/^Skin_Darker$/.test(s.mat)) c.copy(skin).multiplyScalar(0.9);
-    else if (/^Skin/.test(s.mat)) c.copy(skin);
-    else if (/^(Eye|Brown)$/.test(s.mat) && !slotMatch(spec.hair, s)) c.copy(s.base);
-    else if (slotMatch(spec.hair, s)) c.set(look.hair);
-    else if (look.keepOriginal) c.copy(s.base);
-    else if (slotMatch(spec.top, s)) c.set(look.top);
-    else if (slotMatch(spec.bottom, s)) c.set(look.bottom);
-    else if (slotMatch(spec.shoes, s)) c.set(look.shoes);
-    else if (slotMatch(spec.accent, s)) c.set(look.accent);
-    else if (slotMatch(spec.shirt, s)) c.set(look.shirt);
-    else c.copy(s.base);
-    for (let i = 0; i < s.count; i++) { const k = (s.start + i) * 3, sh = s.shade[i]; col[k] = c.r * sh; col[k + 1] = c.g * sh; col[k + 2] = c.b * sh; }
-  }
-  geometry.attributes.color.needsUpdate = true;
+// Which avatar a person gets
+function pickModel(o) {
+  if (o.model && LEGACY[o.model]) o.model = o.role === 'agent' ? 'Business_Female_04' : LEGACY[o.model];
+  if (o.model && SEX[o.model]) return o.model;
+  const seed = o.seed ?? Math.floor(Math.random() * 1000);
+  const list = ROLE_MODELS[o.role] || PASSENGERS;
+  return list[((seed * 7 + 3) % list.length + list.length) % list.length];
 }
 
-// Drop the model into a person's group once loaded
-function attach(p) {
+const depth = n => { let d = 0; for (let a = n; a; a = a.parent) d++; return d; };
+// Drop the avatar into a person's group once loaded
+async function attach(p) {
+  const o = p.userData.opts, sex = SEX[o.model];
+  const [src, clips] = await Promise.all([loadModel(o.model), loadClips(sex)]);
   if (p.userData.model) return;
-  const o = p.userData.opts, t = templates[o.model];
-  const model = cloneSkinned(t.root);
-  let mesh = null; model.traverse(m => { if (m.isSkinnedMesh) mesh = m; });
-  // Own colour buffer, every other attribute shared with the template
-  const g = new THREE.BufferGeometry(), src = mesh.geometry;
-  for (const k of ['position', 'normal', 'skinIndex', 'skinWeight']) g.setAttribute(k, src.attributes[k]);
-  g.setIndex(src.index); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(src.attributes.color.count * 3), 3));
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.2);
-  paint(g, t.slots, MODELS[o.model], lookFor(o));
-  mesh.geometry = g; mesh.raycast = () => {}; // aiming uses the simple proxy shape instead
+  const model = cloneSkinned(src);
+  const meshes = []; model.traverse(m => { if (m.isSkinnedMesh) meshes.push(m); });
+  const mesh = meshes[0], sk = mesh.skeleton;
+  for (const m of meshes) { m.skeleton = sk; m.raycast = () => {}; m.frustumCulled = false; } // one skeleton drives body, head and hair
+  if (o.scale) model.scale.setScalar(o.scale);
+  p.add(model);
   // Precision: after take-off the cabin is tens of kilometres from the origin, and three.js uploads world-space bone
   // matrices as 32-bit floats, so people shook. Bone matrices are computed relative to the mesh instead (in 64-bit
   // on the CPU), with the bind inverse left as identity; the result is the same pose, without the jitter.
   {
-    const sk = mesh.skeleton, inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), umw = mesh.updateMatrixWorld.bind(mesh);
-    mesh.updateMatrixWorld = force => { umw(force); mesh.bindMatrixInverse.identity(); };
-    mesh.boundingSphere = g.boundingSphere.clone();
-    // The pose only changes when updatePeople() poses this person. Because the bones are relative to the mesh, a moving
-    // aircraft needs nothing recalculated, so the renderer's per-frame visit to ~60 bones per person is skipped:
-    // the scene only refreshes the few nodes between the person and their mesh, and `bake` uploads a new pose.
-    const chain = []; for (let a = mesh; a !== model; a = a.parent) chain.unshift(a);
+    const inv = new THREE.Matrix4(), rel = new THREE.Matrix4();
+    const chain = new Set(); for (const m of meshes) for (let a = m; a && a !== model; a = a.parent) chain.add(a);
+    const order = [...chain].sort((a, b) => depth(a) - depth(b));
+    for (const m of meshes) { const umw = m.updateMatrixWorld.bind(m); m.updateMatrixWorld = force => { umw(force); m.bindMatrixInverse.identity(); }; }
+    // The pose only changes when updatePeople() poses this person, so the renderer's per-frame visit to every bone is
+    // skipped: the scene only refreshes the few nodes between the person and the meshes, and `bake` uploads a new pose.
     const full = model.updateMatrixWorld.bind(model);
-    model.updateMatrixWorld = force => {
+    model.updateMatrixWorld = () => {
       if (model.matrixAutoUpdate) model.updateMatrix();
       model.matrixWorld.multiplyMatrices(p.matrixWorld, model.matrix);
-      for (const n of chain) { if (n === mesh) continue; if (n.matrixAutoUpdate) n.updateMatrix(); n.matrixWorld.multiplyMatrices(n.parent.matrixWorld, n.matrix); }
-      mesh.updateMatrixWorld(true);
+      for (const n of order) { if (n.matrixAutoUpdate) n.updateMatrix(); n.matrixWorld.multiplyMatrices(n.parent.matrixWorld, n.matrix); if (n.isSkinnedMesh) n.bindMatrixInverse.identity(); }
     };
     sk.update = () => {};
     p.userData.solve = () => full(true);
     p.userData.bake = () => {
       full(true); inv.copy(mesh.matrixWorld).invert();
-      for (let i = 0; i < sk.bones.length; i++) { rel.multiplyMatrices(inv, sk.bones[i].matrixWorld).multiply(sk.boneInverses[i]); rel.toArray(sk.boneMatrices, i * 16); }
+      for (let i = 0; i < sk.bones.length; i++) {
+        rel.multiplyMatrices(inv, sk.bones[i].matrixWorld).multiply(sk.boneInverses[i]);
+        rel.toArray(sk.boneMatrices, i * 16);
+      }
       if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
     };
   }
-  const bones = {}; model.traverse(b => { if (b.isBone) bones[b.name] = b; }); // names as GLTFLoader gives them: 'UpperArm.R' -> 'UpperArmR'
-  const mixer = new THREE.AnimationMixer(model);
-  const actions = {};
+  const bones = {}; model.traverse(b => { if (b.isBone) bones[b.name.replace(/^Bip01_/, '')] = b; }); // 'Bip01 L Thigh' -> 'L_Thigh'
+  const mixer = new THREE.AnimationMixer(model), actions = {};
   for (const [k, c] of Object.entries(clips)) actions[k] = mixer.clipAction(c);
-  const idle = actions[o.seated ? 'Idle_Neutral' : 'Idle'];
-  idle.play(); idle.time = Math.random() * idle.getClip().duration; idle.timeScale = 0.85 + Math.random() * 0.3;
-  if (o.scale) model.scale.setScalar(o.scale);
-  p.add(model);
+  const seed = o.seed ?? 0, list = o.seated ? CLIP.sit : CLIP.stand;
+  const idle = actions[o.asleep ? 'sit_chair_breathe_01' : list[(seed * 3 + 1) % list.length]];
+  idle.play(); idle.time = Math.random() * idle.getClip().duration; idle.timeScale = 0.9 + Math.random() * 0.2;
   // Per bone: the pose the clips last gave it, and the pose we left it in after the procedural layer. The mixer only
   // writes a bone when its value changes, so a bone still in our pose gets its clip pose back before we pose again.
   const track = Object.values(bones).map(b => ({ b, anim: b.quaternion.clone(), posed: b.quaternion.clone() }));
-  // Compute exact bind-pose ankle offset in each LowerLeg's local space (Foot.L / Foot.R are root-level IK bones, not children of LowerLeg)
-  const sk = mesh.skeleton, ankleOffset = {};
-  for (const s of ['L', 'R']) {
-    const llIdx = sk.bones.findIndex(b => b.name === `LowerLeg${s}`);
-    const ftIdx = sk.bones.findIndex(b => b.name === `Foot${s}`);
-    const v = new THREE.Vector3(0, 0.42, 0);
-    if (llIdx >= 0 && ftIdx >= 0) {
-      const m = new THREE.Matrix4().copy(sk.boneInverses[llIdx]).multiply(new THREE.Matrix4().copy(sk.boneInverses[ftIdx]).invert());
-      v.setFromMatrixPosition(m);
-      if (!Number.isFinite(v.length()) || v.length() < 0.1 || v.length() > 0.9) v.set(0, 0.42, 0);
-    }
-    ankleOffset[s] = v;
-  }
-  Object.assign(p.userData, { model, mesh, mixer, actions, bones, track, ankleOffset, current: idle });
+  Object.assign(p.userData, { model, mesh, meshes, mixer, actions, bones, track, current: idle, idle });
   if (o.seated) { // settle the hips onto the cushion
     mixer.update(0); p.updateWorldMatrix(true, false); p.userData.solve();
-    const hips = new THREE.Vector3(); bones.Hips.getWorldPosition(hips); p.worldToLocal(hips);
-    model.position.y = SEAT_HIP_Y - hips.y - 0.02;
-    model.position.z = -hips.z;
+    const hips = new THREE.Vector3(); bones.Pelvis.getWorldPosition(hips); p.worldToLocal(hips);
+    model.position.y += SEAT_HIP_Y - hips.y;
+    model.position.z += -hips.z - 0.02;
   }
+  mixer.update(0); p.updateWorldMatrix(true, false); pose(p, performance.now()); p.userData.bake();
+  if (['crew', 'agent', 'pilot'].includes(o.role) && !o.noBadge) { p.userData.solve(); crewBadge(p); }
 }
 
-// A person. opts: { model, role: 'passenger' | 'crew' | 'agent', seated, feetUp, seed, skin, hair, scale }
+
+// V-Air crew badge: a small enamel-style pin with wings on the jacket's left breast, riding on the chest bone
+let badgeTex = null;
+function crewBadge(p) {
+  const b = p.userData.bones.Spine2; if (!b) return;
+  if (!badgeTex) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 96; const g = c.getContext('2d');
+    g.fillStyle = '#c9a046'; g.beginPath(); g.roundRect(2, 2, 252, 92, 18); g.fill();
+    g.fillStyle = '#13294f'; g.beginPath(); g.roundRect(8, 8, 240, 80, 14); g.fill();
+    g.strokeStyle = '#e6c46a'; g.lineWidth = 4;
+    for (const s of [-1, 1]) { g.beginPath(); for (let i = 0; i < 4; i++) { g.moveTo(128 + s * 62, 34 + i * 9); g.lineTo(128 + s * (100 + i * 5), 30 + i * 11); } g.stroke(); }
+    g.fillStyle = '#f3d27a'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('V·AIR', 128, 50);
+    badgeTex = new THREE.CanvasTexture(c); badgeTex.colorSpace = THREE.SRGBColorSpace; badgeTex.anisotropy = 4;
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.024), new THREE.MeshStandardMaterial({ map: badgeTex, metalness: 0.55, roughness: 0.35 }));
+  m.name = 'V-Air badge'; m.raycast = () => {};
+  // place it in the person's own space at bind, then hand it to the chest bone so it moves with the body
+  const chest = new THREE.Vector3(); b.getWorldPosition(chest); p.worldToLocal(chest);
+  const at = new THREE.Vector3(0.085, chest.y + 0.07, chest.z + 0.16);
+  // find the jacket's surface: one ray from the front at the body mesh, posed
+  const body = p.userData.meshes.find(x => /body/.test(x.material.name)) || p.userData.meshes[0];
+  const rc = new THREE.Raycaster(p.localToWorld(at.clone().setZ(chest.z + 0.6)), new THREE.Vector3(0, 0, -1).transformDirection(p.matrixWorld), 0, 1);
+  const hits = []; THREE.SkinnedMesh.prototype.raycast.call(body, rc, hits);
+  if (hits.length) { hits.sort((a, c) => a.distance - c.distance); p.worldToLocal(at.copy(hits[0].point)); at.z += 0.006; }
+  p.add(m); m.position.copy(at); m.rotation.x = -0.15; p.updateMatrixWorld(true); b.attach(m);
+}
+
+// A person. opts: { model, role: 'passenger' | 'crew' | 'agent' | 'ground' | 'pilot', seated, feetUp, asleep, seed, scale }
 export function createPerson(opts = {}) {
   const p = new THREE.Group(); p.name = opts.role === 'passenger' || !opts.role ? 'Passenger' : 'Crew';
-  if (!opts.model) {
-    const names = Object.keys(MODELS), seed = opts.seed ?? Math.floor(Math.random() * 1000);
-    opts.model = names[(seed * 5 + 1) % names.length];
-  }
+  opts.model = pickModel(opts);
   // Invisible stand-in shape used for aiming and blocking the view (much cheaper than ray-testing a skinned mesh)
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
   const proxy = opts.seated
     ? new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.85, 0.5), proxyMat)
     : new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.3, 2, 8), proxyMat);
   proxy.position.set(0, opts.seated ? 0.95 : 0.88, opts.seated ? -0.05 : 0); proxy.name = 'Person'; p.add(proxy);
-  Object.assign(p.userData, { opts, seated: !!opts.seated, phase: Math.random() * 10, pointing: 0, holding: false, walking: false });
+  Object.assign(p.userData, { opts, seated: !!opts.seated, phase: Math.random() * 10, pointing: 0, holding: false, walking: false, asleep: !!opts.asleep });
   PEOPLE.push(p);
-  if (Object.keys(templates).length === Object.keys(MODELS).length) attach(p);
-  else loadPeople();
+  attach(p);
   return p;
 }
 
 // ---------------------------------------------------------------------------
-// Procedural posing on top of the animation
+// Procedural posing on top of the clips
 // ---------------------------------------------------------------------------
-const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _a = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3();
-const Y = new THREE.Vector3(0, 1, 0);
+const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _a = new THREE.Vector3(), _d = new THREE.Vector3(), _ax = new THREE.Vector3();
+const AXIS = new WeakMap(); // each bone's length axis in its own space (towards its first child bone)
+function axisOf(bone) {
+  let a = AXIS.get(bone);
+  if (!a) { const c = bone.children.find(x => x.isBone && x.position.lengthSq() > 1e-10); a = c ? c.position.clone().normalize() : new THREE.Vector3(1, 0, 0); AXIS.set(bone, a); }
+  return a;
+}
 // Turn a bone so it points along dir (in the person's own space: +z forward, +x to their left), blended by w
 function aim(p, bone, x, y, z, w = 1) {
   if (!bone || w <= 0) return;
   bone.getWorldQuaternion(_q);
-  _a.copy(Y).applyQuaternion(_q);
+  _a.copy(axisOf(bone)).applyQuaternion(_q);
   p.getWorldQuaternion(_qp); _d.set(x, y, z).normalize().applyQuaternion(_qp);
   _qd.setFromUnitVectors(_a, _d).multiply(_q);
   bone.parent.getWorldQuaternion(_qp).invert();
@@ -234,71 +226,69 @@ function aim(p, bone, x, y, z, w = 1) {
   bone.quaternion.slerp(_qd, w);
   bone.updateMatrixWorld(true);
 }
-// Curl fingers into a loose fist (index finger optionally left straight, for pointing)
-function curl(b, side, amount, keepIndex) {
-  for (const f of ['Middle', 'Ring', 'Pinky', ...(keepIndex ? [] : ['Index'])]) for (let i = 1; i <= 3; i++) {
-    const bone = b[`${f}${i}${side}`]; if (bone) bone.rotateX(-amount * (i === 1 ? 0.9 : 1.2));
-  }
-  const th = b[`Thumb2${side}`]; if (th) th.rotateX(-amount * 0.5);
+// Turn a bone about an axis given in the person's own space ((1,0,0) pitches forward, (0,1,0) turns, (0,0,1) tilts)
+function bend(p, bone, ax, ay, az, a) {
+  if (!bone || !a) return;
+  p.getWorldQuaternion(_qp); _ax.set(ax, ay, az).normalize().applyQuaternion(_qp);
+  bone.getWorldQuaternion(_q); _qd.setFromAxisAngle(_ax, a).multiply(_q);
+  bone.parent.getWorldQuaternion(_qp).invert(); bone.quaternion.copy(_qd.premultiply(_qp));
+  bone.updateMatrixWorld(true);
 }
 const ease = k => k * k * (3 - 2 * k);
+export const FINGER_CURL = { axis: new THREE.Vector3(0, 0, 1), sign: 1 };
+const _fq = new THREE.Quaternion();
+// Fold the right hand's middle, ring and little fingers, leaving the index finger straight
+function curl(p, w) {
+  const b = p.userData.bones;
+  for (const f of [2, 3, 4]) for (const j of ['', '1', '2']) {
+    const bone = b[`R_Finger${f}${j}`]; if (!bone) continue;
+    bone.quaternion.multiply(_fq.setFromAxisAngle(FINGER_CURL.axis, FINGER_CURL.sign * (j ? 1.25 : 0.95) * w)); bone.updateMatrixWorld(true);
+  }
+}
 
 function pose(p, now) {
   const u = p.userData, b = u.bones, t = now / 1000;
   u.solve();
-  if (u.seated) {
-    const up = u.opts.feetUp;
-    // lean back into the seat a touch
-    b.Torso?.rotateX(-0.06); b.Torso?.updateMatrixWorld(true);
+  if (u.seated && u.opts.feetUp) { // Business: the ottoman sits right at the cushion edge, so knees forward and feet tucked in behind it (legs out would poke through the pod shell)
     for (const [s, sx] of [['L', 1], ['R', -1]]) {
-      const ul = b[`UpperLeg${s}`], ll = b[`LowerLeg${s}`], ft = b[`Foot${s}`];
-      aim(p, ul, sx * 0.05, up ? -0.06 : -0.02, 1);
-      aim(p, ll, sx * 0.02, up ? -0.58 : -1, up ? 0.82 : 0.16);
-      if (ft && ll && ft.parent) {
-        // Move the root-parented Foot bone to the true end of LowerLeg so the shin never stretches backward under the seat
-        _v.copy(u.ankleOffset?.[s] || Y);
-        ll.localToWorld(_v);
-        ft.parent.worldToLocal(_v);
-        ft.position.copy(_v);
-        ft.updateMatrixWorld(true);
-      }
-      aim(p, ft, 0, up ? 0.35 : -0.08, 1);
-      aim(p, b[`UpperArm${s}`], sx * 0.22, -0.95, 0.12);
-      aim(p, b[`LowerArm${s}`], -sx * 0.1 + sx * 0.04 * Math.sin(t * 0.3 + u.phase), -0.5, 1);
-    }
-    if (u.brace > 0 && !up) { // the brace position: folded forward, head down, hands over the head (0 to 1)
-      const w = ease(Math.min(1, u.brace));
-      b.Torso?.rotateX(1.0 * w); b.Torso?.updateMatrixWorld(true); b.Neck?.rotateX(0.4 * w); b.Neck?.updateMatrixWorld(true);
-      for (const [s, sx] of [['L', 1], ['R', -1]]) { aim(p, b[`UpperArm${s}`], sx * 0.35, 0.1, 1, w); aim(p, b[`LowerArm${s}`], -sx * 0.75, 0.55, -0.1, w); }
+      aim(p, b[`${s}_Thigh`], sx * 0.1, -0.08, 1);
+      aim(p, b[`${s}_Calf`], sx * 0.03, -1, -0.1);
+      aim(p, b[`${s}_Foot`], 0, -0.25, 1, 0.6);
     }
   }
-  if (u.holding) { // both hands forward on a trolley handle
+  if (u.asleep) { // head lolled to one side and forward
+    bend(p, b.Neck, 0, 0, 1, 0.38); bend(p, b.Head, 0, 0, 1, 0.12); bend(p, b.Head, 1, 0, 0, 0.12 + 0.02 * Math.sin(t * 0.4 + u.phase));
+  }
+  if (u.seated && u.brace > 0 && !u.opts.feetUp) { // the brace position: folded forward, head down, hands over the head (0 to 1)
+    const w = ease(Math.min(1, u.brace));
+    bend(p, b.Spine1, 1, 0, 0, 0.45 * w); bend(p, b.Spine2, 1, 0, 0, 0.4 * w); bend(p, b.Neck, 1, 0, 0, 0.35 * w);
+    for (const [s, sx] of [['L', 1], ['R', -1]]) { aim(p, b[`${s}_UpperArm`], sx * 0.3, 0.15, 1, w); aim(p, b[`${s}_Forearm`], -sx * 0.8, 0.5, -0.1, w); }
+  }
+  if (u.holding && u.walking) { // hands forward on a trolley handle or round a carried case
     for (const [s, sx] of [['L', 1], ['R', -1]]) {
-      aim(p, b[`UpperArm${s}`], sx * 0.1, -0.75, 0.55);
-      aim(p, b[`LowerArm${s}`], -sx * 0.12, -0.15, 1);
+      aim(p, b[`${s}_UpperArm`], sx * 0.12, -0.78, 0.5);
+      aim(p, b[`${s}_Forearm`], -sx * 0.15, -0.12, 1);
     }
   }
-  if (u.pointing) { // wave hello, then point down the aisle with the right arm, then relax
+  if (u.pointing) { // wave hello (clip), then point down the aisle with the right arm, then relax
     const k = (now - u.pointing) / 1000;
-    const pk = k < 1.8 ? 0 : Math.min(1, (k - 1.8) / 0.6) * (k > 6.3 ? Math.max(0, 1 - (k - 6.3) / 0.8) : 1), w = ease(pk);
+    const pk = k < 2.6 ? 0 : Math.min(1, (k - 2.6) / 0.6) * (k > 7 ? Math.max(0, 1 - (k - 7) / 0.8) : 1), w = ease(pk);
     if (w > 0) {
       const d = u.pointDir || new THREE.Vector3(-0.82, 0.12, 0.56);
-      aim(p, b['UpperArmR'], d.x, d.y, d.z, w);
-      aim(p, b['LowerArmR'], d.x, d.y + 0.05, d.z, w);
-      aim(p, b['WristR'], d.x, d.y, d.z, w);
-      curl(b, 'R', 1.1 * w, true);
-      b.Neck?.rotateY(-0.5 * w); b.Neck?.updateMatrixWorld(true);
+      aim(p, b.R_UpperArm, d.x, d.y, d.z, w);
+      aim(p, b.R_Forearm, d.x, d.y + 0.05, d.z, w);
+      aim(p, b.R_Hand, d.x, d.y, d.z, w);
+      curl(p, w);
+      bend(p, b.Neck, 0, 1, 0, -0.45 * w);
     }
   }
-  // glances: a slow, small turn of the head
-  if (b.Head) { b.Head.rotateY(0.25 * Math.sin(t * 0.21 + u.phase) + 0.1 * Math.sin(t * 0.57 + u.phase * 2)); b.Head.rotateX(0.04 * Math.sin(t * 0.37 + u.phase)); }
 }
 
-function play(p, name, fade = 0.35) {
+function play(p, name, fade = 0.35, once = false) {
   const u = p.userData, next = u.actions[name];
   if (!next || u.current === next) return;
   next.reset().setEffectiveWeight(1).fadeIn(fade).play();
-  if (name === 'Wave') { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = false; }
+  if (once) { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(THREE.LoopRepeat, Infinity);
   u.current.fadeOut(fade); u.current = next;
 }
 
@@ -313,17 +303,18 @@ export function updatePeople(dt, now, camera) {
     const d2 = _pp.distanceToSquared(_cam);
     _ball.center.copy(_pp); _ball.center.y += 0.9;
     if (u.lastAnim && (d2 > 22 * 22 || !_frustum.intersectsSphere(_ball))) continue; // nobody to see them: skip (after a first pose)
-    // Seated cabin passengers barely move: update them at ~10 Hz (instead of 60 Hz × 12 recursive updateMatrixWorld calls)
-    if (u.seated && u.lastAnim && now - u.lastAnim < 100) continue;
-    const step = u.lastAnim ? Math.min(0.12, (now - u.lastAnim) / 1000) : dt;
+    // Seated passengers move slowly: update them at ~20 Hz, and the far ones at ~8 Hz
+    if (u.seated && u.lastAnim && now - u.lastAnim < (d2 > 36 ? 120 : 50)) continue;
+    const step = u.lastAnim ? Math.min(0.15, (now - u.lastAnim) / 1000) : dt;
     u.lastAnim = now;
     if (!u.seated) {
       const k = u.pointing ? (now - u.pointing) / 1000 : -1;
-      if (k >= 0 && k < 1.6) play(p, 'Wave', 0.25);
-      else if (u.walking) play(p, 'Walk', 0.3);
-      else play(p, 'Idle', 0.4);
-      if (u.pointing && k > 7.2) u.pointing = 0;
-    }
+      if (k >= 0 && k < 2.6) play(p, 'wave_01', 0.3, true);
+      else if (u.walking) play(p, 'walk_neutral', 0.3);
+      else if (u.holding) play(p, 'trolley_idle', 0.4);
+      else play(p, u.idle.getClip().name, 0.5);
+      if (u.pointing && k > 8) u.pointing = 0;
+    } else if (u.asleep && u.current !== u.actions.sit_chair_breathe_01) play(p, 'sit_chair_breathe_01', 1.5);
     u.mixer.update(step);
     for (const t of u.track) { if (t.b.quaternion.equals(t.posed)) t.b.quaternion.copy(t.anim); else t.anim.copy(t.b.quaternion); }
     pose(p, now);
