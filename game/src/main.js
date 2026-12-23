@@ -7475,7 +7475,7 @@ const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, 
   // Where the floor lights run on the starboard side, from the back of the cabin to the stairs, as [x, z] from the centreline
   // (port is a mirror image, except the Business doorway). They cut in between both pairs of aft washrooms, which close the aisles.
   // If an exit or a wall moves at the back, change the first points here.
-  floorPath: side => [[1.85, 17.05], [1.85, 6.42], [0.42, 6.2], [0.42, 3.35], [1.85, 3.1], [1.85, -16.7], [side < 0 ? 1.4 : 1.87, -17.6], [side < 0 ? 1.4 : 1.87, -21.2], [0.16, CABIN.stair.z0 - 0.42]] });
+  floorPath: side => [[1.85, 17.05], [1.85, 6.42], [0.42, 6.2], [0.42, 3.35], [1.85, 3.1], [1.85, -16.7], [side < 0 ? 1.4 : 1.87, -17.6], [side < 0 ? 1.4 : 1.87, -21.45], [0.16, CABIN.stair.z0 - 0.6]] });
 { const ok = checkCard(); if (ok.length !== 1) console.error('The folding card has', ok.length, 'good folds; expected 1'); }
 const foldCard = createFoldingCard({
   onFold: () => noiseBurst(0.22, 0.16, 3200, 0.7),
