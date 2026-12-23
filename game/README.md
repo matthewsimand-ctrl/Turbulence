@@ -72,6 +72,9 @@ Puzzle 6 code: `src/story/braceCard.js` (rules and card artwork), `braceFold.js`
 ## Performance notes
 
 - **Shared fittings** (`src/props.js`): latches, pulls, lever handles, extinguishers, oxygen bottles, handsets, and the crew galley's ovens, brewers, crockery and food. Use these rather than new boxes, so every room matches.
+- **Crew wardrobe and stations** (`src/crewWardrobe.js`): the coat wall, coats and hats, and the cabinet fronts, kit cases and torches at doors 2L and 2R.
+- **Carrying** (`src/carry.js`): `setGrips()` marks where the hands go on an object, `carry()` makes a person hold it. It works from the bone names, so a new character needs no changes.
+- **Your phone** (`src/phone.js`): its screen, the handset, and picking it up.
 - **Batching** (`src/perf.js`): at start-up every fixed part is folded into a few big meshes, whatever its colour. If your code later moves, hides or recolours a part, set `part.userData.noBatch = true` when you make it. A material that changes for everything using it (the seat belt signs) needs `material.userData.live = true` instead. `__gate.fx.BATCH.audit()` in the console lists any part that was folded by mistake; it should be empty after a playthrough.
 - **Lights**: never add or remove a light during play. It rebuilds every shader and freezes the game. The pool in `main.js` has six point lights that follow the player; add to `CABIN_LIGHTS` or `TERMINAL_LIGHTS` before it starts, or use a glowing material.
 - **Picture** (`src/view.js`): the scene is drawn once, then soft contact shadows are added from its depth. Quality presets are in `perf.js`.
