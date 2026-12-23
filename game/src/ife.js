@@ -1,8 +1,8 @@
 // Room 03: the seat-back screen at 5D (in-flight entertainment).
 // Plug your headphones into the armrest jack: a safety demonstration plays first, and it carries the hints. Its
-// screen slide says to follow the flight on CH 02, and shows a map reading 50° N / 170° E beside a crew handset on
-// CH 220 (latitude + longitude = the crew channel). CH 02, the live flight map, arrives scrambled: a small sliding-tile
-// minigame restores it, and the map shows 44° N, 154° E, so the crew training channel is CH 198, which plays the Module 4
+// screen slide says to follow the flight on CH 02, and shows a map reading 60° N / 110° W beside a crew handset on
+// CH 170 (latitude + longitude = the crew channel). CH 02, the live flight map, arrives scrambled: a small sliding-tile
+// minigame restores it, and the map shows 49° N, 86° W, so the crew training channel is CH 135, which plays the Module 4
 // reel (only once the map is restored; static before): how blue call buttons light seats on the forward galley
 // monitor and how crew clear delivered calls in order (puzzle 4). Its button turns on your reading light (puzzle 5).
 // Story (not needed for the puzzle): CH 08 plays a recording saved on your headphones; the map shows the aircraft a
@@ -11,11 +11,11 @@ import { RECORDING, RECORDING_LENGTH } from './story/content.js';
 import { actualTrack, drawLand, project, routePoint } from './routeMap.js';
 
 export const FLIGHT = {
-  lat: { deg: 44, min: 12, dir: 'N' }, lon: { deg: 154, min: 17, dir: 'E' }, // minutes stay under 30, so rounding gives the same channel
-  altitude: 36000, speed: 471, toGo: '1h 51m', // 21:58 in Tokyo, 11 hours out of Toronto (20:40), landing at Haneda about 23:49
-  flightTime: '12h 55m', toDescent: '1h 19m', // top of descent: once it passes, the crew are up and the seat belt sign is on for good
+  lat: { deg: 49, min: 12, dir: 'N' }, lon: { deg: 86, min: 17, dir: 'W' }, // minutes stay under 30, so rounding gives the same channel
+  altitude: 36000, speed: 471, toGo: '11h 51m', // 21:58 Toronto time, just over an hour after take-off (off the gate at 20:40), as dinner is served
+  flightTime: '12h 55m', toDescent: '11h 19m', // top of descent: once it passes, the crew are up and the seat belt sign is on for good
 };
-export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '198'
+export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '135'
 export const RECORDING_CHANNEL = 8;
 
 const W = 640, H = 360;
@@ -151,7 +151,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   }
   // The safety demonstration: plays once when the headphones are first plugged in, then the channel guide opens.
   // Two quiet hints sit inside it: the screen slide mentions the live map on CH 02, and its picture shows a crew
-  // member's screen reading 50° N / 170° E beside a remote set to CH 220 (latitude + longitude = the crew channel).
+  // member's screen reading 60° N / 110° W beside a remote set to CH 170 (latitude + longitude = the crew channel).
   const DEMO = [ // [tag, line, sub-line, picture, seconds]
     ['Safety demonstration', 'Welcome aboard EV-312. Fasten your belt low and tight.', 'Keep it fastened whenever the sign is lit.', 1, 4],
     ['Exits and oxygen', 'Your nearest exit may be behind you.', 'If masks drop, fit your own first. Your life vest is under your seat.', 2, 4],
@@ -194,11 +194,11 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
       g.fillStyle = '#3d6b4a'; g.beginPath(); g.ellipse(-170, -20, 40, 60, 0, 0, Math.PI * 2); g.fill();
       g.strokeStyle = 'rgba(243,178,52,.9)'; g.setLineDash([6, 5]); g.lineWidth = 2; g.beginPath(); g.moveTo(20, 30); g.quadraticCurveTo(-60, -40, -150, -20); g.stroke(); g.setLineDash([]);
       g.restore(); g.fillStyle = 'rgba(5,12,24,.85)'; g.fillRect(-182, 4, 96, 36);
-      g.fillStyle = ink; g.font = '700 12px "DM Mono", monospace'; g.fillText('50° N', -174, 19); g.fillText('170° E', -174, 34);
+      g.fillStyle = ink; g.font = '700 12px "DM Mono", monospace'; g.fillText('60° N', -174, 19); g.fillText('110° W', -174, 34);
       g.fillStyle = '#7fe3d8'; g.fillText('CH 02', -24, -68);
       // the handset
       g.fillStyle = '#1d2533'; g.beginPath(); g.roundRect(90, -70, 74, 150, 14); g.fill();
-      g.fillStyle = '#0b1a2e'; g.fillRect(100, -58, 54, 28); g.fillStyle = '#7fe3d8'; g.font = '700 14px "DM Mono", monospace'; g.fillText('CH 220', 101, -38);
+      g.fillStyle = '#0b1a2e'; g.fillRect(100, -58, 54, 28); g.fillStyle = '#7fe3d8'; g.font = '700 14px "DM Mono", monospace'; g.fillText('CH 170', 101, -38);
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { g.fillStyle = '#3a4558'; g.beginPath(); g.arc(106 + c * 21, -10 + r * 22, 7, 0, Math.PI * 2); g.fill(); }
       g.fillStyle = soft; g.font = '11px "DM Mono", monospace'; g.fillText('CREW', 110, 70);
     }
@@ -311,9 +311,9 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
 }
 
 // --- art ---
-// Westbound over Alaska and the North Pacific: Toronto on the right, Tokyo on the left. The aircraft bends north of
-// the planned route on the way down to Japan (the discrepancy is only visual).
-const TRACK = actualTrack(FLIGHT.lon.deg + FLIGHT.lon.min / 60, FLIGHT.lat.deg + FLIGHT.lat.min / 60);
+// Westbound over Alaska and the North Pacific: Toronto on the right, Tokyo on the left. An hour out,
+// over northern Ontario, the aircraft is already north of the planned route (the discrepancy is only visual).
+const TRACK = actualTrack(360 - FLIGHT.lon.deg - FLIGHT.lon.min / 60, FLIGHT.lat.deg + FLIGHT.lat.min / 60);
 const DESCENT_K = 0.905; // top of descent, about half an hour short of Tokyo
 function drawMap(g) {
   const W = 640, H = 360;
