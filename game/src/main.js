@@ -277,7 +277,7 @@ function drawBoardingPass(g, W, H, p) {
   g.fillStyle = '#f3b234'; g.fillRect(0, band, W, 5);
   passPlane(g, 70, band / 2, 1.05, '#ffffff');
   g.fillStyle = '#ffffff'; g.font = '800 34px "Segoe UI", Arial, sans-serif'; g.fillText('BOARDING PASS', 130, band / 2 + 12);
-  g.font = '700 22px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('EV AIR', stubX - 30, band / 2 + 9); g.textAlign = 'left';
+  g.font = '700 22px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('V-AIR', stubX - 30, band / 2 + 9); g.textAlign = 'left';
   g.font = '800 26px "Segoe UI", Arial, sans-serif'; g.fillText('BOARDING PASS', stubX + 30, band / 2 + 10);
   g.restore();
   // perforation
@@ -306,7 +306,7 @@ function drawBoardingPass(g, W, H, p) {
 }
 function boardingPassTexture(p) { return canvasTexture((g, w, h) => drawBoardingPass(g, w, h, p), 1100, 500); }
 function ticketTexture(seat) {
-  return boardingPassTexture({ name: 'M. VALE', flight: 'EV-312', date: '18 DEC', seat, from: ['LIS', 'Lisbon'], to: ['YHZ', 'Halifax'], gate: '03', boarding: '20:40', cabin: 'BUSINESS', footer: 'T  POCKET PASS' });
+  return boardingPassTexture({ name: 'M. VALE', flight: 'EV-312', date: '18 DEC', seat, from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'BUSINESS', footer: 'T  POCKET PASS' });
 }
 
 // Picture-only sticker: one bold aircraft window, as a modern die-cut vinyl sticker (flat colours, white cut line)
@@ -626,7 +626,7 @@ function makeShell() {
 // ---------------------------------------------------------------------------
 // Aircraft exterior: smooth lathed nose and tail, painted belly and cheatline, rounded windows, swept wings.
 // ---------------------------------------------------------------------------
-// Fuselage paint: white body, navy belly and an EV-blue cheatline, painted by world height so every piece matches.
+// Fuselage paint: white body, navy belly and a V-Air blue cheatline, painted by world height so every piece matches.
 function liveryMaterial(opts = {}) { // opts.fade = [d0, d1]: bands fade out between local depths d0 and d1 (the nose)
   const skin = SURFACES.aircraftSkin('#f6f8fb');
   const m = new THREE.MeshPhysicalMaterial({
@@ -1199,13 +1199,13 @@ function makeAircraftExterior() {
     blade.rotation.x = -0.35;
   }
 
-  // Tail fin with the EV logo, registration & swept stabilisers
+  // Tail fin with the V-Air logo, registration & swept stabilisers
   const finY = ay + 3.2, finZ = AC.tailZ + 4.2;
   const fin = sweptPlan([[0, 0], [8.5, 0], [13.6, 12.4], [9.9, 12.4]], 0.44, M.tail, 'Tail fin');
   fin.rotation.y = -Math.PI / 2; fin.position.set(ax + 0.22, finY, finZ);
   const logo = canvasTexture((g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.font = '800 300px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('EV', w / 2, h / 2 + 20); g.fillStyle = '#f3b234'; g.fillRect(w * 0.2, h * 0.82, w * 0.6, 26);
+    g.fillText('V', w / 2, h / 2 + 20); g.fillStyle = '#f3b234'; g.fillRect(w * 0.2, h * 0.82, w * 0.6, 26);
   }, 512, 512);
   for (const side of [-1, 1]) {
     const p = plane('Tail logo', [ax + side * 0.42, finY + 5.1, finZ + 8.7], [3.4, 3.4], logo, [0, side * Math.PI / 2, 0]);
@@ -1216,12 +1216,12 @@ function makeAircraftExterior() {
   // Fuselage titles above the upper-deck windows + aft registration marking EV-312
   const titles = canvasTexture((g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#13294f'; g.font = 'italic 800 150px "Segoe UI", Arial, sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EV AIR', w / 2, h / 2 - 8);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('V-AIR', w / 2, h / 2 - 8);
     g.fillStyle = '#f3b234'; g.fillRect(w * 0.22, h - 34, w * 0.56, 14);
   }, 900, 220);
   const regTex = canvasTexture((g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#1d2d44'; g.font = '700 110px "DM Mono", Consolas, monospace';
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CS-EV312', w / 2, h / 2);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('C-GEVA', w / 2, h / 2);
   }, 600, 160);
   for (const side of [-1, 1]) {
     const y = 5.1, sx = skinXOut(y), nx = side * sx / (R * R), ny = (y - ay) / (R * SY) ** 2, nl = Math.hypot(nx, ny);
@@ -1341,6 +1341,10 @@ function makeOutside() {
       BEACON_LIGHTS.push({ bulb: ob, glow: og, offset: i * 0.23 });
     }
   }
+  { // downtown Toronto far off: the city's slim broadcast tower above the skyline
+    const tx = -112, tz = -8, spire = (r1, r2, h, y) => cylinder('City tower', r1, r2, h, [tx, APRON_Y + y + h / 2, tz], skyMat, 14);
+    spire(0.55, 1.5, 27, 0); spire(2.3, 1.5, 1.3, 26.5); spire(1.5, 2.3, 0.9, 27.8); spire(0.34, 0.5, 6, 28.7); spire(0.75, 0.75, 0.6, 34.2); spire(0.05, 0.26, 8.5, 34.8);
+  }
   cylinder('Control tower', 1.2, 1.6, 22, [-70, APRON_Y + 11, 30], M.white, 20);
   const cab = cylinder('Tower cab', 3.2, 2.4, 3, [-70, APRON_Y + 23, 30], new THREE.MeshStandardMaterial({ color: '#1b2c40', roughness: 0.16, metalness: 0.58, emissive: '#ffcf88', emissiveIntensity: 0.42 }), 20);
   cylinder('Tower cap', 3.5, 3.2, 0.45, [-70, APRON_Y + 24.7, 30], M.darkSteel, 20);
@@ -1407,7 +1411,7 @@ function distantJet(x, z, rotY, tail = '#2f6fd6', scale = 1) {
   return g;
 }
 
-// Fills the view out to the horizon: non-overlapping grass/apron/runway zones, concourse frontage, and alpine ridges.
+// Fills the view out to the horizon: non-overlapping grass/apron/runway zones, concourse frontage, and low wooded rises.
 function makeAirportSurroundings() {
   // West airfield grass beyond the runway (x: -225 .. -172.5) and east landside grass behind concourse (x: 18 .. 220)
   const westGrass = new THREE.Mesh(new THREE.PlaneGeometry(54, 420), M.grass); westGrass.rotation.x = -Math.PI / 2; westGrass.position.set(-199.5, APRON_Y, 0); westGrass.receiveShadow = true; westGrass.userData.noSettle = true; world.add(westGrass);
@@ -1441,7 +1445,7 @@ function makeAirportSurroundings() {
   });
   distantJet(-80, -40, Math.PI / 2, '#c8432e', 0.9);
   distantJet(-95, 55, -Math.PI / 2, '#13294f', 0.9);
-  // Sculpted alpine ridge ring on the horizon
+  // Low, hazy ground on the horizon (the country around Toronto is flat)
   world.add(createMountainRange(APRON_Y));
 }
 
@@ -1455,7 +1459,7 @@ function makeGate() {
     g.fillStyle = '#0c1d3d'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234'; g.font = '700 300px "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('03', w / 2, h / 2 + 15);
   }, 512, 272));
-  const gateSign = plane('Gate departures monitor', [1.6, 3.55, -9.68], [2.6, 0.9], screenTexture('EV-312 · HALIFAX', [{ text: 'Departs 20:40 · Now boarding', color: '#7fe3d8', size: 40 }, { text: 'Boarding pass with seat required', size: 30 }], { titleSize: 62 }));
+  const gateSign = plane('Gate departures monitor', [1.6, 3.55, -9.68], [2.6, 0.9], screenTexture('EV-312 · TOKYO', [{ text: 'Departs 20:40 · Now boarding', color: '#7fe3d8', size: 40 }, { text: 'Boarding pass with seat required', size: 30 }], { titleSize: 62 }));
   box('Gate monitor bezel', [2.7, 1.0, 0.08], [1.6, 3.55, -9.73], M.black);
   scene.userData.gateSign = gateSign; gateSign.userData.noBatch = true;
 
@@ -1556,15 +1560,15 @@ function makeJetBridge() {
     box('Canopy fold', [0.07, 0.08, 2 * (half + grow) + 0.08], [x, wallH + 0.2 + grow, zTurn], M.rubber, { cast: false });
   }
   // Wayfinding: a crisp backlit lightbox on the end wall where the tunnel turns toward the aircraft
-  box('Halifax lightbox', [2.1, 0.62, 0.12], [0, 1.95, zFar + 0.08], M.black);
+  box('Destination lightbox', [2.1, 0.62, 0.12], [0, 1.95, zFar + 0.08], M.black);
   plane('Jet bridge sign', [0, 1.95, zFar + 0.145], [2.0, 0.54], canvasTexture((g, w, h) => {
     const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#12254a'); grd.addColorStop(1, '#0a1630'); g.fillStyle = grd; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f3b234'; g.fillRect(0, h - 22, w, 22);
     // arrow pointing left (toward the aircraft)
     g.beginPath(); g.moveTo(70, h / 2 - 8); g.lineTo(170, h / 2 - 98); g.lineTo(170, h / 2 - 44); g.lineTo(290, h / 2 - 44); g.lineTo(290, h / 2 + 28); g.lineTo(170, h / 2 + 28); g.lineTo(170, h / 2 + 82); g.closePath(); g.fill();
-    g.fillStyle = '#ffffff'; g.textBaseline = 'alphabetic'; g.font = '700 150px "Segoe UI", Arial, sans-serif'; g.fillText('HALIFAX', 350, 180);
+    g.fillStyle = '#ffffff'; g.textBaseline = 'alphabetic'; g.font = '700 150px "Segoe UI", Arial, sans-serif'; g.fillText('TOKYO', 350, 180);
     g.fillStyle = '#9fc4e8'; g.font = '600 66px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312  ·  Forward door  ·  Gate 03', 354, 268);
-    g.fillStyle = '#f3b234'; g.font = '700 70px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('EV AIR', w - 50, 92);
+    g.fillStyle = '#f3b234'; g.font = '700 70px "Segoe UI", Arial, sans-serif'; g.textAlign = 'right'; g.fillText('V-AIR', w - 50, 92);
   }, 2048, 552));
   plane('Jet bridge carpet arrow', [-4, 0.01, zTurn], [1.2, 0.5], canvasTexture((g, w, h) => {
     g.fillStyle = '#4a525c'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3b234';
@@ -1752,7 +1756,7 @@ const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0',
 function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
   const sw = screenW, sh = screenW * 0.6;
   rbox(`${name} screen bezel`, [sw + 0.04, sh + 0.04, 0.025], [x, screenY, z], M.black, 0.01, parent);
-  const tex = kitMat.idleTex ||= screenTexture('EV AIR', [{ text: 'Welcome aboard', size: 40 }], { titleSize: 70 }); // one picture for every idle screen
+  const tex = kitMat.idleTex ||= screenTexture('V-AIR', [{ text: 'Welcome aboard', size: 40 }], { titleSize: 70 }); // one picture for every idle screen
   const scr = plane(`${name} seat-back screen`, [x, screenY, z + 0.014], [sw, sh], tex, [0, 0, 0], parent);
   scr.material.side = THREE.FrontSide; scr.userData.seat = name.replace('Seat ', '');
   seatScreens[scr.userData.seat] = scr;
@@ -2335,7 +2339,7 @@ function makeCockpit() {
   const cduTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#07120e'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#3cff8a'; g.font = '700 20px monospace';
-    g.fillText('EV-312   RTE 1', 10, 26); g.fillText('CYHZ  FL360', 10, 52); g.fillText('M0.84  250KT', 10, 78);
+    g.fillText('EV-312   RTE 1', 10, 26); g.fillText('RJTT  FL360', 10, 52); g.fillText('M0.84  250KT', 10, 78);
     g.fillStyle = '#1e242b'; g.fillRect(0, 92, w, h - 92);
     for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) {
       g.fillStyle = r === 0 ? '#3a4654' : '#cbd3dc'; g.fillRect(10 + c * 28, 102 + r * 20, 20, 14);
@@ -2428,7 +2432,7 @@ function makeCockpit() {
     g.fillStyle = '#d8e4ef'; g.fillRect(10, 10, w - 20, h - 20);
     g.strokeStyle = '#1f2c3f'; g.lineWidth = 4; g.beginPath(); g.moveTo(40, 210); g.lineTo(140, 50); g.moveTo(20, 120); g.lineTo(180, 140); g.stroke();
     g.fillStyle = '#b32828'; g.beginPath(); g.arc(110, 100, 12, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#132a4c'; g.font = '700 20px sans-serif'; g.fillText('CYHZ RWY 23', 28, 38);
+    g.fillStyle = '#132a4c'; g.font = '700 20px sans-serif'; g.fillText('CYYZ RWY 23', 28, 38);
   }, 200, 250);
   const sheepMat = material('#cfc8b8', 0.92, 0.0);
   for (const s of [-1, 1]) {
@@ -2690,7 +2694,7 @@ function makeCrewRest() {
   const clockTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#0e1722'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#9fe2ff'; g.font = '700 48px Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('02:47', w / 2, h / 2);
+    g.fillText('22:47', w / 2, h / 2);
   }, 180, 72);
   const sheet = material('#f4f3ef', 0.9, 0), backMat = material('#c2b8a8', 0.82, 0.02), navy = material('#1d2e52', 0.9, 0);
   const closedCurtains = [];
@@ -2855,7 +2859,7 @@ function makeCrewRest() {
     g.fillStyle = '#091522'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f3b234'; g.font = '700 28px Consolas, monospace'; g.fillText('EV-312 · BRIEFING', 20, 42);
     g.fillStyle = '#9fe2ff'; g.font = '600 22px Consolas, monospace';
-    g.fillText('ROUTE: CYHZ -> EGLL', 20, 86);
+    g.fillText('ROUTE: CYYZ -> RJTT', 20, 86);
     g.fillText('CRZ:   FL360  M0.84', 20, 118);
     g.fillText('FUEL:  82%  (OK)', 20, 150);
     g.fillText('WX:    CAVOK  14KT', 20, 182);
@@ -3863,7 +3867,7 @@ function makeUpperDeck() {
 
       // Large framed wall-mounted IFE Cinema TV on forward divider wall directly facing the armchair
       rbox(`Suite ${code} TV bezel`, [1.06, 0.62, 0.038], [seatX, U + 1.48, z0 + 0.065], M.black, 0.018);
-      const tvTex = screenTexture(`SUITE ${code}`, [{ text: 'First Class Private Suite', size: 32 }, { text: 'Welcome aboard EV AIR', size: 28 }], { titleSize: 64 });
+      const tvTex = screenTexture(`SUITE ${code}`, [{ text: 'First Class Private Suite', size: 32 }, { text: 'Welcome aboard V-AIR', size: 28 }], { titleSize: 64 });
       wallSign(`Suite ${code} TV`, [seatX, U + 1.48, z0 + 0.088], [0.96, 0.54], tvTex, 0);
       box('Suite ceiling cove', [0.88, 0.018, 1.35], [seatX, UPPER_CEIL - 0.034, zm], goldCove, { cast: false });
     }
@@ -5238,13 +5242,13 @@ function drawBagTag(g, x, y, w, h, name, bagNo) {
   g.fillStyle = '#132c5a'; g.fillRect(0, 0, w * 0.2, h); // airline strip
   g.fillStyle = '#f3b234'; g.fillRect(w * 0.2, 0, w * 0.012, h);
   g.save(); g.translate(w * 0.1, h / 2); g.rotate(-Math.PI / 2); g.fillStyle = '#ffffff'; g.textAlign = 'center';
-  g.font = `800 ${h * 0.2}px "Segoe UI", Arial, sans-serif`; g.fillText('EV AIR', 0, h * 0.07); g.restore();
+  g.font = `800 ${h * 0.2}px "Segoe UI", Arial, sans-serif`; g.fillText('V-AIR', 0, h * 0.07); g.restore();
   const tx = w * 0.25;
-  g.fillStyle = '#0e1726'; g.font = `800 ${h * 0.34}px "Segoe UI", Arial, sans-serif`; g.fillText('YHZ', tx, h * 0.42);
-  g.fillStyle = '#5b6570'; g.font = `600 ${h * 0.085}px "DM Mono", "Consolas", monospace`; g.fillText('HALIFAX', tx + h * 0.02, h * 0.56);
+  g.fillStyle = '#0e1726'; g.font = `800 ${h * 0.34}px "Segoe UI", Arial, sans-serif`; g.fillText('HND', tx, h * 0.42);
+  g.fillStyle = '#5b6570'; g.font = `600 ${h * 0.085}px "DM Mono", "Consolas", monospace`; g.fillText('TOKYO', tx + h * 0.02, h * 0.56);
   g.fillStyle = '#0e1726'; g.font = `700 ${h * 0.11}px "DM Mono", "Consolas", monospace`;
   g.textAlign = 'right'; g.fillText(name, w * 0.95, h * 0.2); g.fillText('EV-312', w * 0.95, h * 0.35);
-  g.fillStyle = '#5b6570'; g.font = `500 ${h * 0.08}px "DM Mono", "Consolas", monospace`; g.fillText('18 DEC · LIS', w * 0.95, h * 0.48); g.textAlign = 'left';
+  g.fillStyle = '#5b6570'; g.font = `500 ${h * 0.08}px "DM Mono", "Consolas", monospace`; g.fillText('18 DEC · YYZ', w * 0.95, h * 0.48); g.textAlign = 'left';
   // barcode
   let bx = tx; const by = h * 0.66, bh = h * 0.2; g.fillStyle = '#0e1726';
   for (let i = 0; bx < w * 0.95; i++) { const bw = ((i * 7 + bagNo.charCodeAt(i % bagNo.length)) % 3 + 1) * h * 0.008; if (i % 2 === 0) g.fillRect(bx, by, bw, bh); bx += bw + h * 0.006; }
@@ -5343,7 +5347,7 @@ function makeSeating() {
   }
 
   // RED HERRING: someone else's boarding pass stub dropped in the aisle
-  const stubTex = boardingPassTexture({ name: 'D. PARK', flight: 'EV-312', date: '18 DEC', seat: '11B', from: ['LIS', 'Lisbon'], to: ['YHZ', 'Halifax'], gate: '03', boarding: '20:40', cabin: 'ECONOMY' });
+  const stubTex = boardingPassTexture({ name: 'D. PARK', flight: 'EV-312', date: '18 DEC', seat: '11B', from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'ECONOMY' });
   clue(plane('Dropped boarding pass', [-0.9, 0.012, 3.4], [0.33, 0.15], stubTex, [-Math.PI / 2, 0, 0.6]), stubTex, 'Pick up the boarding pass', { id: 'park', cat: 'Passengers', title: 'D. Park\'s boarding pass', where: 'Gate 03 floor' });
   world.getObjectByName('Dropped boarding pass').material.alphaTest = 0.5; // rounded corners
 }
@@ -5361,7 +5365,7 @@ function makeBar() {
   cylinder('Coffee cup', 0.045, 0.035, 0.1, [-7.0, 1.15, 5.7], M.white, 16);
 
   // BUSINESS clue: M. Vale's amenity kit on the bar
-  const kitTex = paperTexture('EV AIR  BUSINESS', [
+  const kitTex = paperTexture('V-AIR  BUSINESS', [
     { text: 'Amenity kit', size: 44, color: '#d1a751' },
     { text: '' },
     { text: 'Prepared for:  M. VALE', size: 46, bold: true },
@@ -5431,7 +5435,7 @@ function makeKiosk() {
     g.fillStyle = '#e9eef0'; g.font = '600 44px "Segoe UI", sans-serif'; g.fillText('Jo', 40, 140);
     g.fillStyle = '#26363c'; g.beginPath(); g.roundRect(40, 190, w - 120, 260, 36); g.fill();
     g.fillStyle = '#e9eef0'; g.font = '40px "Segoe UI", sans-serif';
-    ['Have a good flight!!', 'Sit on the RIGHT side so', 'you see the harbour lights', 'coming into Halifax xx'].forEach((t, i) => g.fillText(t, 70, 255 + i * 54));
+    ['Have a good flight!!', 'Sit on the RIGHT side so', 'you see the city lights', 'coming into Tokyo xx'].forEach((t, i) => g.fillText(t, 70, 255 + i * 54));
     g.fillStyle = '#7e9095'; g.font = '28px "Segoe UI", sans-serif'; g.fillText('Today 18:42', 40, 500);
     g.fillStyle = '#3a8fd6'; g.beginPath(); g.roundRect(w - 520, 540, 480, 120, 36); g.fill();
     g.fillStyle = '#ffffff'; g.font = '40px "Segoe UI", sans-serif'; g.fillText('Ha. Already on it.', w - 480, 615);
@@ -5473,7 +5477,7 @@ function makeTotems() {
     g.strokeStyle = 'rgba(150,255,200,0.6)'; g.lineWidth = 18;
     for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(0, 220 + i * 70); g.bezierCurveTo(200, 120 + i * 90, 400, 360 + i * 40, w, 200 + i * 60); g.stroke(); }
     g.fillStyle = '#ffffff'; g.font = '700 64px "Segoe UI", Arial, sans-serif'; g.fillText('CHASE THE', 50, 640); g.fillText('NORTHERN', 50, 715); g.fillText('LIGHTS', 50, 790);
-    g.font = '36px "Segoe UI", Arial, sans-serif'; g.fillText('EV Air · Halifax and beyond', 50, 870);
+    g.font = '32px "Segoe UI", Arial, sans-serif'; g.fillText('V-Air · Over the top to Tokyo', 50, 870);
   }, 560, 1000));
   block(-2.9, -2.3, 4.75, 5.25);
 
@@ -5481,9 +5485,9 @@ function makeTotems() {
   cylinder('FIDS pole', 0.06, 0.06, 2.4, [5.8, 1.2, 5.2], M.chrome, 16);
   rbox('FIDS housing', [1.7, 1.0, 0.1], [5.8, 2.9, 5.2], M.black, 0.03);
   plane('FIDS screen', [5.8, 2.9, 5.255], [1.6, 0.9], screenTexture('Departures', [
-    { text: 'EV-312  HALIFAX     20:40  03  BOARDING', size: 34, mono: true, color: '#7fe3d8' },
-    { text: 'EV-318  REYKJAVIK   21:05  05  ON TIME', size: 34, mono: true },
-    { text: 'EV-204  LISBON      21:20  07  DELAYED', size: 34, mono: true, color: '#f3b234' },
+    { text: 'EV-312  TOKYO       20:40  03  BOARDING', size: 34, mono: true, color: '#7fe3d8' },
+    { text: 'EV-318  REYKJAVIK   21:05  04  ON TIME', size: 34, mono: true },
+    { text: 'EV-204  LISBON      21:20  05  DELAYED', size: 34, mono: true, color: '#f3b234' },
     { text: 'EV-090  BOSTON      21:45  02  ON TIME', size: 34, mono: true },
     { text: 'EV-511  ST. JOHN\'S  22:10  06  ON TIME', size: 34, mono: true },
   ], { titleSize: 58, h: 576 }));
@@ -5496,7 +5500,7 @@ function makeTotems() {
     const grad = g.createLinearGradient(0, 0, w, h); grad.addColorStop(0, '#132c5a'); grad.addColorStop(1, '#1f63d6');
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
     g.fillStyle = '#ffffff'; g.font = '700 86px "Segoe UI", Arial, sans-serif'; g.fillText('Welcome to', 60, 200); g.fillText('Concourse C', 60, 300);
-    g.fillStyle = '#f3b234'; g.font = '40px "Segoe UI", Arial, sans-serif'; g.fillText('Gates 01 – 08 · EV Air', 64, 380);
+    g.fillStyle = '#f3b234'; g.font = '40px "Segoe UI", Arial, sans-serif'; g.fillText('Gates 01 – 08 · V-Air', 64, 380);
   }, 1024, 560), [0, -Math.PI / 2, 0]);
 
   // Planters: indoor olive-style trees in tall fibreglass planters. Each has a curving trunk that forks into
@@ -5565,7 +5569,7 @@ function makeGateDressing() {
     g.fillStyle = '#0c1d3d'; g.font = '800 36px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('GROUP 1', w / 2, 38);
     g.fillStyle = '#ffffff'; g.font = '700 44px "Segoe UI", Arial, sans-serif'; g.fillText('BOARDING', w / 2, 140);
-    g.fillStyle = '#8eb6e8'; g.font = '600 32px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312 · YHZ', w / 2, 200);
+    g.fillStyle = '#8eb6e8'; g.font = '600 32px "Segoe UI", Arial, sans-serif'; g.fillText('EV-312 · HND', w / 2, 200);
     g.fillStyle = '#dce7f5'; g.font = '500 24px "Segoe UI", Arial, sans-serif';
     g.fillText('Have boarding pass', w / 2, 285); g.fillText('& ID ready', w / 2, 318);
   }, 260, 360));
@@ -5785,7 +5789,7 @@ function submitSeat() {
     keep({ id: 'pass', cat: 'Personal', title: 'Your boarding pass', where: 'Your pocket' }, ticketFace.material.map);
     ticketGroup.visible = true;
     const sign = scene.userData.gateSign;
-    sign.material.map = screenTexture('EV-312 · HALIFAX', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
+    sign.material.map = screenTexture('EV-312 · TOKYO', [{ text: 'M. Vale · Seat 5D', color: '#7fe3d8', size: 44 }, { text: 'Please board now', size: 34 }], { titleSize: 62 });
     sign.material.needsUpdate = true;
     // The gate doors slide open once the pass is pocketed (the camera stays where you are).
     // Take the mouse back right away (this runs inside the Enter key or click, so the browser allows it)
@@ -6514,7 +6518,7 @@ const skyTex = new THREE.CanvasTexture(skyscreen.canvas); skyTex.colorSpace = TH
   skyscreen.frame(performance.now()); skyTex.needsUpdate = true;
 }
 const ifePanel = document.createElement('div'); ifePanel.id = 'ifePanel'; ifePanel.hidden = true;
-ifePanel.innerHTML = `<div class="ife-top"><span>EV AIR · SKYSCREEN · SEAT 5D</span><span class="ife-esc">E to look up</span></div>
+ifePanel.innerHTML = `<div class="ife-top"><span>V-AIR · SKYSCREEN · SEAT 5D</span><span class="ife-esc">E to look up</span></div>
   <div class="ife-screen"></div>
   <div class="ife-keys">${['UP', 'DOWN', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'CLR', 'GO'].map(k => `<button data-k="${k}" class="${k.length > 1 ? 'wide' : ''}">${{ UP: 'CH +', DOWN: 'CH −', CLR: 'Clear', GO: 'Go' }[k] || k}</button>`).join('')}</div>`;
 document.body.appendChild(ifePanel);
@@ -6527,7 +6531,7 @@ ifePanel.addEventListener('click', e => {
 });
 const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#f4efe2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d2a44'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
-  g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('EV AIR · Safety on board', 40, 74);
+  g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('V-AIR · Safety on board', 40, 74);
   g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 19', 40, 112);
   // a simple seat plan: rows 1-7 Business, 10-19 Economy
   const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], marked = [2, 3, 6, 7];
@@ -6937,7 +6941,7 @@ waitingVan.visible = false; waitingVan.userData.noBatch = true; waitingVan.userD
   AIRCRAFT_PARTS.push(bag);
 }
 // Puzzle 4: the forward galley call monitor, the crew service report in a drawer beneath it, and a blue call button
-// over every seat. Both the monitor and the drawer come alive once puzzle 3 is solved (the CH 90 reel found).
+// over every seat. Both the monitor and the drawer come alive once puzzle 3 is solved (the crew training reel found).
 // The player walks to each serviced seat and presses its lit blue call button to clear it, in the order the report
 // lists the deliveries. One state object (story/galleyPuzzle.js) drives the monitor, the report and the buttons.
 // When the four delivered calls are cleared, PUZZLE4_NEXT runs: it opens puzzle 5 (its event is set further down).

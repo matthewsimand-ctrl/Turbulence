@@ -24,7 +24,7 @@ export function createGalleyMonitor(puzzle) {
   function draw(now, hover, locked) {
     if (locked) { // before puzzle 3: crew standby screen
       g.fillStyle = '#05080c'; g.fillRect(0, 0, W, H); g.fillStyle = '#2b3a50'; g.font = '700 28px "DM Mono", monospace'; g.textAlign = 'center';
-      g.fillText('EV AIR · CABIN SYSTEMS', W / 2, H / 2 - 10); g.font = '600 18px "DM Mono", monospace'; g.fillText('STANDBY', W / 2, H / 2 + 26); g.textAlign = 'left'; return;
+      g.fillText('V-AIR · CABIN SYSTEMS', W / 2, H / 2 - 10); g.font = '600 18px "DM Mono", monospace'; g.fillText('STANDBY', W / 2, H / 2 + 26); g.textAlign = 'left'; return;
     }
     const st = puzzle.state;
     // Sequential chase pulse for Puzzle 4: 4 steps @ 800 ms each + 750 ms pause = 3950 ms cycle

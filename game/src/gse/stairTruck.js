@@ -76,7 +76,7 @@ export function buildStairTruck() {
   // Livery along the panels: reads uphill from the left side and downhill from the right
   const livery = decalMaterial(1024, 192, (g, w, h) => {
     g.fillStyle = NAVY; g.font = 'italic 800 150px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('EV AIR', w / 2 - 60, h / 2 + 6);
+    g.fillText('V-AIR', w / 2 - 60, h / 2 + 6);
     g.fillStyle = GOLD; g.fillRect(w / 2 + 210, h / 2 - 14, 150, 28);
   });
   const lx = -0.7, ly = y(lx) - bot + 0.6;

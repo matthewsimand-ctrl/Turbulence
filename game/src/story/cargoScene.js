@@ -39,7 +39,7 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     v.box([4.0, 0.06, 2.3], [-1.45, 0.73, 0], MAT.chassis, { r: 0.02 }); // scissor base frame
     v.box([0.6, 0.55, 1.2], [1.0, 0.98, 0.5], MAT.chassis, { r: 0.04 }); // hydraulic power pack
     v.box([0.5, 0.4, 0.5], [1.0, 0.92, -0.75], body, { r: 0.04 });
-    const logo = lettering('EV GROUND', { color: '#13294f', size: 110, italic: true });
+    const logo = lettering('V-AIR GROUND', { color: '#13294f', size: 110, italic: true });
     v.decals(logo, [1.5, 0.28], 1.6, 0.62, 1.5);
     v.decals(lettering('L-07', { color: '#23292f', size: 120 }), [0.5, 0.22], -2.6, 0.62, 1.5);
     loader.add(v.finish());

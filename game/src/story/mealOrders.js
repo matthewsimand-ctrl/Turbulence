@@ -115,7 +115,7 @@ export const ORDER_DOCS = {
       style: 'memo', title: 'YESTERDAY\'S TRAYS · EV-311', ref: '17 DEC 2026', size: [1100, 860],
       paperColor: '#eadfc8', headerColor: '#7a2c22',
       stamp: 'YESTERDAY · 17 DEC', stampColor: '#a6261d', stampX: 430, stampY: 800, stampAngle: -0.05,
-      fields: [['Flight', 'EV-311  YHZ–LIS'], ['Keep for', 'REPEAT REQUESTS ONLY']],
+      fields: [['Flight', 'EV-311  HND–YYZ'], ['Keep for', 'REPEAT REQUESTS ONLY']],
       table: { head: ['Seat', 'Passenger', 'Main', 'Side', 'Drink'], widths: [0.09, 0.17, 0.28, 0.2, 0.26], rows: [
         ['1A', 'D. OSEI', 'Braised short rib', 'Bread roll', 'Breakfast tea'],
         ['3D', 'T. BELL', 'Mushroom risotto', 'Fruit cup', 'Black coffee'],
@@ -126,7 +126,7 @@ export const ORDER_DOCS = {
     },
   },
   // What each waiting passenger says, jotted down when you talk to them, so it can be read again beside the cards
-  guest1C: { cat: 'Passengers', title: 'Jotted down: 1C', where: 'Talking to the passenger in 1C', spec: { style: 'note', fold: false, text: '1C\nVegetarian.\nWorking all the way to Halifax,\ncan\'t nod off.' } },
+  guest1C: { cat: 'Passengers', title: 'Jotted down: 1C', where: 'Talking to the passenger in 1C', spec: { style: 'note', fold: false, text: '1C\nVegetarian.\nWorking all the way to Tokyo,\ncan\'t nod off.' } },
   guest6B: { cat: 'Passengers', title: 'Jotted down: 6B', where: 'Talking to the passenger in 6B', spec: { style: 'note', fold: false, text: '6B\nWants what M. Vale had in 5D\nlast night. Not the drink.' } },
   guest4B: { cat: 'Passengers', title: 'Jotted down: 4B', where: 'Talking to the passenger in 4B', spec: { style: 'note', fold: false, text: '4B\nRang ten minutes after 6B did.' } },
   valeNote: {

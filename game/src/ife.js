@@ -1,20 +1,21 @@
 // Room 03: the seat-back screen at 5D (in-flight entertainment).
 // Plug your headphones into the armrest jack: a safety demonstration plays first, and it carries the hints. Its
-// screen slide says to follow the flight on CH 02, and shows a map reading 50° N / 30° W beside a crew handset on
-// CH 80 (latitude + longitude = the crew channel). CH 02, the live flight map, arrives scrambled: a small sliding-tile
-// minigame restores it, and the map shows 48° N, 42° W, so the crew training channel is CH 90, which plays the Module 4
+// screen slide says to follow the flight on CH 02, and shows a map reading 60° N / 110° W beside a crew handset on
+// CH 170 (latitude + longitude = the crew channel). CH 02, the live flight map, arrives scrambled: a small sliding-tile
+// minigame restores it, and the map shows 49° N, 86° W, so the crew training channel is CH 135, which plays the Module 4
 // reel (only once the map is restored; static before): how blue call buttons light seats on the forward galley
 // monitor and how crew clear delivered calls in order (puzzle 4). Its button turns on your reading light (puzzle 5).
 // Story (not needed for the puzzle): CH 08 plays a recording saved on your headphones; the map shows the aircraft a
 // little north of its planned track; the reel cuts, for a moment, to a camera in the aft hold, and names "Vale".
 import { RECORDING, RECORDING_LENGTH } from './story/content.js';
+import { actualTrack, drawLand, project, routePoint } from './routeMap.js';
 
 export const FLIGHT = {
-  lat: { deg: 48, min: 12, dir: 'N' }, lon: { deg: 42, min: 37, dir: 'W' },
-  altitude: 37000, heading: 262, speed: 491, temp: -56, local: '21:58', toGo: '1h 51m',
-  flightTime: '6h 25m', toDescent: '1h 19m', // top of descent: once it passes, the crew are up and the seat belt sign is on for good
+  lat: { deg: 49, min: 12, dir: 'N' }, lon: { deg: 86, min: 17, dir: 'W' }, // minutes stay under 30, so rounding gives the same channel
+  altitude: 36000, speed: 471, toGo: '11h 51m', // 21:58 Toronto time, just over an hour after take-off (off the gate at 20:40), as dinner is served
+  flightTime: '12h 55m', toDescent: '11h 19m', // top of descent: once it passes, the crew are up and the seat belt sign is on for good
 };
-export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '90'
+export const TRAINING_CHANNEL = String(FLIGHT.lat.deg + FLIGHT.lon.deg); // '135'
 export const RECORDING_CHANNEL = 8;
 
 const W = 640, H = 360;
@@ -94,14 +95,14 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function offScreen() {
     g.fillStyle = '#05080d'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#5b6b7c'; g.font = '600 22px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center';
-    g.fillText('EV AIR · Plug in headphones to begin', W / 2, H / 2 - 6);
+    g.fillText('V-AIR · Plug in headphones to begin', W / 2, H / 2 - 6);
     g.font = '16px "Segoe UI", Arial, sans-serif'; g.fillText('Audio jack on the armrest', W / 2, H / 2 + 24); g.textAlign = 'left';
   }
   function readyScreen() {
     const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#122a55');
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
     g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.textAlign = 'center';
-    g.fillText('EV AIR · SKYSCREEN · EV-312', W / 2, H / 2 - 46);
+    g.fillText('V-AIR · SKYSCREEN · EV-312', W / 2, H / 2 - 46);
     g.fillStyle = '#ffffff'; g.font = '700 26px "Segoe UI", Arial, sans-serif';
     g.fillText('Headphones Connected', W / 2, H / 2 - 4);
     g.fillStyle = '#b9c7dc'; g.font = '18px "Segoe UI", Arial, sans-serif';
@@ -111,7 +112,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function header(title, sub) {
     const grad = g.createLinearGradient(0, 0, W, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#1b4a9a');
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#f3b234'; g.font = '700 15px "DM Mono", monospace'; g.fillText('EV AIR · SKYSCREEN', 24, 32);
+    g.fillStyle = '#f3b234'; g.font = '700 15px "DM Mono", monospace'; g.fillText('V-AIR · SKYSCREEN', 24, 32);
     g.fillStyle = '#ffffff'; g.font = '700 30px "Segoe UI", Arial, sans-serif'; g.fillText(title, 24, 70);
     if (sub) { g.fillStyle = '#b9c7dc'; g.font = '16px "Segoe UI", Arial, sans-serif'; g.fillText(sub, 24, 94); }
   }
@@ -143,19 +144,19 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
   function liveMap(t) {
     g.drawImage(map, 0, 0); drawPanel(g);
     // the aircraft creeps along its actual track, a little north of the planned route
-    const k = ACTUAL_K + Math.min(0.015, t * 0.0003), [x, y] = actualPoint(k), [x2, y2] = actualPoint(k + 0.01);
+    const k = TRACK.k + Math.min(0.006, t * 0.0001), [x, y] = TRACK.point(k), [x2, y2] = TRACK.point(k + 0.01);
     g.save(); g.translate(x, y); g.rotate(Math.atan2(y2 - y, x2 - x)); g.fillStyle = '#ffffff';
     g.beginPath(); g.moveTo(12, 0); g.lineTo(-8, -9); g.lineTo(-4, 0); g.lineTo(-8, 9); g.closePath(); g.fill(); g.restore();
     if (state.flash && t < 2.5) { g.fillStyle = 'rgba(15,90,44,.9)'; g.fillRect(W / 2 - 120, 16, 240, 34); g.fillStyle = '#c8ffd8'; g.font = '700 18px "DM Mono", monospace'; g.textAlign = 'center'; g.fillText(state.flash, W / 2, 40); g.textAlign = 'left'; }
   }
   // The safety demonstration: plays once when the headphones are first plugged in, then the channel guide opens.
   // Two quiet hints sit inside it: the screen slide mentions the live map on CH 02, and its picture shows a crew
-  // member's screen reading 50° N / 30° W beside a remote set to CH 80 (latitude + longitude = the crew channel).
+  // member's screen reading 60° N / 110° W beside a remote set to CH 170 (latitude + longitude = the crew channel).
   const DEMO = [ // [tag, line, sub-line, picture, seconds]
     ['Safety demonstration', 'Welcome aboard EV-312. Fasten your belt low and tight.', 'Keep it fastened whenever the sign is lit.', 1, 4],
     ['Exits and oxygen', 'Your nearest exit may be behind you.', 'If masks drop, fit your own first. Your life vest is under your seat.', 2, 4],
     ['Your screen', 'Follow our journey live on channel 02, the flight map.', 'Crew training channels follow our position: latitude + longitude.', 6, 7.5],
-    ['Thank you', 'Please read the safety card in your seat pocket.', 'Thank you for flying EV Air.', 7, 3],
+    ['Thank you', 'Please read the safety card in your seat pocket.', 'Thank you for flying V-Air.', 7, 3],
   ];
   const DEMO_LENGTH = DEMO.reduce((s, d) => s + d[4], 0);
   function demo(t) {
@@ -164,7 +165,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const grad = g.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, '#0c1d3d'); grad.addColorStop(1, '#122a55');
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
     g.globalAlpha = Math.min(1, k * 7, (1 - k) * 7);
-    g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.fillText(`EV AIR · ${tag.toUpperCase()}`, 22, 32);
+    g.fillStyle = '#f3b234'; g.font = '700 14px "DM Mono", monospace'; g.fillText(`V-AIR · ${tag.toUpperCase()}`, 22, 32);
     g.save(); g.translate(320, 150); demoArt(art, k); g.restore();
     g.fillStyle = '#ffffff'; g.font = '600 21px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText(a, W / 2, 292);
     g.fillStyle = '#b9c7dc'; g.font = '17px "Segoe UI", Arial, sans-serif'; g.fillText(b, W / 2, 320); g.textAlign = 'left';
@@ -175,7 +176,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     const ink = '#e9eef6', soft = '#6f87ad', gold = '#f3b234';
     const person = (x, y, s = 1) => { g.fillStyle = ink; g.beginPath(); g.arc(x, y - 52 * s, 13 * s, 0, Math.PI * 2); g.fill(); g.beginPath(); g.roundRect(x - 17 * s, y - 36 * s, 34 * s, 46 * s, 10 * s); g.fill(); };
     const seat = (x, y) => { g.fillStyle = soft; g.beginPath(); g.roundRect(x - 26, y - 70, 52, 80, 10); g.fill(); g.fillRect(x - 30, y + 6, 60, 16); };
-    if (i === 0) { g.fillStyle = gold; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('EV', 0, 20); g.fillStyle = ink; g.font = '16px "DM Mono", monospace'; g.fillText('SAFETY ON BOARD', 0, 54); g.textAlign = 'left'; }
+    if (i === 0) { g.fillStyle = gold; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('V', 0, 20); g.fillStyle = ink; g.font = '16px "DM Mono", monospace'; g.fillText('SAFETY ON BOARD', 0, 54); g.textAlign = 'left'; }
     if (i === 1) { seat(0, 50); person(0, 40); g.strokeStyle = gold; g.lineWidth = 7; g.beginPath(); g.moveTo(-30, 46); g.lineTo(30, 46); g.stroke(); g.fillStyle = '#c9d1dc'; g.fillRect(-12 + 4 * Math.sin(k * 12), 39, 24, 14); }
     if (i === 2) {
       g.strokeStyle = soft; g.lineWidth = 3; g.strokeRect(-200, -60, 400, 120);
@@ -193,11 +194,11 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
       g.fillStyle = '#3d6b4a'; g.beginPath(); g.ellipse(-170, -20, 40, 60, 0, 0, Math.PI * 2); g.fill();
       g.strokeStyle = 'rgba(243,178,52,.9)'; g.setLineDash([6, 5]); g.lineWidth = 2; g.beginPath(); g.moveTo(20, 30); g.quadraticCurveTo(-60, -40, -150, -20); g.stroke(); g.setLineDash([]);
       g.restore(); g.fillStyle = 'rgba(5,12,24,.85)'; g.fillRect(-182, 4, 96, 36);
-      g.fillStyle = ink; g.font = '700 12px "DM Mono", monospace'; g.fillText('50° N', -174, 19); g.fillText('30° W', -174, 34);
+      g.fillStyle = ink; g.font = '700 12px "DM Mono", monospace'; g.fillText('60° N', -174, 19); g.fillText('110° W', -174, 34);
       g.fillStyle = '#7fe3d8'; g.fillText('CH 02', -24, -68);
       // the handset
       g.fillStyle = '#1d2533'; g.beginPath(); g.roundRect(90, -70, 74, 150, 14); g.fill();
-      g.fillStyle = '#0b1a2e'; g.fillRect(100, -58, 54, 28); g.fillStyle = '#7fe3d8'; g.font = '700 14px "DM Mono", monospace'; g.fillText('CH 80', 104, -38);
+      g.fillStyle = '#0b1a2e'; g.fillRect(100, -58, 54, 28); g.fillStyle = '#7fe3d8'; g.font = '700 14px "DM Mono", monospace'; g.fillText('CH 170', 101, -38);
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { g.fillStyle = '#3a4558'; g.beginPath(); g.arc(106 + c * 21, -10 + r * 22, 7, 0, Math.PI * 2); g.fill(); }
       g.fillStyle = soft; g.font = '11px "DM Mono", monospace'; g.fillText('CREW', 110, 70);
     }
@@ -242,7 +243,7 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
     // service report work. It plays only once the map feed (CH 02) is restored. The reading-light button under it is
     // its own feature (puzzle 5).
     const slides = [ // [tag, line, sub-line, picture]
-      ['MODULE 4', 'Passenger call buttons', 'EV Air cabin crew training · confidential', 0],
+      ['MODULE 4', 'Passenger call buttons', 'V-Air cabin crew training · confidential', 0],
       ['CALLS', 'A passenger presses the blue call button above their seat.', 'The button stays lit overhead until the call is cleared.', 1],
       ['GALLEY', 'The seat lights amber on the forward galley monitor.', 'The monitor and the service report are kept in the galley.', 5],
       ['SERVICE', 'Log each request on the service report as you respond.', 'Once delivered, press the seat\'s blue button to clear it.', 6],
@@ -310,51 +311,39 @@ export function createIFE({ onTrainingStart, onLight, onRecording } = {}) {
 }
 
 // --- art ---
-// Westbound across the North Atlantic: Lisbon on the right, Halifax on the left. The planned route is a gentle
-// great-circle arc; the actual track bends north of it after mid-ocean (the discrepancy is only visual).
-const ACTUAL_K = 0.58;
-function routePoint(k) { // planned: Lisbon (lower right) to Halifax (left)
-  const p0 = [575, 262], p1 = [330, 150], p2 = [82, 170];
-  return [(1 - k) ** 2 * p0[0] + 2 * (1 - k) * k * p1[0] + k * k * p2[0], (1 - k) ** 2 * p0[1] + 2 * (1 - k) * k * p1[1] + k * k * p2[1]];
-}
-function actualPoint(k) { // drifts north (up) of the planned route after k = 0.3
-  const [x, y] = routePoint(k), d = Math.max(0, k - 0.3);
-  return [x, y - 120 * d * d - 28 * d];
-}
+// Westbound over Alaska and the North Pacific: Toronto on the right, Tokyo on the left. An hour out,
+// over northern Ontario, the aircraft is already north of the planned route (the discrepancy is only visual).
+const TRACK = actualTrack(360 - FLIGHT.lon.deg - FLIGHT.lon.min / 60, FLIGHT.lat.deg + FLIGHT.lat.min / 60);
+const DESCENT_K = 0.905; // top of descent, about half an hour short of Tokyo
 function drawMap(g) {
   const W = 640, H = 360;
   const sea = g.createLinearGradient(0, 0, 0, H); sea.addColorStop(0, '#0f3360'); sea.addColorStop(1, '#14427a');
   g.fillStyle = sea; g.fillRect(0, 0, W, H);
-  // land: Newfoundland and Nova Scotia (left), Iberia (right), Greenland's tip (top left)
-  g.fillStyle = '#3d6b4a';
-  g.beginPath(); g.moveTo(0, 60); g.bezierCurveTo(60, 70, 90, 110, 70, 150); g.bezierCurveTo(100, 168, 96, 196, 60, 206); g.bezierCurveTo(40, 230, 20, 240, 0, 250); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(118, 118); g.bezierCurveTo(150, 106, 168, 130, 156, 150); g.bezierCurveTo(140, 166, 116, 150, 118, 118); g.fill(); // Newfoundland
-  g.beginPath(); g.moveTo(560, 140); g.bezierCurveTo(600, 150, 610, 190, 590, 220); g.bezierCurveTo(600, 260, 590, 300, 640, 320); g.lineTo(640, 140); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(130, 0); g.bezierCurveTo(150, 30, 200, 40, 230, 0); g.fill();
-  // graticule
-  g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1;
-  for (let x = 0; x < W; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
-  for (let y = 0; y < H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  g.fillStyle = '#3d6b4a'; g.strokeStyle = 'rgba(190,225,200,.28)'; g.lineWidth = 1; g.lineJoin = 'round'; drawLand(g);
+  // graticule, every 20 degrees
+  g.strokeStyle = 'rgba(255,255,255,.08)';
+  for (let lon = 120; lon <= 300; lon += 20) { const [x] = project(lon, 0); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let lat = 20; lat <= 80; lat += 20) { const [, y] = project(0, lat); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   // planned route (dashed gold), and the track actually flown so far (solid white, bending north)
   g.lineWidth = 3; g.setLineDash([10, 8]); g.strokeStyle = 'rgba(243,178,52,.85)'; g.beginPath();
-  for (let k = 0; k <= 1.0001; k += 0.01) { const [x, y] = routePoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]);
-  g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath();
-  for (let k = 0; k <= ACTUAL_K + 0.0001; k += 0.01) { const [x, y] = actualPoint(k); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  for (let i = 0; i <= 200; i++) { const [x, y] = routePoint(i / 200); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]);
+  g.strokeStyle = '#ffffff'; g.beginPath();
+  for (let i = 0; i <= 200; i++) { const [x, y] = TRACK.point(TRACK.k * i / 200); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
   // top of descent, ahead on the planned route, with the time to it (amber, the way crew maps mark it)
-  { const [x, y] = routePoint(0.76); g.fillStyle = '#f3b234'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 6); g.lineTo(x - 7, y + 6); g.closePath(); g.fill();
-    g.font = '700 12px "DM Mono", monospace'; g.fillText('T/D', x - 10, y - 28); g.fillStyle = '#ffd98a'; g.font = '12px "DM Mono", monospace'; g.fillText(`in ${FLIGHT.toDescent}`, x - 28, y - 13); }
-  for (const [k, name] of [[0, 'LISBON LIS'], [1, 'HALIFAX YHZ']]) {
+  { const [x, y] = routePoint(DESCENT_K); g.fillStyle = '#f3b234'; g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 6); g.lineTo(x - 7, y + 6); g.closePath(); g.fill();
+    g.font = '700 12px "DM Mono", monospace'; g.fillText('T/D', x + 13, y + 12); g.fillStyle = '#ffd98a'; g.font = '12px "DM Mono", monospace'; g.fillText(`in ${FLIGHT.toDescent}`, x + 13, y + 27); }
+  for (const [k, name, dx] of [[0, 'TORONTO YYZ', -62], [1, 'TOKYO HND', -58]]) {
     const [x, y] = routePoint(k); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
-    g.font = '700 14px "DM Mono", monospace'; g.fillText(name, x + (k ? 10 : -100), y + (k ? 24 : 24));
+    g.font = '700 14px "DM Mono", monospace'; g.fillText(name, x + dx, y + 26);
   }
 }
 // The live data panel, drawn over the map only once the feed is restored (so the scrambled tiles give nothing away)
 function drawPanel(g) {
-  g.fillStyle = 'rgba(5,12,24,.82)'; g.fillRect(16, 196, 262, 154);
-  g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('EV-312 · LIVE', 30, 216);
+  g.fillStyle = 'rgba(5,12,24,.82)'; g.fillRect(226, 196, 262, 154); // over the open Pacific, clear of Japan and the track
+  g.fillStyle = '#f3b234'; g.font = '700 13px "DM Mono", monospace'; g.fillText('EV-312 · LIVE', 240, 216);
   const { lat, lon } = FLIGHT;
-  [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', '37,000 ft'], ['GROUND SPEED', '491 kt'], ['FLIGHT TIME', FLIGHT.flightTime], ['TO HALIFAX', FLIGHT.toGo]]
-    .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 30, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 158, y); });
+  [['LATITUDE', `${lat.deg}° ${lat.min}′ ${lat.dir}`], ['LONGITUDE', `${lon.deg}° ${lon.min}′ ${lon.dir}`], ['ALTITUDE', `${FLIGHT.altitude.toLocaleString('en-CA')} ft`], ['GROUND SPEED', `${FLIGHT.speed} kt`], ['FLIGHT TIME', FLIGHT.flightTime], ['TO TOKYO', FLIGHT.toGo]]
+    .forEach(([k, v], i) => { const y = 238 + i * 19; g.fillStyle = '#9fb1c8'; g.font = '13px "DM Mono", monospace'; g.fillText(k, 240, y); g.fillStyle = '#ffffff'; g.font = '700 15px "DM Mono", monospace'; g.fillText(v, 368, y); });
 }
 function drawSlideArt(g, i, k) {
   g.save(); g.translate(320, 142);
@@ -380,7 +369,7 @@ function drawSlideArt(g, i, k) {
     }
     g.fillStyle = litSeat ? '#ffb020' : '#5f6f84'; g.font = '700 13px "DM Mono", monospace'; g.fillText(label, -188, 84);
   };
-  if (i === 0) { g.fillStyle = '#f3b234'; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('M4', 0, 10); g.font = '18px "DM Mono", monospace'; g.fillStyle = '#9fb1c8'; g.fillText('EV AIR · CABIN CREW', 0, 50); }
+  if (i === 0) { g.fillStyle = '#f3b234'; g.font = '800 64px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('M4', 0, 10); g.font = '18px "DM Mono", monospace'; g.fillStyle = '#9fb1c8'; g.fillText('V-AIR · CABIN CREW', 0, 50); }
   if (i === 1) { // a hand reaches up and presses the second seat's call button
     for (let s = 0; s < 4; s++) seat(-150 + s * 100, 60, s === 1 && k > 0.4);
     const reach = Math.min(1, k / 0.4), hx = -36, hy = 60 - 60 * reach;

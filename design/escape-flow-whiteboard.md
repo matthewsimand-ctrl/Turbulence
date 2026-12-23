@@ -18,7 +18,7 @@ The passenger always books the same kind of seat. Four preferences, each hidden 
 | --- | --- | --- |
 | Business class | Amenity kit stamped BUSINESS, "Prepared for M. Vale" | High-top bar by the window |
 | Window seat | Picture-only sticker of a plane window, plus an M. VALE luggage tag | M. Vale's leather briefcase beside the right-hand front gate seats |
-| Right-hand side of the plane | Text from Jo on M. Vale's phone: "Sit on the RIGHT side so you see the harbour lights coming into Halifax"; the seat map footer says A is left, D / F is right | Charging station near the entrance |
+| Right-hand side of the plane | Text from Jo on M. Vale's phone: "Sit on the RIGHT side so you see the city lights coming into Tokyo"; the seat map footer says A is left, D / F is right | Charging station near the entrance |
 | Third row from a lavatory | M. Vale's notebook: "Third row from the loo" | End seat of the left-hand back gate seats |
 | Seat map | EV-312 seat map, lavatories drawn as row blocks | Digital totem at the gate, facing the seating |
 
@@ -118,3 +118,4 @@ Talking to the agent (E) frees the mouse and shows an on-screen seat panel on th
 - What is the Room 02 puzzle on board the aircraft?
 - Should the Blender scene be rebuilt as the terminal gate?
 - 2026-12-23: Puzzle 6, Brace Position. Vale naps in 5D after the meal service and wakes to severe turbulence. The solve is a paper-folding one, not another seat hunt: fold an inked safety card so half-symbols meet, match its marks to the oxygen mask doors in Economy, and pull four sets of masks in the order of the brace drill. The floor lights turn round and lead to the main stairs, which open. The crew door stays locked. The Sky Bar becomes puzzle 7.
+- 2026-12-23: New airline and route (Matt). The airline is V-Air and EV-312 now flies Toronto (YYZ) to Tokyo Haneda (HND); yesterday's EV-311 was Tokyo to Toronto. Flight numbers keep their EV code. Departs 20:40 in Toronto, 12h 55m in the air; the seat-back map is seen at 21:58 Toronto time, about an hour after take-off with 11h 51m to go, so galley times (21:28 to 21:56), dinner, the crew's rest and Vale's nap all fit; top of descent is in 11h 19m. Puzzle 3's position is 49° 12′ N, 86° 17′ W (northern Ontario), so the crew channel is 49 + 86 = CH 135 (was CH 90), and the safety demonstration's example is 60° N, 110° W on CH 170. The map is real coastline data with the Pacific in the middle (src/routeMap.js). The mountains around the airport are now low wooded rises, with Toronto's tower in the skyline. Older entries keep the old names.

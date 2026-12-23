@@ -129,7 +129,7 @@ export function buildBeltLoader() {
   // Fleet number and maker-style lettering on the hood and boom
   const num = lettering('BL-07', { color: '#16181b', size: 130 });
   v.decals(num, [0.6, 0.12], 2.55, 0.92, 0.89 + 0.04);
-  const ramp = lettering('EV RAMP', { color: '#16181b', size: 110, italic: true });
+  const ramp = lettering('V-AIR RAMP', { color: '#16181b', size: 110, italic: true });
   { const [x, y] = P(L * 0.52, -0.1); v.decal(ramp, [1.4, 0.18], [x, y, zc + BW / 2 + 0.04], 1, [0, 0, a]); v.decal(ramp, [1.4, 0.18], [x, y, zc - BW / 2 - 0.04], -1, [0, 0, -a]); }
 
   // ---------------- Suitcases riding up the belt ----------------
