@@ -130,7 +130,8 @@
 #orderTerminal .ot-row.on{border-color:rgba(243,178,52,.5);background:rgba(243,178,52,.06)}
 #orderTerminal .ot-row label{color:#9fb1c8;font-size:14px}
 #orderTerminal .ot-row output{text-align:center}
-#orderTerminal .ot-row .ot-time{grid-column:2/5;font:700 30px 'DM Mono',monospace;letter-spacing:.12em;color:#7fe3d8}
+#orderTerminal .ot-step{margin:0 0 4px 8px;color:#9fb1c8;font-size:14px}
+#orderTerminal .ot-row .ot-docket{grid-column:2/5;font:700 30px 'DM Mono',monospace;letter-spacing:.12em;color:#7fe3d8}
 #orderTerminal .ot-keys{display:grid;grid-template-columns:repeat(11,1fr);gap:5px;margin:8px 0 12px}
 #orderTerminal .ot-keys [data-n="back"]{font-size:11px}
 #orderTerminal .ot-send{width:100%;min-height:48px;background:#f3b234;color:#13294f}
@@ -155,3 +156,5 @@
 #filmBars::before,#filmBars::after{content:'';position:fixed;z-index:2;left:0;right:0;height:0;background:#02070b;transition:height .7s ease;pointer-events:none}
 #filmBars::before{top:0}#filmBars::after{bottom:0}.film #filmBars::before,.film #filmBars::after{height:9vh}.film #prompt{bottom:1.6vh}
 #filmDip{position:fixed;z-index:2;inset:0;background:#02070b;opacity:0;pointer-events:none}
+/* looking around (look.js): no cursor anywhere, and on-screen buttons let the mouse through */
+.looking,.looking *{cursor:none!important}.looking #journalHud,.looking #devToggle,.looking #devPanel{pointer-events:none}

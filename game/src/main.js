@@ -15,6 +15,7 @@ import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
 import { renderDocument } from './story/documents.js';
 import { DOCS, CATEGORIES, LINES } from './story/content.js';
+import { instantLook } from './look.js';
 import { createJournal } from './story/journal.js';
 import { createCargoScene } from './story/cargoScene.js';
 import { createGalleyPuzzle, SERVICE_LOG, CLEAR_SEQUENCE } from './story/galleyPuzzle.js';
@@ -61,14 +62,14 @@ const skyDome = createSkyDome(SUN_DIR);
 scene.add(skyDome.mesh);
 scene.environment = createAirportPMREM(renderer, SUN_DIR);
 scene.environmentIntensity = 0.85;
-const controls = new PointerLockControls(camera, renderer.domElement);
+const controls = instantLook(new PointerLockControls(camera, renderer.domElement));
 // M. Vale's journal (J): every document you have read, kept without comment (story/journal.js)
 const journalHud = document.querySelector('#journalHud');
 const journalBadge = document.querySelector('#journalBadge');
 const journal = createJournal({
   categories: CATEGORIES,
   onOpen: () => { controls.unlock(); hideInspect(); pocketTicket(); },
-  onClose: () => resumeLook(),
+  onClose: ({ free }) => { if (!free) resumeLook(); },
   onChange: ({ unread }) => {
     if (!journalBadge) return;
     journalBadge.textContent = String(unread);
@@ -333,7 +334,7 @@ function seatChartTexture() {
     g.font = '24px "Segoe UI", Arial, sans-serif';
     g.fillStyle = '#2bb3a7'; g.fillRect(620, 160, 34, 26); g.fillStyle = '#1d3438'; g.fillText('OPEN', 662, 182);
     g.fillStyle = '#9aa3a6'; g.fillRect(770, 160, 34, 26); g.fillStyle = '#1d3438'; g.fillText('TAKEN', 812, 182);
-    const rowH = 38, seatW = 66, seatH = 27;
+    const rowH = 36, seatW = 66, seatH = 27;
     let y = 198;
     const lav = (x0, x1) => {
       g.fillStyle = '#e2bd6b'; g.fillRect(x0, y, x1 - x0, seatH);
@@ -405,9 +406,10 @@ const CABIN = {
     if (row <= 14) return -1.85 + (row - 10) * 1.1;
     // Aft Economy cabin with two extra-legroom emergency exit rows:
     // Exit Door Pair 1 (z = 6.30) -> Row 15 (7.15); regular Rows 16-17 (8.25, 9.35);
-    // Exit Door Pair 2 (z = 10.30) -> Row 18 (11.10)
-    return [7.15, 8.25, 9.35, 11.10][row - 15] ?? (11.10 + (row - 18) * 1.1);
+    // Exit Door Pair 2 (z = 10.30) -> Row 18 (10.97) and Row 19 (12.00), which ends just ahead of doors 4L/4R
+    return [7.15, 8.25, 9.35, 10.97, 12.00][row - 15];
   }, // Economy: 1.1 m pitch so you can walk between rows
+  ecoBins: [[-2.3, 2.95], [6.74, 12.28]], // the overhead bins of the two Economy sections (z), covering every row and its signs
   // seat centre x by letter, relative to the centreline; window seats sit against the wall
   business: { A: -3.15, B: -0.7, C: 0.7, D: 3.15 }, // 1-2-1 pods: aisles run from |x| 1.25 to 2.5
   economy: { A: -3.28, B: -2.76, C: -0.52, D: 0, E: 0.52, F: 2.76, G: 3.28 }, // 2-3-2 with generous 1.74 m aisles matching Business/galley lanes
@@ -687,6 +689,7 @@ function sweptPlan(points, depth, mat, name) {
 // ---------------------------------------------------------------------------
 const WIN = { w: 0.34, h: 0.5, holeW: 0.38, holeH: 0.54, mainY: 1.4, upperY: AC.upperY + 1.2, rMid: AC.r - 0.05 };
 const DOORS_Z = [AC.doorZ, -3.7]; // door positions on both decks and sides; windows skip them
+const EXITS_Z = [6.3, 10.3, 17.05]; // main-deck emergency exits EX-1, EX-2 and EX-3, one each side
 // A seat's key window is the one just ahead of its row, so it faces the gap you can step into and you look straight out of it.
 const keyWindowZ = seat => CABIN.rowZ(+seat.slice(0, -1)) - 0.9;
 const WINDOW_Z = [];
@@ -1112,6 +1115,9 @@ function makeAircraftExterior() {
     const boarding = side > 0 && z === AC.doorZ && y < 2;
     doorRings.push(hullConforming(boarding ? boardingRingGeo : ringGeo, R + 0.015, side, boarding ? 1.18 : y, z));
   }
+  const exitShape = roundedRectShape(0.86, 1.76, 0.16); exitShape.holes.push(roundedRectShape(0.78, 1.68, 0.12));
+  const exitRingGeo = new THREE.ShapeGeometry(exitShape, 6);
+  for (const side of [-1, 1]) for (const z of EXITS_Z) doorRings.push(hullConforming(exitRingGeo, R + 0.015, side, 1.27, z));
   mesh(mergeGeometries(doorRings), doorRingMat, [0, 0, 0], 'Door outlines').castShadow = false;
 
   // Swept wings with winglets, leading-edge chrome slats, flap-track fairings, navigation lights, strobes & engines.
@@ -1565,7 +1571,7 @@ function makeJetBridge() {
 
 // ---------------------------------------------------------------------------
 // Cabin interior (double-decker)
-// Main deck: cockpit, entry with stairs, Business 1–7, Economy 10–14, and walk-in bathrooms where the seat map
+// Main deck: cockpit, entry with stairs, Business 1–7, Economy 10–19, and walk-in bathrooms where the seat map
 // puts its lavatories (forward, between rows 7 and 10, aft). Upper deck: Sky Bar lounge, spa bathrooms, aft lounge.
 // ---------------------------------------------------------------------------
 const cabinMat = {
@@ -1716,6 +1722,13 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
   for (const s of [-1, 1]) {
     rbox(`${name} armrest`, [0.08, 0.07, 0.5], [s * 0.33, 0.62, 0.04], podMat.head, 0.03, sg);
     rbox(`${name} armrest base`, [0.07, 0.15, 0.46], [s * 0.33, 0.52, 0.05], podMat.console, 0.025, sg);
+  }
+  // Seat number plate on the aisle side of the shell, so every pod says which seat it is (B and C especially)
+  {
+    const px = aisleSide * (W / 2 + 0.045), ry = aisleSide * Math.PI / 2;
+    rbox(`${name} number plate`, [0.012, 0.15, 0.25], [px, 0.98, 0], podMat.trim, 0.005, inner).castShadow = false;
+    const num = plane(`${name} number`, [px + aisleSide * 0.01, 0.98, 0], [0.23, 0.13], signTexture(name.replace('Seat ', ''), { size: 150, w: 256, h: 144 }), [0, ry, 0], inner);
+    num.material.side = THREE.FrontSide;
   }
   // Ottoman: a leather-topped footrest on a brushed plinth
   rbox(`${name} ottoman`, [0.46, 0.28, 0.2], [so, 0.14, -0.38], podMat.shellDark, 0.04, inner);
@@ -3168,7 +3181,7 @@ function makeCrewStairs() {
   cylinder('Crew ladder foot', 0.032, 0.032, stairW - 0.16, [cx + S.x1 - 0.02, 0.03, zc], tread, 10).rotation.x = Math.PI / 2;
 }
 
-function makeMidGalley(z0 = -5.26, z1 = -2.94, signs = ['GALLEY  ·  LAVATORIES', 'ECONOMY  10 – 18']) {
+function makeMidGalley(z0 = -5.26, z1 = -2.94, signs = ['GALLEY  ·  LAVATORIES', 'ECONOMY  10 – 19']) {
   // Double-sided mid-cabin island galley positioned between the two mid washrooms (lavMidPort / lavMidStarboard at |x|=2.5, z=-5.3..-2.9),
   // creating two symmetrical 1.65 m wide hallways along the washroom doors leading aft to Economy.
   const cx = AC.x, xHalf = 0.85, zm = (z0 + z1) / 2, len = z1 - z0, h = MAIN_CEIL;
@@ -3293,7 +3306,7 @@ function makeRearGalley(z0 = 16.35, z1 = 18.74) {
     box('Rear galley latch red', [0.04, 0.024, 0.016], [ux + uStep * 0.28, 1.73, uzFront - 0.024], red, { cast: false });
   }
   // Glowing centered AFT GALLEY header sign mounted cleanly above the work zone facing forward down the aisle
-  wallSign('Rear galley header sign', [cx, 2.34, uzFront - 0.026], [1.45, 0.24], signTexture('AFT GALLEY', { sub: 'CREW PREP  ·  WASHROOMS', size: 68, subSize: 28 }), Math.PI);
+  wallSign('Rear galley header sign', [cx, 2.34, uzFront - 0.026], [1.45, 0.24], signTexture('AFT GALLEY', { sub: 'WASHROOMS  ·  EXITS', size: 68, subSize: 28 }), Math.PI);
 
   // Dual recessed stainless handwash sinks with curved swan-neck faucets flanking the center bank
   for (const sx of [-2.05, 2.05]) {
@@ -4241,8 +4254,9 @@ function makeCabin() {
   makeCrewStairs();
   makeMidGalley();
   makeRearGalley(16.35, 18.74); // traditional full-width rear prep galley behind the twin rear washrooms
-  makeEmergencyExitDoor(-1, 6.30, 'EX-1L'); makeEmergencyExitDoor(1, 6.30, 'EX-1R');
-  makeEmergencyExitDoor(-1, 10.30, 'EX-2L'); makeEmergencyExitDoor(1, 10.30, 'EX-2R');
+  makeEmergencyExitDoor(-1, EXITS_Z[0], 'EX-1L'); makeEmergencyExitDoor(1, EXITS_Z[0], 'EX-1R');
+  makeEmergencyExitDoor(-1, EXITS_Z[1], 'EX-2L'); makeEmergencyExitDoor(1, EXITS_Z[1], 'EX-2R');
+  makeEmergencyExitDoor(-1, EXITS_Z[2], 'EX-3L'); makeEmergencyExitDoor(1, EXITS_Z[2], 'EX-3R'); // the last pair, in the aft galley behind the washrooms
   makeUpperDeck();
 
   // Window bezels on both decks (skipping windows blanked behind enclosed lavatories and Crew Rest)
@@ -4266,7 +4280,7 @@ function makeCabin() {
   });
 
   // Overhead bins: side bins over the window seats and a centre bin over the middle seats, in both cabins
-  const ECO_EDGE = 2.5, BIZ_MID = 1.25, binFaces = [];
+  const ECO_EDGE = 2.5, ECO_MID = 0.5, BIZ_MID = 1.25, binFaces = [];
   const bin = (x0, x1, z0, z1) => {
     rbox('Overhead bin', [x1 - x0, BIN.y1 - BIN.y0, z1 - z0], [(x0 + x1) / 2, (BIN.y0 + BIN.y1) / 2, (z0 + z1) / 2], cabinMat.bin, 0.08);
     for (const x of [x0, x1]) if (Math.abs(x - cx) < 3) binFaces.push({ x, dir: x === x0 ? -1 : 1, z0, z1 });
@@ -4287,14 +4301,12 @@ function makeCabin() {
   for (const s of [-1, 1]) {
     if (s < 0) bin(cx - wallX, cx - ECO_EDGE, -17.0, -5.6);
     else { bin(cx + ECO_EDGE, cx + wallX, -17.0, z5 - 0.5); hollowBin(cx + ECO_EDGE, cx + wallX, z5 - 0.5, z5 + 0.5); bin(cx + ECO_EDGE, cx + wallX, z5 + 0.5, -5.6); }
-    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, -2.2, 2.4);
-    bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, 6.85, 11.55);
+    for (const [z0, z1] of CABIN.ecoBins) bin(s < 0 ? cx - wallX : cx + ECO_EDGE, s < 0 ? cx - ECO_EDGE : cx + wallX, z0, z1);
     box('Side ledge', [0.12, 0.05, 23], [cx + s * (skinX(0.62) - 0.08), 0.62, -6.0], cabinMat.wall, { cast: false });
     box('Aft side ledge', [0.12, 0.05, 2.8], [cx + s * (skinX(0.62) - 0.08), 0.62, 8.35], cabinMat.wall, { cast: false });
   }
   bin(cx - BIZ_MID, cx + BIZ_MID, -17.0, -5.6);
-  bin(cx - 0.5, cx + 0.5, -2.2, 2.4);
-  bin(cx - 0.5, cx + 0.5, 6.85, 11.55);
+  for (const [z0, z1] of CABIN.ecoBins) bin(cx - ECO_MID, cx + ECO_MID, z0, z1);
 
   // Cabin architecture detail (merged, a few draw calls): bin doors with seams and latch handles, a warm
   // indirect light cove along the ceiling edge, a wash light under the side bins, ceiling panel joints, and
@@ -4309,7 +4321,7 @@ function makeCabin() {
       seams.push(m4(fx, BIN.y1 - 0.13, (f.z0 + f.z1) / 2, 0.006, 0.004, len - 0.04)); // shut line along the door's hinge
       coves.push(m4(f.x - f.dir * 0.05, MAIN_CEIL - 0.012, (f.z0 + f.z1) / 2, 0.05, 0.008, len)); // indirect cove on the ceiling, just behind the bin
     }
-    const sideZ = [[-17.0, -5.6], [-2.2, 2.4], [6.85, 11.55]];
+    const sideZ = [[-17.0, -5.6], ...CABIN.ecoBins];
     for (const s of [-1, 1]) for (const [z0, z1] of sideZ) {
       const x = cx + s * (skinX(BIN.y0) - 0.2);
       coves.push(m4(x, BIN.y0 - 0.012, (z0 + z1) / 2, 0.04, 0.008, z1 - z0)); // wash light down the sidewall from under the bin
@@ -4317,8 +4329,8 @@ function makeCabin() {
       for (let z = z0; z < z1 - 0.3; z += 0.34) grilles.push(m4(gx, 0.12, z + 0.15, 0.03, 0.08, 0.28));
     }
     for (let z = -16.2; z < -5.6; z += 1.6) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
-    for (let z = -1.8; z < 2.4; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
-    for (let z = 7.1; z < 11.6; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
+    for (let z = -1.8; z < 2.95; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
+    for (let z = 7.1; z < 12.3; z += 1.1) joints.push(m4(cx, MAIN_CEIL - 0.004, z, 2 * ECO_EDGE, 0.006, 0.015));
     const merged = (name, geo, list, mat) => { if (!list.length) return; const mm = mesh(mergeGeometries(list.map(m => geo.clone().applyMatrix4(m))), mat, [0, 0, 0], name); mm.castShadow = false; mm.raycast = () => {}; return mm; };
     merged('Bin door seams', unit, seams, material('#8d939a', 0.6, 0.1));
     merged('Bin latch handles', handle, latches, M.chrome);
@@ -4358,13 +4370,16 @@ function makeCabin() {
           const [lo, hi] = binEdge[sec];
           // Row 5 D's placard is part of the locked bin door (see makeBinLock)
           if (row === 5 && sec === 'D') { scene.userData.row5Placard = label; return; }
-          if (lo !== null) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
-          if (hi !== null) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
+          // Over the centre pair, each aisle's placard names only the seat on that side: B from the left aisle, C from the right
+          const side = L => sec.length > 1 ? signTexture(`${row}  ${L}`, { size: 96 }) : label;
+          if (lo !== null) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], side(sec[0]), -Math.PI / 2);
+          if (hi !== null) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], side(sec[sec.length - 1]), Math.PI / 2);
           return;
         }
         const sx = sec.split('').map(L => xs[L]), lo = Math.min(...sx) - half, hi = Math.max(...sx) + half;
-        if (si > 0) wallSign('Row placard', [cx + lo - 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, -Math.PI / 2);
-        if (si < sections.length - 1) wallSign('Row placard', [cx + hi + 0.005, BIN.y1 - 0.12, z], [0.34, 0.13], label, Math.PI / 2);
+        // Placards sit flat on the bin doors (the bins are narrower than the seat blocks), below the latches
+        const faces = [[null, -ECO_EDGE], [-ECO_MID, ECO_MID], [ECO_EDGE, null]][si];
+        faces.forEach((x, i) => { if (x !== null) wallSign('Row placard', [cx + x + (i ? 0.012 : -0.012), BIN.y0 + 0.2, z], [0.34, 0.13], label, i ? Math.PI / 2 : -Math.PI / 2); });
         block(cx + lo - (si === 0 ? 1 : 0.02), cx + hi + (si === sections.length - 1 ? 1 : 0.02), z - 0.25, z + 0.28, ...MAIN);
       });
     }
@@ -5058,7 +5073,7 @@ function makeCabin() {
   // NO SMOKING / FASTEN SEAT BELT signs: under the bins above every row, and on the Business bulkhead
   for (const cabin of CABINS) for (const row of cabin.rows) for (const x of [-2.95, 0, 2.95]) cabinSign([cx + x, BIN.y0 - 0.006, CABIN.rowZ(row) - 0.35], [Math.PI / 2, 0, 0]);
   cabinSign([cx + 0.18, 2.42, -17.7 + 0.065], [0, 0, 0], [0.6, 0.19]);
-  cabinSign([cx, 2.02, -2.42 - 0.07], [0, Math.PI, 0], [0.5, 0.156]);
+  cabinSign([cx, 2.02, -2.86 - 0.066], [0, Math.PI, 0], [0.5, 0.156]);
   // Cabin lighting: main deck and upper deck
   // Five warm lights along the main deck (with the service light by the door: six, the same count as the terminal,
   // so swapping light sets between zones never recompiles a shader). The upper deck stays on its glowing strips while it is closed.
@@ -5654,7 +5669,7 @@ const seatPad = document.createElement('div'); seatPad.id = 'seatPad'; seatPad.h
 seatPad.innerHTML = `<div class="pad-title">Enter your seat</div><div class="pad-display" id="padDisplay">_</div>
   <div class="pad-keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'A', 'B', 'C', 'D', 'E', 'F', 'G'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
   <div class="pad-actions"><button data-k="CLEAR" class="pad-clear">Clear</button><button data-k="ENTER" class="pad-enter">Enter</button></div>
-  <div class="pad-hint">Esc to step away</div>`;
+  <div class="pad-hint">E to step away</div>`;
 document.body.appendChild(seatPad);
 seatPad.addEventListener('mousedown', e => e.stopPropagation());
 seatPad.addEventListener('click', e => { e.stopPropagation(); const k = e.target.closest('button')?.dataset.k; if (k) enterKey(k); });
@@ -5738,11 +5753,11 @@ function updatePrompt() {
   if (!gameStarted) return setPrompt('');
   if (introT >= 0 || bridgePan) return setPrompt('<kbd>Space</kbd> skip');
   if (doorReveal) return setPrompt('');
-  if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>Esc</kbd> look up');
+  if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>E</kbd> look up');
   if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
-  if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>Esc</kbd> step away');
+  if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>E</kbd> step away');
   if (inspecting) return setPrompt('<kbd>E</kbd> put it down');
-  if (!controls.isLocked) return setPrompt('<kbd>Click</kbd> to look around');
+  if (!controls.isLocked) return setPrompt('<kbd>E</kbd> look around');
   if (seated && !target) return setPrompt(seatbeltOn ? 'Seat belt sign on &nbsp; <kbd>Mouse</kbd> look around, aim at the window to look out' : '<kbd>E</kbd> stand up');
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
@@ -5937,33 +5952,32 @@ if (controlsButton && controlsModal) {
   controlsModal.addEventListener('click', e => { if (e.target === controlsModal) controlsModal.hidden = true; });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !controlsModal.hidden) controlsModal.hidden = true; });
 }
-// Back to walking after a screen, the terminal or the journal: take the mouse straight back (key presses count as a
-// user gesture; Esc may not, and then the usual "click to look around" stays), and swallow the first big mouse jump
-// some browsers report right after the pointer locks, so the view doesn't lurch.
-let lockedAt = 0;
-function resumeLook() {
-  if (controls.isLocked) return;
-  try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* stays unlocked: click to look */ }
-}
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) lockedAt = performance.now(); });
-window.addEventListener('mousemove', e => { if (performance.now() - lockedAt < 150 && Math.abs(e.movementX) + Math.abs(e.movementY) > 60) e.stopImmediatePropagation(); }, true);
+// Esc always hands the mouse back to the player and leaves it there; E always goes back to looking around, at once
+// (look.js), closing whatever screen or page is open. That E never also uses the thing you happen to be aiming at.
+function resumeLook() { controls.lock(); }
 controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); orderTerminal.close(); journal.close(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
 addEventListener('keydown', e => {
   if (!gameStarted) return;
+  const isE = e.key.toLowerCase() === 'e';
+  if (isE && e.repeat) return; // one press, one action: holding E must not close a screen and open it again
+  if ((introT >= 0 || bridgePan) && isE) { resumeLook(); return; }
   if (introT >= 0) { if (e.code === 'Space') finishIntro(); else if (e.key.toLowerCase() === 't') { finishIntro(); ticketGroup.visible = true; } return; }
   if (bridgePan) { if (e.code === 'Space') cargo.skip(); return; }
   if (journal.isOpen) { journal.key(e); return; }
   if (ifeActive) { ifeKey(e); return; }
   if (orderTerminal.isOpen) { orderTerminal.key(e); return; }
   if (terminalActive) {
-    if (e.key === 'Escape') { closeTerminal(); resumeLook(); return; }
+    if (e.key === 'Escape') { closeTerminal(); return; }
+    if (isE && !typedSeat) { closeTerminal(); resumeLook(); return; } // after a row number, E is a seat letter
     if (e.key === 'Enter') { submitSeat(); return; }
     if (e.key === 'Backspace' || e.key === 'Delete') { if (performance.now() >= retryAt) { typedSeat = typedSeat.slice(0, -1); renderMonitor(); } return; }
     if (/^[0-9a-f]$/i.test(e.key)) { enterKey(e.key); return; }
     return;
   }
+  if (isE && !controls.isLocked) { hideInspect(); resumeLook(); return; }
+  if (e.key === 'Escape' && controls.isLocked) { controls.unlock(); return; }
   const k = e.key.toLowerCase();
   if (k === 't') { hideInspect(); if (ticketGroup.visible) pocketTicket(); else ticketGroup.visible = true; return; }
   if (k === 'j') { journal.isOpen ? journal.close() : journal.open(); return; }
@@ -6009,9 +6023,10 @@ function ceilingHeightAt(x, z, from) {
       return Math.min(UPPER_CEIL - 0.05, hullY - 0.04);
     }
     // Overhead bins on main deck
-    const inBinZ = (z >= -17.0 - RADIUS && z <= -5.6 + RADIUS) || (z >= -2.2 - RADIUS && z <= 2.4 + RADIUS) || (z >= 6.85 - RADIUS && z <= 11.55 + RADIUS);
+    const ecoBinZ = CABIN.ecoBins.some(([z0, z1]) => z >= z0 - RADIUS && z <= z1 + RADIUS);
+    const inBinZ = (z >= -17.0 - RADIUS && z <= -5.6 + RADIUS) || ecoBinZ;
     const bizMidZ = z >= -17.0 - RADIUS && z <= -5.6 + RADIUS;
-    const ecoMidZ = (z >= -2.2 - RADIUS && z <= 2.4 + RADIUS) || (z >= 6.85 - RADIUS && z <= 11.55 + RADIUS);
+    const ecoMidZ = ecoBinZ;
     if (inBinZ && Math.abs(lx) >= 2.5 - RADIUS) return BIN.y0 - 0.05;
     if (bizMidZ && Math.abs(lx) <= 1.25 + RADIUS) return BIN.y0 - 0.05;
     if (ecoMidZ && Math.abs(lx) <= 0.5 + RADIUS) return BIN.y0 - 0.05;
@@ -6440,11 +6455,11 @@ ifePanel.addEventListener('click', e => {
 const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#f4efe2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d2a44'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
   g.fillStyle = '#13294f'; g.font = '700 46px "Segoe UI", Arial, sans-serif'; g.fillText('EV AIR · Safety on board', 40, 74);
-  g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 18', 40, 112);
-  // a simple seat plan: rows 1-7 Business, 10-18 Economy
-  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18], marked = [2, 3, 6, 7];
+  g.font = '24px "Segoe UI", Arial, sans-serif'; g.fillStyle = '#4a5568'; g.fillText('Double-deck · Main deck seating · Rows 1 – 19', 40, 112);
+  // a simple seat plan: rows 1-7 Business, 10-19 Economy
+  const rows = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], marked = [2, 3, 6, 7];
   rows.forEach((r, i) => {
-    const x = 50 + i * 58, y = 190;
+    const x = 48 + i * 55, y = 190;
     g.fillStyle = r < 10 ? '#1f63d6' : '#7a8aa3'; for (let s = 0; s < (r < 10 ? 4 : 6); s++) g.fillRect(x + 4, y + s * 34, 34, 26);
     g.fillStyle = '#1d2a44'; g.font = '700 22px "DM Mono", monospace'; g.fillText(String(r).padStart(2, '0'), x + 6, y - 16);
     if (marked.includes(r)) { g.strokeStyle = '#1f3fb0'; g.lineWidth = 5; g.beginPath(); g.ellipse(x + 21, y - 24, 26, 20, -0.1, 0, Math.PI * 2); g.stroke(); }
@@ -6498,7 +6513,8 @@ function openIFE() {
 }
 function closeIFE() { ifeActive = false; ifePanel.hidden = true; }
 function ifeKey(e) {
-  if (e.key === 'Escape' || e.key.toLowerCase() === 'e') { closeIFE(); resumeLook(); return; }
+  if (e.key === 'Escape') { closeIFE(); return; }
+  if (e.key.toLowerCase() === 'e') { closeIFE(); resumeLook(); return; }
   if (e.key.toLowerCase() === 'l') skyscreen.press('LIGHT');
   else if (/^[0-9]$/.test(e.key)) skyscreen.press(e.key);
   else if (e.key === 'Enter') skyscreen.press('GO');
@@ -6959,7 +6975,7 @@ function updateGalleyMonitor(now) {
 }
 // Puzzle 5: the last three calls (1C, 6B, 4B) want their meals. In the crew galley in the nose: work out all three orders
 // from the clean paperwork on the noticeboard (story/mealOrders.js), enter them at the terminal, then build the trays
-// against the clock (story/galleyService.js) — slipping two drops from the amber bottle into 4B's black coffee per
+// against the clock (story/galleyService.js) — slipping two drops from the amber bottle into 4B's cup per
 // M. Vale's note — and carry each tray to its seat. Serving all three empties the call board and releases crew rest.
 const PUZZLE5_NEXT = {
   unlock: null, // a key of LOCKS to open (LOCKS.upperDeck is the main staircase)
@@ -6998,7 +7014,7 @@ const galleyStations = createGalleyStations({
   service: mealService, camera, cx: AC.x, F: CABIN.front, W: CABIN.cockpitWall, seats: mealSeats,
 });
 const orderTerminal = createOrderTerminal({
-  puzzle: orderPuzzle, service: mealService, onStart: () => mealService.start(), onClose: () => resumeLook(),
+  puzzle: orderPuzzle, service: mealService, onStart: () => mealService.start(), onClose: ({ free }) => { if (!free) resumeLook(); },
   beep: k => playTone(k === 'ok' ? [660, 880, 1320] : k === 'bad' ? [330, 247] : [900], k === 'key' ? 0.03 : 0.12, k === 'key' ? 0.02 : 0.05),
 });
 const updateTickets = createTicketHud(mealService);
@@ -7014,15 +7030,15 @@ const corkTexture = () => canvasTexture((g, w, h) => {
     const m = docSheet(id, [cx + x, y, z - 0.019], [w, h], [0, Math.PI, tilt], label); parts.push(m);
     const p = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), M.amber); p.position.set(cx + x, y + h / 2 - 0.014, z - 0.022); world.add(p); parts.push(p);
   };
-  pin('orderSheet', -1.26, 1.50, 0.44, 0.36, 0.018, 'Read the galley call-in log');
-  pin('specialMeals', -1.78, 1.50, 0.44, 0.352, -0.016, 'Read the special meals list');
+  pin('orderSheet', -1.26, 1.50, 0.44, 0.368, 0.018, 'Read the meal dockets');
+  pin('specialMeals', -1.78, 1.50, 0.44, 0.304, -0.016, 'Read the special meals list');
   // Side galley walls (taped in front of upper cabinet latches so players scan around the galley):
   // Port upper cabinet (above chilled food): YESTERDAY'S EV-311 return sheet
-  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.376], [0, Math.PI / 2, -0.02], 'Read yesterday\'s EV-311 return sheet');
+  const portSheet = docSheet('returnSheet', [cx - 2.792, 1.95, -29.0], [0.46, 0.36], [0, Math.PI / 2, -0.02], 'Read yesterday\'s EV-311 return sheet');
   const portPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), material('#a6261d', 0.5, 0.1));
   portPin.position.set(cx - 2.789, 2.12, -29.0); world.add(portPin);
-  // Starboard upper cabinet (above meal trays): Purser's shift handover (clock offset & late drink swaps)
-  const stbdSheet = docSheet('galleyAmend', [cx + 2.792, 1.95, -29.1], [0.46, 0.376], [0, -Math.PI / 2, 0.018], 'Read the purser\'s shift handover');
+  // Starboard upper cabinet (above meal trays): tonight's menu card (what each dish and drink is)
+  const stbdSheet = docSheet('menuCard', [cx + 2.792, 1.95, -29.1], [0.46, 0.376], [0, -Math.PI / 2, 0.018], 'Read tonight\'s menu card');
   const stbdPin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), M.amber);
   stbdPin.position.set(cx + 2.789, 2.12, -29.1); world.add(stbdPin);
   // Single copy of the handwritten note, sitting ONLY beside the small amber bottle on the forward counter
@@ -7040,7 +7056,7 @@ const orderScreen = (() => {
   let last = '';
   return () => {
     const s = mealService.state, on = orderPuzzle.state.open, left = MEAL_SEATS.filter(x => !s.served[x]).length;
-    const [head, sub, col] = !on ? ['STANDBY', '', '#2b3a50'] : s.phase === 'locked' ? [`${left} TRAYS OUTSTANDING`, 'Re-enter orders', '#ffb020'] : s.phase === 'ready' ? ['ORDERS ON FILE', 'Start service', '#36d07a'] : s.phase === 'running' ? ['SERVICE RUNNING', `${left} to serve`, '#ffb020'] : ['SERVICE COMPLETE', 'Nothing outstanding', '#36d07a'];
+    const [head, sub, col] = !on ? ['STANDBY', '', '#2b3a50'] : s.phase === 'locked' ? [`${left} TRAYS OUTSTANDING`, 'Match the dockets', '#ffb020'] : s.phase === 'ready' ? ['ORDERS ON FILE', 'Start service', '#36d07a'] : s.phase === 'running' ? ['SERVICE RUNNING', `${left} to serve`, '#ffb020'] : ['SERVICE COMPLETE', 'Nothing outstanding', '#36d07a'];
     if (head + sub === last) return; last = head + sub;
     const g = c.getContext('2d'); g.fillStyle = '#0a0f16'; g.fillRect(0, 0, 640, 400); g.fillStyle = '#132c5a'; g.fillRect(0, 0, 640, 64);
     g.fillStyle = '#f3b234'; g.font = '700 25px "DM Mono", Consolas, monospace'; g.fillText('GALLEY ORDER TERMINAL', 26, 42);
@@ -7054,10 +7070,8 @@ function useOrderTerminal() {
 }
 function useMealSeat(seat) {
   if (mealService.state.hand?.type === 'tray') { mealService.deliver(seat); return; }
-  playVoice();
-  if (seat === '1C') showCaption(...LINES.guest1C, 6500);
-  else if (seat === '6B') showCaption(...LINES.guest6B, 6500);
-  else showCaption(...LINES.guest4B, 6500);
+  playVoice(); showCaption(...LINES[`guest${seat}`], 7000);
+  keep(`guest${seat}`); // jotted down, so it can be read beside the cards
 }
 function mealServed(seat, tray, done) {
   galleyStations.served(seat, tray); galleyPuzzle.serve(seat); playTone([880, 1175], 0.12, 0.05);
@@ -7201,7 +7215,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
   const cx = AC.x, U = AC.upperY;
   createDevPanel([
     { title: 'Puzzles', items: [
-      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); document.exitPointerLock?.(); setTimeout(() => pocketTicket(), 50); } },
+      { label: '1 · Check in as 5D (gate doors open)', run: () => { if (checkedIn) return; terminalActive = true; typedSeat = ANSWER; submitSeat(); controls.unlock(); setTimeout(() => pocketTicket(), 50); } },
       { label: '2 · Open bin 5D and stow the briefcase', run: () => { if (!binOpen) openBin(); } },
       { label: 'Take your seat (starts the take-off)', run: () => { checkedIn = true; sitDown(); } },
       { label: '3 · Seat-back screen solved (call board live)', run: () => { screenPuzzleSolved = true; unlockGalley(); maybeSeatbeltOff(); } },
@@ -7226,5 +7240,5 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
       { label: 'Upper deck (top of the main stairs)', run: () => go(cx, -16.6, cx, U + 1.4, -8, U) },
       { label: 'Crew rest', run: () => go(cx - 1.45, -23.7, cx - 2.3, U + 1.3, -25.9, U) },
     ] },
-  ]);
+  ], { onOpen: () => controls.unlock() });
 }
