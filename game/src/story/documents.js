@@ -81,12 +81,12 @@ export function penCircle(g, cx, cy, rx, ry, color = INK.pen, seed = 3) {
   for (let i = 0; i <= 44; i++) { const a = -0.4 + i / 40 * Math.PI * 2, k = 1 + (r() - 0.5) * 0.06; const px = cx + Math.cos(a) * rx * k, py = cy + Math.sin(a) * ry * k; i ? g.lineTo(px, py) : g.moveTo(px, py); }
   g.stroke(); g.restore();
 }
-// EV Air letterhead: navy band, the EV mark, and a gold rule
+// V-Air letterhead: navy band, the V mark, and a gold rule
 function letterhead(g, w, title, sub) {
   g.fillStyle = INK.navy; g.fillRect(0, 0, w, 120);
-  g.fillStyle = '#ffffff'; g.font = `italic 800 54px ${FONT.airline}`; g.fillText('EV', 48, 80);
+  g.fillStyle = '#ffffff'; g.font = `italic 800 54px ${FONT.airline}`; g.fillText('V', 48, 80);
   g.fillStyle = INK.gold; g.fillRect(48, 90, 62, 7);
-  g.fillStyle = '#ffffff'; g.font = `600 30px ${FONT.airline}`; g.fillText('EV AIR', 132, 62);
+  g.fillStyle = '#ffffff'; g.font = `600 30px ${FONT.airline}`; g.fillText('V-AIR', 132, 62);
   g.fillStyle = '#b9c7dc'; g.font = `22px ${FONT.airline}`; g.fillText(sub || 'Operations', 132, 92);
   g.fillStyle = INK.text; g.font = `700 44px ${FONT.airline}`; g.fillText(title, 48, 196);
   g.fillStyle = INK.gold; g.fillRect(48, 214, w - 96, 3);
@@ -209,10 +209,10 @@ const STYLES = {
   },
   tag(g, w, h, d) {
     paper(g, w, h, '#f7f4ec', { seed: seedOf(d.flight || 'tag'), fold: false });
-    g.fillStyle = INK.navy; g.fillRect(0, 0, 150, h); g.fillStyle = '#ffffff'; g.font = `italic 800 46px ${FONT.airline}`; g.fillText('EV', 30, 70);
+    g.fillStyle = INK.navy; g.fillRect(0, 0, 150, h); g.fillStyle = '#ffffff'; g.font = `italic 800 46px ${FONT.airline}`; g.fillText('V', 30, 70);
     g.fillStyle = INK.gold; g.fillRect(30, 82, 56, 6);
     g.save(); g.translate(110, h - 30); g.rotate(-Math.PI / 2); g.fillStyle = '#b9c7dc'; g.font = `600 24px ${FONT.airline}`; g.fillText(d.label || 'BAGGAGE', 0, 0); g.restore();
-    g.fillStyle = INK.text; g.font = `800 96px ${FONT.airline}`; g.fillText(d.dest || 'YHZ', 190, 112);
+    g.fillStyle = INK.text; g.font = `800 96px ${FONT.airline}`; g.fillText(d.dest || 'HND', 190, 112);
     g.font = `600 30px ${FONT.mono}`; let y = 170; for (const l of d.lines || []) { g.fillText(l, 194, y); y += 42; }
     barcode(g, 190, h - 150, w - 260, 100, seedOf(d.flight || 'x'));
     g.font = `22px ${FONT.mono}`; g.fillText(d.number || '0 EV 318 442', 194, h - 22);
