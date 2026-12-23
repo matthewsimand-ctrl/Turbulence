@@ -84,6 +84,15 @@ export const DOCS = {
     cat: 'Unexplained', title: 'Crew sticker on a moved bag', where: 'Business cabin, by the forward bulkhead',
     spec: { style: 'sticker', title: 'RELOCATED BY CREW', lines: ['Moved from bin 6A. Bin 6 is reserved on this sector.', 'Please see a crew member.'] },
   },
+  // --- Sky Bar (puzzle 7): the pages in the drawer under the chart ---
+  barPage1: {
+    cat: 'Unexplained', title: 'Notebook page, the crew', where: 'Drawer under the Sky Chart',
+    spec: { style: 'note', text: 'The crew go down after the last tray.\nForty minutes. Fifty if it is quiet.\nNobody watches the bar in the dark.\n\nThe client wants it untouched:\nseal, crate and paperwork.\nThe client does not need to hear\nabout the lights in row 5.' },
+  },
+  barPage2: {
+    cat: 'Unexplained', title: 'Notebook page, the long way round', where: 'Drawer under the Sky Chart',
+    spec: { style: 'note', text: 'The long way round:\nHusky  Orkit  Lumen  Densu\nFrost  Ozero  Umiak  Rikka\n\nFirst letters only. Then think what\nthey pinned up at the gate.\n\nAfter the bar, the shower room.\nHot water, door shut. Be patient.\nYou will want to read it twice.' },
+  },
   safetyCard: { cat: 'Aircraft documents', title: 'Safety card, marked', where: 'Seat pocket in front of 5D' },
 };
 
@@ -124,5 +133,12 @@ export const LINES = {
   brace12C: ['Passenger, 12C', 'The lights went, and someone walked straight up the aisle in the dark. Not running. As if they could see perfectly well.'],
   brace13F: ['Passenger, 13F', 'There is ink inside that little door. It came down like that. Somebody drew on it before any of this happened.'],
   brace17C: ['Passenger, 17C', 'The captain hasn\'t said a word. Only that recording. Why do the lights want us all at the back?'],
+  // Puzzle 7: the Sky Bar
+  barEmpty: [null, 'Three drinks poured, and nobody behind the bar. The crew are asleep and the guests have gone back to their seats.'],
+  barFirstLight: [null, 'The whole room changes colour, and the print on the list changes with it.'],
+  barLimit: [null, 'A relay clunks. One light comes on and the oldest goes out. Two circuits are all it can carry.'],
+  barChart: [null, 'A game for bored passengers: a chart, and a brass aircraft on a magnet. Most of the ink is too pale to see.'],
+  barSolved: [null, 'The aircraft clicks home. Under the chart, a piece of the moulding slides out. It was never a moulding.'],
+  barPages: [null, 'A client. A crate. Somebody has been planning around this crew, and they left their notes where you would find them.'],
   cruisePA: ['Captain', 'We have reached our cruising altitude. Please keep your seat belts fastened for now: we are expecting a little more turbulence.'],
 };

@@ -15,7 +15,7 @@ import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
 import { WM, buildWardrobe, cabinetFront, kitCase, wallTorch } from './crewWardrobe.js';
 import { drawPhone, phoneBody, createHeldPhone, SCREEN as PHONE } from './phone.js';
-import { renderDocument } from './story/documents.js';
+import { renderDocument, hand } from './story/documents.js';
 import { DOCS, CATEGORIES, LINES } from './story/content.js';
 import { instantLook } from './look.js';
 import { createJournal } from './story/journal.js';
@@ -30,6 +30,8 @@ import { createOrderTerminal, createTicketHud } from './story/galleyUI.js';
 import { createBracePuzzle, checkCard, drawCard, drawCleanCard, drawCover, PULL_ORDER } from './story/braceCard.js';
 import { createFoldingCard } from './story/braceFold.js';
 import { createBraceScene } from './story/braceScene.js';
+import { checkChart, hintFor, drawCoaster } from './story/skyChart.js';
+import { createSkyBar } from './story/skyBarScene.js';
 import {
   detectSoftwareGl, createSkyDome, createAirportPMREM,
   createGlowSprite, createContactShadow, createMountainRange, createApronLightingRig,
@@ -3689,6 +3691,11 @@ function makeUpperAftZone(wallMat, wood, cove) {
   { const l = new THREE.PointLight('#dfe9ff', 5, 9, 2); l.position.set(cx, MAIN_CEIL - 0.25, 19.6); world.add(l); CABIN_LIGHTS.push(l); } // main deck crew area below
 }
 
+// The lounge's glowing parts (coves, bar glow, lamps): their own materials, because the mood lighting recolours them (puzzle 7)
+const LOUNGE_GLOW = [['cove', '#fff4dc', '#ffd99c', 1.05], ['bar', '#ffe5ba', '#ffbc63', 1.35], ['lamp', '#fff5df', '#ffd48a', 1.45]].map(([id, c, e, i]) => {
+  const m = material(c, 0.35, 0, e, i); m.userData.live = true; return { id, m, colour: m.emissive.clone(), i };
+});
+const loungeGlow = id => LOUNGE_GLOW.find(g => g.id === id).m;
 function makeUpperDeck() {
   const cx = AC.x, U = AC.upperY, B = CABIN.back, S = CABIN.stair, CS = CABIN.crewStair, front = CABIN.upperFront, half = 4.05;
   const h = UPPER_CEIL - U;
@@ -3860,7 +3867,7 @@ function makeUpperDeck() {
   kickShape.absarc(0, 0.28, kickW, 0, Math.PI, false); kickShape.closePath();
   const kickGeo = new THREE.ExtrudeGeometry(kickShape, { depth: 0.055, bevelEnabled: false, curveSegments: 24 });
   kickGeo.rotateX(-Math.PI / 2);
-  mesh(kickGeo, amberLed, [cx, U + 0.02, barMid], 'Sky Bar toe kick').castShadow = false;
+  mesh(kickGeo, loungeGlow('bar'), [cx, U + 0.02, barMid], 'Sky Bar toe kick').castShadow = false;
   for (let i = 0; i <= 14; i++) {
     const a = Math.PI * (i / 14);
     const rx = Math.cos(a) * (barHalfW + 0.012), rz = barMid - 0.28 - Math.sin(a) * (barHalfW + 0.012);
@@ -3874,9 +3881,9 @@ function makeUpperDeck() {
 
   // Low tiered backlit crystal & bottle centerpiece (keeps grand sightlines open straight down the upper deck!)
   rbox('Bar bottle plinth', [0.54, 0.16, 0.96], [cx, U + 1.175, barMid + 0.18], darkMarble, 0.02);
-  box('Bar bottle glow', [0.46, 0.02, 0.88], [cx, U + 1.26, barMid + 0.18], amberLed, { cast: false });
+  box('Bar bottle glow', [0.46, 0.02, 0.88], [cx, U + 1.26, barMid + 0.18], loungeGlow('bar'), { cast: false });
   rbox('Bar upper riser', [0.28, 0.20, 0.62], [cx, U + 1.36, barMid + 0.18], darkWalnut, 0.02);
-  box('Bar upper glow', [0.22, 0.018, 0.56], [cx, U + 1.468, barMid + 0.18], amberLed, { cast: false });
+  box('Bar upper glow', [0.22, 0.018, 0.56], [cx, U + 1.468, barMid + 0.18], loungeGlow('bar'), { cast: false });
   const bottleColors = ['#3f7a45', '#7a2f22', '#c9a25a', '#2f5a8c', '#b8862b', '#5a2f6e'];
   let bIdx = 0;
   for (const bx of [-0.14, 0.14]) for (let bz = -0.34; bz <= 0.34; bz += 0.17) {
@@ -3896,19 +3903,11 @@ function makeUpperDeck() {
     rbox('Bar stool low back', [0.06, 0.20, 0.30], [sx + s * 0.15, U + 0.90, sz], cabinMat.leather, 0.025);
   }
 
-  // Cocktail menu clue prominently displayed facing forward on the bow of the horseshoe Sky Bar
-  const menuTex = paperTexture('SKY BAR · Cocktails', [
-    { text: 'Gate 03 Sour', size: 42, bold: true }, { text: '2 gin  ·  1 lemon  ·  4 dashes bitters', size: 34 },
-    { text: 'Jet Stream', size: 42, bold: true }, { text: '3 rum  ·  1 lime  ·  2 ginger', size: 34 },
-    { text: 'Red Eye', size: 42, bold: true }, { text: '1 vodka  ·  5 tomato  ·  2 dashes hot sauce', size: 34 },
-  ], { bg: '#2a1d14', border: '#c9a25a', accent: '#f3d58e', text: '#f4efe3', font: 'Georgia, serif' });
-  rbox('Menu stand', [0.20, 0.25, 0.036], [cx, U + 1.21, barMid - 0.84], darkWalnut, 0.01);
-  clue(wallSign('Cocktail menu', [cx, U + 1.21, barMid - 0.862], [0.17, 0.22], menuTex, Math.PI), menuTex, 'Read the cocktail menu', { id: 'menu', cat: 'Aircraft documents', title: 'Sky Bar cocktail menu', where: 'Upper deck bar' });
-
+  // (the Light List, the lighting panels and the Sky Chart are puzzle 7: see story/skyBarScene.js)
   // Floating brass ring chandelier + warm champagne circular ceiling dome centering the Sky Bar lounge
   const chand = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.028, 12, 48), M.brass);
   chand.rotation.x = Math.PI / 2; chand.position.set(cx, U + 2.02, barMid); chand.name = 'Lounge chandelier'; world.add(chand);
-  const chandGlow = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.015, 8, 48), lampShade);
+  const chandGlow = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.015, 8, 48), loungeGlow('lamp'));
   chandGlow.rotation.x = Math.PI / 2; chandGlow.position.set(cx, U + 1.995, barMid); world.add(chandGlow);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -3917,10 +3916,11 @@ function makeUpperDeck() {
   const barRingOuter = new THREE.Shape().absellipse(0, 0, 1.85, 2.25, 0, Math.PI * 2, false, 0);
   barRingOuter.holes.push(new THREE.Path().absellipse(0, 0, 1.56, 1.96, 0, Math.PI * 2, true, 0));
   const barRingGeo = new THREE.ShapeGeometry(barRingOuter, 44); barRingGeo.rotateX(Math.PI / 2);
-  const br = mesh(barRingGeo, goldCove, [cx, UPPER_CEIL - 0.04, barMid], 'Lounge ceiling cove');
+  const br = mesh(barRingGeo, loungeGlow('cove'), [cx, UPPER_CEIL - 0.04, barMid], 'Lounge ceiling cove');
   br.material.side = THREE.DoubleSide; br.castShadow = false;
   const loungeLight = new THREE.PointLight('#ffdfae', 2.8, 9.5, 2);
   loungeLight.position.set(cx, U + 2.15, barMid); world.add(loungeLight); CABIN_LIGHTS.push(loungeLight);
+  for (const s of [-1, 1]) { const l = new THREE.PointLight('#ffdfae', 1.3, 6, 2); l.position.set(cx + s * 2.3, U + 1.95, -11.3); world.add(l); CABIN_LIGHTS.push(l); }
 
   // Symmetrical mirrored cream & leather lounge banquette alcoves along BOTH port & starboard windows (backs below U+0.95 window sill!)
   const bqZ0 = -15.05, bqZ1 = -10.85, bqLen = bqZ1 - bqZ0, bqZm = (bqZ0 + bqZ1) / 2;
@@ -3937,7 +3937,7 @@ function makeUpperDeck() {
       cylinder('Lounge table stem', 0.038, 0.038, 0.52, [tx, U + 0.27, tz], M.brass, 12);
       cylinder('Lounge table top', 0.28, 0.28, 0.038, [tx, U + 0.54, tz], cabinMat.marble, 24);
       cylinder('Table lamp base', 0.045, 0.055, 0.02, [tx + s * 0.08, U + 0.57, tz], M.brass, 14);
-      cylinder('Table lamp shade', 0.058, 0.072, 0.13, [tx + s * 0.08, U + 0.66, tz], lampShade, 16);
+      cylinder('Table lamp shade', 0.058, 0.072, 0.13, [tx + s * 0.08, U + 0.66, tz], loungeGlow('lamp'), 16);
       block(tx - 0.28, tx + 0.28, tz - 0.28, tz + 0.28, ...UPPER);
     }
   }
@@ -6038,11 +6038,12 @@ function updatePrompt() {
   if (!gameStarted) return setPrompt('');
   if (introT >= 0 || bridgePan || nap) return setPrompt('<kbd>Space</kbd> skip');
   if (foldCard.isOpen) return setPrompt(''); // it has its own help line
+  if (skyBar.isOpen) return setPrompt(skyBar.solved ? '<kbd>E</kbd> step back' : '<kbd>Click</kbd> a waypoint to fly there &nbsp; <kbd>Right-click</kbd> cross one out &nbsp; <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> lights &nbsp; <kbd>E</kbd> step back');
   if (doorReveal) return setPrompt('');
   if (ifeActive) return setPrompt('<kbd>0-9</kbd> channel &nbsp; <kbd>Enter</kbd> tune &nbsp; <kbd>Arrows</kbd> slide tiles &nbsp; <kbd>Click</kbd> the screen &nbsp; <kbd>E</kbd> look up');
   if (orderTerminal.isOpen) return setPrompt(''); // the panel has its own buttons
   if (terminalActive) return setPrompt('Type your seat or use the panel &nbsp; <kbd>Enter</kbd> submit &nbsp; <kbd>E</kbd> step away');
-  if (inspecting) return setPrompt(pendingReveal ? '<kbd>E</kbd> put your boarding pass away and board' : '<kbd>E</kbd> put it down');
+  if (inspecting) return setPrompt(pendingReveal ? '<kbd>E</kbd> put your boarding pass away and board' : inspecting === skyBar.menuItem && lightsKnown && inLounge() ? '<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> lights &nbsp; <kbd>E</kbd> put it down' : '<kbd>E</kbd> put it down');
   if (!controls.isLocked) return setPrompt('<kbd>E</kbd> look around');
   if (seated && !target) return setPrompt(seatbeltOn ? 'Seat belt sign on &nbsp; <kbd>Mouse</kbd> look around, aim at the window to look out' : '<kbd>E</kbd> stand up');
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
@@ -6140,6 +6141,9 @@ function interact(obj) {
   if (kind === 'mealSeat') useMealSeat(obj.userData.seat);
   if (kind === 'mask') pullMask(obj.userData.set);
   if (kind === 'inkedCard') takeCard();
+  if (kind === 'moodLight') skyBar.toggle(obj.userData.light);
+  if (kind === 'lightList') takeLightList();
+  if (kind === 'skyChart') openSkyChart();
 }
 
 // Taking seat 5D ends Room 01 for now.
@@ -6159,9 +6163,11 @@ function standUp() {
   feetY = 0; camera.position.set(AC.x + 1.85, EYE, seat.position.z);
 }
 
-renderer.domElement.addEventListener('mousemove', updatePointer);
+renderer.domElement.addEventListener('mousemove', e => { updatePointer(e); if (skyBar.isOpen) renderer.domElement.style.cursor = skyBar.hover(pointer); });
+renderer.domElement.addEventListener('contextmenu', e => { if (!skyBar.isOpen) return; e.preventDefault(); updatePointer(e); skyBar.click(pointer, true); });
 renderer.domElement.addEventListener('click', () => {
   if (ifeActive || orderTerminal.isOpen || foldCard.isOpen) return;
+  if (skyBar.isOpen) { skyBar.click(pointer); return; } // puzzle 7
   if (terminalActive) {
     const hit = rayTarget(true);
     if (hit) enterKey(hit.userData.value);
@@ -6248,7 +6254,7 @@ if (controlsButton && controlsModal) {
 // Esc always hands the mouse back to the player and leaves it there; E always goes back to looking around, at once
 // (look.js), closing whatever screen or page is open. That E never also uses the thing you happen to be aiming at.
 function resumeLook() { controls.lock(); }
-controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); orderTerminal.close(); foldCard.close(); journal.close(); });
+controls.addEventListener('lock', () => { renderer.domElement.style.cursor = 'none'; if (terminalActive) closeTerminal(); if (ifeActive) closeIFE(); orderTerminal.close(); foldCard.close(); skyBar.close(); journal.close(); });
 controls.addEventListener('unlock', () => { renderer.domElement.style.cursor = 'default'; });
 
 addEventListener('keydown', e => {
@@ -6259,6 +6265,8 @@ addEventListener('keydown', e => {
   if (introT >= 0) { if (e.code === 'Space') finishIntro(); return; }
   if (bridgePan) { if (e.code === 'Space') cargo.skip(); return; }
   if (nap) { if (e.code === 'Space') { e.preventDefault(); skipNap(); } return; }
+  if (/^[123]$/.test(e.key) && (skyBar.isOpen || (lightsKnown && inLounge())) && !journal.isOpen) { if (!e.repeat) skyBar.toggle(e.key - 1); return; } // the lounge lights, once you have found the switches
+  if (skyBar.isOpen) { if (e.key === 'Escape') skyBar.close(); else if (isE) { skyBar.close(); resumeLook(); } else if (e.key === 'Backspace') { e.preventDefault(); skyBar.undo(); } return; }
   if (foldCard.isOpen) { foldCard.key(e); return; }
   if (journal.isOpen) { journal.key(e); return; }
   if (ifeActive) { ifeKey(e); return; }
@@ -6959,10 +6967,10 @@ function updateLightZone(force = false) {
 // The bounced light of the room you are in: daylight at the gate, warm in the passenger cabins, cool and clean where
 // the crew work, low and amber upstairs. It only changes a colour, so it costs nothing.
 const ROOMS = Object.fromEntries(Object.entries({
-  terminal: ['#c3d2e6', '#a59c90', 1.45], cabin: ['#ffecd6', '#ddcdba', 1.6], service: ['#e2ebf7', '#b3bac4', 1.5], lounge: ['#ffdfba', '#a88768', 1.15], flightDeck: ['#9db6d6', '#5c6470', 0.95],
+  terminal: ['#c3d2e6', '#a59c90', 1.45], cabin: ['#ffecd6', '#ddcdba', 1.6], service: ['#e2ebf7', '#b3bac4', 1.5], lounge: ['#ffdfba', '#a88768', 1.15], skyBar: ['#ffdfba', '#a88768', 1.15], flightDeck: ['#9db6d6', '#5c6470', 0.95],
 }).map(([k, [a, b, i]]) => [k, { sky: new THREE.Color(a), ground: new THREE.Color(b), i }]));
 function updateRoomFill(dt) {
-  const p = _lPos, up = p.y > AC.upperY - 0.4, r = lightZone === 'terminal' ? ROOMS.terminal : up ? (p.z < CABIN.front + 5 ? ROOMS.flightDeck : p.z < -22.6 ? ROOMS.service : ROOMS.lounge) : p.z < -18.2 || p.z > 16.3 ? ROOMS.service : ROOMS.cabin;
+  const p = _lPos, up = p.y > AC.upperY - 0.4, r = lightZone === 'terminal' ? ROOMS.terminal : up ? (p.z < CABIN.front + 5 ? ROOMS.flightDeck : p.z < -22.6 ? ROOMS.service : inLounge(p) ? ROOMS.skyBar : ROOMS.lounge) : p.z < -18.2 || p.z > 16.3 ? ROOMS.service : ROOMS.cabin;
   const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 2.5);
   roomFill.color.lerp(r.sky, k); roomFill.groundColor.lerp(r.ground, k); roomFill.intensity += (r.i * cabinDim - roomFill.intensity) * k;
 }
@@ -6986,13 +6994,13 @@ function tick() {
   }
   else if (!terminalActive) target = null;
   reticle.classList.toggle('active', !!target);
-  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || !!doorReveal || !!bridgePan || introT >= 0;
-  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || journal.isOpen;
+  reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || skyBar.isOpen || !!nap || !!doorReveal || !!bridgePan || introT >= 0;
+  if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || skyBar.isOpen || !!nap || journal.isOpen;
   waitingVan.visible = !flight && cargo.state.started && cargo.state.vanGone; // after loading it waits out on the open apron
   jack.update(); scene.userData.phone.update(inspecting === scene.userData.phone.item, nowMs);
   updateGalleyMonitor(nowMs);
   updateMealService(dt);
-  animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateBrace(dt, nowMs); updateService(nowMs); updateIFE(nowMs);
+  animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateBrace(dt, nowMs); updateSkyBar(dt); updateService(nowMs); updateIFE(nowMs);
   updatePrompt();
   animateShades(dt);
   for (let i = 0; i < SUITE_SLIDES.length; i++) {
@@ -7061,6 +7069,7 @@ window.__gate = {
   promptFor() { target = rayTarget(false); updatePrompt(); return promptEl.textContent; },
   meal: () => ({ orders: orderPuzzle, service: mealService, terminal: orderTerminal, stations: galleyStations, dev: devMeals }),
   brace: () => ({ puzzle: bracePuzzle, scene: braceScene, card: foldCard, dev: devBrace, update: updateBrace, tired() { braceStage = 'tired'; }, get stage() { return braceStage; }, get nap() { return nap; } }),
+  sky: () => ({ bar: skyBar, update: updateSkyBar, open: openSkyChart, take: takeLightList }),
   galley: () => ({ puzzle: galleyPuzzle, lit: Object.keys(CALL_LIT), select: s => galleyPuzzle.select(s), unlock: unlockGalley, drawer: galleyDrawer, aimedSeat: callButtonAimed, press: pressCallButton }),
 };
 // ---------------------------------------------------------------------------
@@ -7606,6 +7615,64 @@ function devBrace(stage) {
   if (!hasInkedCard) { hasInkedCard = inkNoticed = true; inkedCard.visible = false; }
   if (stage === 'solved' && !bracePuzzle.state.done) { bracePuzzle.reset(); braceScene.pulled(null, false); for (const m of PULL_ORDER) bracePuzzle.pull(m); }
 }
+// ---------------------------------------------------------------------------
+// Puzzle 7, "The Light List". The Sky Bar, on emergency power. The mood lighting is three circuits, of which two can be lit at
+// once, and the drinks list and the route chart are printed in three inks that each show by one of them (story/skyChart.js has
+// the rules, story/skyBarScene.js the room). Fly the brass aircraft to Tokyo along airways, round the storms and never against
+// the wind, and a drawer under the chart opens on two pages of somebody's notebook.
+// ---------------------------------------------------------------------------
+const PUZZLE7_NEXT = { event: () => {} }; // the next puzzle starts here (the notebook page points at the shower room)
+{ const wrong = checkChart(); if (wrong) console.error('The Sky Chart is broken:', wrong); }
+let lightsKnown = false; // the 1 2 3 keys work once you have pressed a switch
+const inLounge = (p = camera.position) => p.y > AC.upperY && p.z > -15.7 && p.z < -10.1; // cabin coordinates
+const skyBar = createSkyBar({
+  kit: { material, canvasTexture, rbox, box, cylinder, mesh, brass: M.brass, add: o => { world.add(o); AIRCRAFT_PARTS.push(o); } },
+  camera, cx: AC.x, U: AC.upperY, barZ: -12.95, wallZ: -10.142,
+  onEvent(type, d) {
+    if (type === 'light') {
+      playTone(d.on ? [330 + d.i * 110] : [220], 0.07, 0.04); if (d.dropped !== null) { noiseBurst(0.12, 0.12, 700); once('barLimit'); }
+      if (!lightsKnown) { lightsKnown = true; once('barFirstLight'); }
+    }
+    if (type === 'moved' || type === 'back') playTone([type === 'moved' ? 980 : 700], 0.03, 0.03);
+    if (type === 'cross') noiseBurst(0.12, 0.08, 3000);
+    if (type === 'far') showCaption(null, `${d.to} is too far in one leg.`, 1800);
+    if (type === 'arrived') playTone([980, 1180], 0.05, 0.04);
+    if (type === 'wrong') { playTone([330, 247], 0.14, 0.05); noiseBurst(0.5, 0.06, 1800); showCaption(null, hintFor(d.bad, d.tries), 6500); }
+    if (type === 'solved') { playTone([523, 659, 784, 1047], 0.16, 0.05); setTimeout(playRattle, 500); once('barSolved'); PUZZLE7_NEXT.event?.(); }
+  },
+});
+function once(id, ms = 6500) { if (storyBeats[id]) return; storyBeats[id] = true; showCaption(...LINES[id], ms); }
+function openSkyChart() { hideInspect(); keys.clear(); target = null; skyBar.open(); document.body.classList.add('charting'); controls.unlock(); once('barChart'); }
+function takeLightList() {
+  const item = skyBar.menuItem, hold = () => { lastItem = hold; showInspect(item); resumeLook(); };
+  journal.add('lightList', { cat: 'Aircraft documents', title: 'The Light List', where: 'Sky Bar', canvas: skyBar.menuImage(), open: hold }); hold();
+}
+{ // the two pages in the drawer, and a coaster somebody has written on
+  const pages = [['barPage1', -0.15, -0.035, 0.1], ['barPage2', 0.14, -0.04, -0.07]];
+  for (const [id, x, y, tilt] of pages) { const m = docSheet(id, [x, y, 0], [0.2, 0.2 / docTex(id).userData.aspect], [-Math.PI / 2, 0, tilt], 'Read the notebook page'); m.scale.setScalar(0.92); skyBar.drawer.add(m); }
+  const c = drawCoaster(hand), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.aspect = 1; t.held = [0.5, 330];
+  const m = printed('Coaster with writing on it', [0.52, 0.9, 0.17], [0.1, 0.1], t, [-Math.PI / 2, 0, 0.25], skyBar.wall);
+  clue(m, t, 'Read the back of the coaster', { id: 'barCoaster', cat: 'Unexplained', title: 'Back of a coaster', where: 'Under the Sky Chart' });
+}
+block(AC.x + 1.99, AC.x + 3.46, -10.43, -10.1, ...UPPER);
+const loungeLights = () => (loungeLights.list ||= VIRTUAL_LIGHTS.filter(l => l.deck === 1 && l.pos.z < -10.5 && l.pos.z > -13.5).map(l => ({ l, colour: l.color.clone(), i: l.intensity }))); // found before take-off, so in cabin coordinates
+const _lamp = new THREE.Color(), SKY_FILL = { sky: ROOMS.lounge.sky, ground: ROOMS.lounge.ground, i: ROOMS.lounge.i }; let skyTint = -1;
+function updateSkyBar(dt) {
+  const here = inLounge() || skyBar.isOpen; skyBar.update(dt, here);
+  if (!skyBar.isOpen) document.body.classList.remove('charting');
+  if (here && gameStarted && (flight || crewResting)) once('barEmpty');
+  if (here && skyBar.solved && !storyBeats.barPages && !inspecting && journal.has('barPage1') && journal.has('barPage2')) once('barPages', 8000);
+  const { colour, amount } = skyBar.tint, sig = colour.r + colour.g * 3 + colour.b * 7;
+  if (sig !== skyTint && lightPoolReady) { // only while a light is changing
+    skyTint = sig;
+    for (const { l, colour: c, i } of loungeLights()) { l.color.copy(c).lerp(colour, amount); l.intensity = i * (1 + 1.6 * amount); }
+    for (const g of LOUNGE_GLOW) { g.m.emissive.copy(g.colour).lerp(colour, amount); g.m.emissiveIntensity = g.i * (1 + 0.5 * amount); g.m.color.set('#ffffff').lerp(_lamp.set('#222222'), amount); }
+    ROOMS.skyBar.sky.copy(SKY_FILL.sky).lerp(colour, amount); ROOMS.skyBar.ground.copy(SKY_FILL.ground).lerp(_lamp.copy(colour).multiplyScalar(0.6), amount); ROOMS.skyBar.i = SKY_FILL.i * (1 + 0.5 * amount);
+    updateLightZone(true);
+  }
+  // white reflections would wash the colour out
+  scene.environmentIntensity = 0.85 * cabinDim ** 0.6 * (here ? 1 - 0.8 * amount : 1);
+}
 // Ground layers (apron, grass, taxiway and runway paint, lines and markings) sit only a centimetre or two apart,
 // which flickers at a distance. Each thin horizontal piece near ground level gets a depth offset by its height
 // above the apron: higher layers always win, at any range. Anything sunk below the apron is pushed back.
@@ -7675,7 +7742,7 @@ const BATCH = (() => {
 // Quality: a preset for this machine (ultra, high, medium, low) that steps down by itself if the frame rate sags.
 // G cycles the presets by hand (and remembers your choice).
 const quality = createQuality({ renderer, view, sun, isSoftwareGl: IS_SOFTWARE_GL });
-addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen && !foldCard.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarted && !ifeActive && !terminalActive && !orderTerminal.isOpen && !foldCard.isOpen && !skyBar.isOpen) { quality.cycle(); showCaption('Graphics', `${quality.name} quality`, 1500); } });
 // Loading screen (index.html). Everything the game will ever draw is prepared here, behind the loading screen, so nothing
 // has to be compiled or uploaded in the middle of play: models, then every shader (the browser builds them side by side),
 // then every texture, a few at a time.
@@ -7718,6 +7785,8 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
       { label: '6 · Tired (sit in 5D to fall asleep)', run: () => { crewResting = true; braceStage = 'tired'; } },
       { label: '6 · Awake in the dark cabin (card on the floor)', run: () => devBrace('awake') },
       { label: '6 · Masks pulled in the right order', run: () => devBrace('solved') },
+      { label: '7 · Sky Bar (go there, stairs open)', run: () => { crewResting = true; LOCKS.upperDeck.open(); go(cx, -15.2, cx, U + 1.2, -12.9, U); } },
+      { label: '7 · Sky Chart solved (drawer open)', run: () => { skyBar.solve(); } },
     ] },
     { title: 'Rooms', items: [
       { label: 'Unlock upper deck and crew rest', run: () => LOCKS.upperDeck.open() },
@@ -7735,6 +7804,7 @@ addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g' && gameStarte
       { label: 'Seat 5D aisle', run: () => go(cx + 1.85, CABIN.rowZ(5), cx + 1.85, 1.4, CABIN.rowZ(5) - 4) },
       { label: 'Economy (front, port aisle)', run: () => go(cx - 1.85, -2.2, cx - 1.85, 1.4, 4) },
       { label: 'Upper deck (top of the main stairs)', run: () => go(cx, -16.6, cx, U + 1.4, -8, U) },
+      { label: 'Sky Chart', run: () => go(cx + 2.3, -11.2, cx + 2.72, U + 1.4, -10.1, U) },
       { label: 'Crew rest', run: () => go(cx - 1.45, -23.7, cx - 2.3, U + 1.3, -25.9, U) },
     ] },
   ], { onOpen: () => controls.unlock() });
