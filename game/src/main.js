@@ -13,6 +13,7 @@ import { PM, turnLatch, cupPull, leverHandle, extinguisher as fireExtinguisher, 
 import { staticBatch, compactGroup, fastAim, auditBatches, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
+import { drawPhone, phoneBody, createHeldPhone, SCREEN as PHONE } from './phone.js';
 import { renderDocument } from './story/documents.js';
 import { DOCS, CATEGORIES, LINES } from './story/content.js';
 import { instantLook } from './look.js';
@@ -5429,27 +5430,16 @@ function makeKiosk() {
     sign.material = new THREE.MeshStandardMaterial({ map: sign.material.map, emissive: '#ffffff', emissiveMap: art(true), emissiveIntensity: 0.85, roughness: 0.16, metalness: 0.1 });
   }
   block(2.85, 3.55, 5.35, 5.85, -1, 1.14);
-  const phoneTex = canvasTexture((g, w, h) => {
-    g.fillStyle = '#0c1418'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#9fb1b5'; g.font = '30px "Segoe UI", sans-serif'; g.fillText('M. Vale · Messages', 40, 70);
-    g.fillStyle = '#e9eef0'; g.font = '600 44px "Segoe UI", sans-serif'; g.fillText('Jo', 40, 140);
-    g.fillStyle = '#26363c'; g.beginPath(); g.roundRect(40, 190, w - 120, 260, 36); g.fill();
-    g.fillStyle = '#e9eef0'; g.font = '40px "Segoe UI", sans-serif';
-    ['Have a good flight!!', 'Sit on the RIGHT side so', 'you see the city lights', 'coming into Tokyo xx'].forEach((t, i) => g.fillText(t, 70, 255 + i * 54));
-    g.fillStyle = '#7e9095'; g.font = '28px "Segoe UI", sans-serif'; g.fillText('Today 18:42', 40, 500);
-    g.fillStyle = '#3a8fd6'; g.beginPath(); g.roundRect(w - 520, 540, 480, 120, 36); g.fill();
-    g.fillStyle = '#ffffff'; g.font = '40px "Segoe UI", sans-serif'; g.fillText('Ha. Already on it.', w - 480, 615);
-  }, 720, 1520);
+  const phoneTex = canvasTexture(drawPhone, 1080, Math.round(1080 / PHONE.aspect)); // (phone.js)
   { // your phone lying face up on the station's wireless charging pad; USB sockets on the front
     const px = 3.2, py = 1.14, pz = 5.55;
     const g = new THREE.Group(); g.position.set(px, py + 0.009, pz); g.rotation.y = 0.35; g.name = 'Phone'; world.add(g);
     rbox('Charging pad', [0.108, 0.01, 0.19], [0, -0.0045, 0], PM.dark, 0.0045, g); rbox('Charging pad edge', [0.112, 0.004, 0.194], [0, -0.0065, 0], PM.satin, 0.0018, g);
     rbox('Charging pad light', [0.026, 0.002, 0.004], [0, 0.0005, 0.0875], material('#2f6fd6', 0.4, 0, '#4f8fff', 1.4), 0.0008, g);
-    rbox('Phone frame', [0.0785, 0.0058, 0.1605], [0, 0.0038, 0], PM.steel, 0.0028, g);
-    for (const [bz, len] of [[-0.035, 0.012], [-0.012, 0.024]]) rbox('Phone button', [0.0014, 0.0026, len], [0.0396, 0.0038, bz], PM.satin, 0.0006, g);
-    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.0035, g);
-    clue(printed('Phone screen', [0, 0.0085, 0], [0.07, 0.148], phoneTex, [-Math.PI / 2, 0, 0], g), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
-    g.getObjectByName('Phone screen').material.emissive = new THREE.Color('#ffffff'); g.getObjectByName('Phone screen').material.emissiveMap = phoneTex; g.getObjectByName('Phone screen').material.emissiveIntensity = 0.6; // the screen is lit
+    const handset = new THREE.Group(); handset.name = 'Phone handset'; handset.userData.noBatch = true; handset.rotation.x = -Math.PI / 2; handset.position.y = 0.0004; g.add(handset); handset.add(phoneBody());
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(PHONE.w, PHONE.h), new THREE.MeshBasicMaterial({ map: phoneTex, toneMapped: false, alphaTest: 0.5 })); screen.name = 'Phone screen'; screen.position.z = 0.0085; screen.userData.noBatch = true; handset.add(screen);
+    clue(screen, phoneTex, 'Pick up your phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
+    scene.userData.phone = { tex: phoneTex, resting: handset };
     rbox('Socket panel frame', [0.418, 0.088, 0.014], [px, 0.99, 5.802], PM.steel, 0.006); rbox('Socket panel', [0.4, 0.07, 0.014], [px, 0.99, 5.8045], PM.black, 0.005);
     const ready = material('#0c2a1b', 0.4, 0, '#59e6a0', 1.2);
     for (const dx of [-0.135, -0.045, 0.045, 0.135]) { // each socket: a steel collar, the slot, its tongue and a small ready light
@@ -5716,8 +5706,10 @@ const ticketCard = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.01), materi
 const ticketFace = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.5), new THREE.MeshBasicMaterial({ map: ticketTexture(''), toneMapped: false, transparent: true }));
 ticketFace.position.set(0, -0.05, -0.808); ticketGroup.add(ticketFace);
 
-const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false }));
-inspectFace.renderOrder = 10; inspectFace.visible = false; inspectFace.position.set(0, 0.02, -0.8); camera.add(inspectFace);
+const inspectFace = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, alphaTest: 0.5 }));
+inspectFace.renderOrder = 10; inspectFace.visible = false; inspectFace.position.set(0, 0.02, -0.8);
+const inspectHand = new THREE.Group(); camera.add(inspectHand); inspectHand.add(inspectFace); // (the hand that holds it: it moves when you pick the phone up)
+const holdPhone = createHeldPhone({ hand: inspectHand, face: inspectFace, resting: scene.userData.phone.resting });
 
 function showInspect(tex) {
   const aspect = tex.userData.aspect || 1;
@@ -6742,7 +6734,7 @@ function tick() {
   reticle.hidden = terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || !!doorReveal || !!bridgePan || introT >= 0;
   if (journalHud) journalHud.hidden = !gameStarted || introT >= 0 || !!doorReveal || !!bridgePan || terminalActive || ifeActive || orderTerminal.isOpen || foldCard.isOpen || !!nap || journal.isOpen;
   waitingVan.visible = !flight && cargo.state.started && cargo.state.vanGone; // after loading it waits out on the open apron
-  jack.update();
+  jack.update(); holdPhone(inspecting === scene.userData.phone.tex, nowMs);
   updateGalleyMonitor(nowMs);
   updateMealService(dt);
   animatePeople(nowMs); updateStow(nowMs); updateTakeoff(nowMs); updateBrace(dt, nowMs); updateService(nowMs); updateIFE(nowMs);
