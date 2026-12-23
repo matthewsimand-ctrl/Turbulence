@@ -25,7 +25,7 @@ import { createOrderPuzzle, ORDERS, SEATS as MEAL_SEATS } from './story/mealOrde
 import { createGalleyService, HEAT } from './story/galleyService.js';
 import { createGalleyStations } from './story/galleyStations.js';
 import { createOrderTerminal, createTicketHud } from './story/galleyUI.js';
-import { createBracePuzzle, checkCard, drawCard, drawCleanCard, PULL_ORDER } from './story/braceCard.js';
+import { createBracePuzzle, checkCard, drawCard, drawCleanCard, drawCover, PULL_ORDER } from './story/braceCard.js';
 import { createFoldingCard } from './story/braceFold.js';
 import { createBraceScene } from './story/braceScene.js';
 import {
@@ -6514,7 +6514,7 @@ const safetyCardTex = canvasTexture((g, w, h) => {
   g.fillStyle = '#1f3fb0'; g.font = 'italic 30px "Segoe Print", "Comic Sans MS", cursive'; g.fillText('lights on ✓', 620, 500);
 }, 1024, 540);
 // The marked safety card waits in the seat pocket in front of 5D (on the back of pod 4D): take it out to read it, and it stays in your journal (J)
-world.traverse(o => { if (o.name === 'Seat 4D pocket card') { clue(o, safetyCardTex, 'Take the safety card from the seat pocket', 'safetyCard'); o.userData.noBatch = true; o.scale.set(1.4, 2.2, 1); } });
+world.traverse(o => { if (o.name === 'Seat 4D pocket card') { clue(o, safetyCardTex, 'Take the safety card with the circled rows', 'safetyCard'); o.userData.noBatch = true; o.scale.set(1.4, 2.2, 1); } });
 // The headphone jack in the 5D armrest: the screen only works once your headphones are plugged in here.
 // A small raised housing on the armrest (no coplanar layers, so nothing flickers); once plugged in, a cord runs
 // from the plug up to your head while you sit.
@@ -7174,13 +7174,14 @@ function devMeals(stage) {
 }
 // ---------------------------------------------------------------------------
 // Puzzle 6, "Brace Position". With the crew asleep upstairs you nod off in 5D, and wake to severe turbulence: a dark cabin,
-// oxygen masks down and screaming in Economy. A safety card on the floor is covered in ink. Fold it (story/braceCard.js has
+// oxygen masks down and screaming in Economy. The folded safety card in your seat pocket is covered in ink (it has been there
+// all flight, but the masks and marks it speaks of only appear now). Fold it (story/braceCard.js has
 // the rules), match its marks to the mask doors in Economy, and pull four sets of masks in the order of the airline's brace
 // drill. The floor lights, which run aft to the exits, turn round and lead to the main stairs, and the rope drops.
 // ---------------------------------------------------------------------------
 const PUZZLE6_NEXT = { event: () => {} }; // the Sky Bar puzzle starts here
 let braceStage = 'before'; // before -> tired -> asleep -> awake -> done
-let nap = null, napAt = 0, hasInkedCard = false, cabinDim = 1, dimTo = 1, exposure = 0.94, exposureTo = 0.94, turbulence = 0, nextBump = 0, inkNoticed = false;
+let nap = null, napAt = 0, hasInkedCard = false, cabinDim = 1, dimTo = 1, exposure = 0.94, exposureTo = 0.94, turbulence = 0, nextBump = 0, inkNoticed = false, cardNudgeAt = 0;
 const braceAwake = () => braceStage === 'awake' || braceStage === 'done';
 const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, box, add: o => { world.add(o); AIRCRAFT_PARTS.push(o); } }, rowZ: CABIN.rowZ, cx: AC.x, binY: BIN.y0,
   rows: CABINS[1].rows,
@@ -7191,17 +7192,28 @@ const braceScene = createBraceScene({ kit: { material, canvasTexture, cylinder, 
 { const ok = checkCard(); if (ok.length !== 1) console.error('The folding card has', ok.length, 'good folds; expected 1'); }
 const foldCard = createFoldingCard({
   onFold: () => noiseBurst(0.22, 0.16, 3200, 0.7),
-  onClose: ({ free }) => { if (!free) resumeLook(); if (!inkNoticed) { inkNoticed = true; showCaption(null, 'There is ink on your fingers. It must have come off the card. (C takes it out again.)', 6000); } },
+  onClose: ({ free }) => {
+    if (!free) resumeLook();
+    if (inkNoticed) return;
+    inkNoticed = true;
+    showCaption(null, braceAwake() ? 'Wake 5D. That is your seat. Somebody expected you to be asleep.' : 'A card from Economy, in a Business seat, with your seat number on it. The ink is only halves of things. You keep it.', 6500);
+  },
 });
 function openFoldCard() { hideInspect(); keys.clear(); foldCard.show(); controls.unlock(); renderer.domElement.style.cursor = 'default'; }
 const inkedTex = new THREE.CanvasTexture(drawCard(1)); inkedTex.colorSpace = THREE.SRGBColorSpace; inkedTex.userData.aspect = 1280 / 660; inkedTex.anisotropy = 8;
 const cleanTex = new THREE.CanvasTexture(drawCleanCard()); cleanTex.colorSpace = THREE.SRGBColorSpace; cleanTex.userData.aspect = 1400 / 720; cleanTex.anisotropy = 8;
-// The inked card, on the aisle floor beside 5D
-const inkedCard = printed('Inked safety card', [AC.x + 1.95, 0.02, CABIN.rowZ(5) - 0.35], [0.42, 0.217], inkedTex, [-Math.PI / 2, 0, -0.5], braceScene.root);
-inkedCard.material.emissive.set('#ffffff'); inkedCard.material.emissiveMap = inkedTex; inkedCard.material.emissiveIntensity = 0.3;
-inkedCard.userData.kind = 'inkedCard'; inkedCard.userData.label = 'Pick up the safety card';
-{ // a forgiving box to aim at: a flat card on the floor is a thin target
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.42), new THREE.MeshBasicMaterial({ visible: false })); hit.rotation.x = Math.PI / 2; hit.userData = { noBatch: true, kind: 'inkedCard', label: 'Pick up the safety card' }; inkedCard.add(hit);
+// The inked card, folded shut in the seat pocket in front of 5D from the start, beside the flat card with the circled rows.
+// It is narrower and taller than that one, with "5D" in pen on its cover.
+const coverTex = new THREE.CanvasTexture(drawCover()); coverTex.colorSpace = THREE.SRGBColorSpace; coverTex.anisotropy = 8;
+const inkedCard = new THREE.Group(); inkedCard.name = 'Folded safety card';
+{
+  const flat = world.getObjectByName('Seat 4D pocket card');
+  inkedCard.position.copy(flat.position).add(new THREE.Vector3(-0.13, 0.03, 0.002)); inkedCard.rotation.z = 0.05; flat.parent.add(inkedCard);
+  const paper = box('Folded safety card paper', [0.072, 0.2, 0.007], [0, 0, 0], material('#e9e2cf', 0.85, 0), { parent: inkedCard, cast: false }); paper.userData.noBatch = true;
+  const cover = printed('Folded safety card cover', [0, 0, 0.0045], [0.07, 0.198], coverTex, [0, 0, 0], inkedCard);
+  cover.material.emissive.set('#ffffff'); cover.material.emissiveMap = coverTex; cover.material.emissiveIntensity = 0.25;
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.05), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.noBatch = true; inkedCard.add(hit);
+  Object.assign(inkedCard.userData, { noBatch: true, kind: 'inkedCard', label: 'Take the folded safety card' });
 }
 // Clean cards: standing in the pockets of aisle seats all through Economy
 for (const [seat, L] of [[10, 'C'], [11, 'B'], [12, 'E'], [13, 'F'], [14, 'C'], [15, 'E'], [16, 'B'], [17, 'E'], [17, 'F']]) {
@@ -7229,13 +7241,13 @@ const bracePuzzle = createBracePuzzle({
 let lampRun = null;
 function pullMask(set) {
   if (!set.mark) { showCaption(null, 'Ordinary masks. Nothing is written on this door.', 2400); return; }
-  if (!hasInkedCard) { showCaption(null, 'Somebody has inked a symbol inside the door. You have no idea what it means yet.', 4000); return; }
+  if (!hasInkedCard) { showCaption(null, 'Somebody has inked a symbol inside the door. The folded card in your seat pocket has ink on it too.', 5000); return; }
   if (bracePuzzle.state.done) { showCaption(null, 'It has done its job.', 2200); return; }
   if (!bracePuzzle.pull(set.mark)) showCaption(null, bracePuzzle.state.waiting ? 'The floor lights are changing. Watch them.' : 'Already pulled.', 2200);
 }
 function takeCard() {
   hasInkedCard = true; inkedCard.visible = false; target = null; playCloth();
-  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, inked', where: 'On the floor beside 5D (C to fold it)', canvas: inkedTex.image, silent: true });
+  journal.add('inkedCard', { cat: 'Unexplained', title: 'Safety card, folded', where: 'Seat pocket in front of 5D', canvas: inkedTex.image, silent: true });
   openFoldCard();
 }
 // Nodding off and waking up. Times in seconds from closing your eyes.
@@ -7253,13 +7265,14 @@ const NAP = [
 ];
 function startNap() { braceStage = 'asleep'; nap = { t: 0, last: performance.now() }; napAt = 0; hideInspect(); keys.clear(); }
 function runNap(now) { nap.t += Math.min(0.5, (now - nap.last) / 1000); nap.last = now; while (nap && napAt < NAP.length && NAP[napAt][0] <= nap.t) NAP[napAt++][1](); }
-function endNap() { nap = null; seatbeltOn = false; braceStage = 'awake'; nextBump = performance.now() + 45000; }
+function endNap() { nap = null; seatbeltOn = false; braceStage = 'awake'; nextBump = performance.now() + 45000; cardNudgeAt = performance.now() + 5000; }
 function skipNap() { if (!braceScene.root.visible) wakeCabin(); turbulence = Math.min(turbulence, 0.15); fadeEl.classList.add('clear'); fadeEl.style.transitionDuration = ''; setTimeout(() => { fadeEl.hidden = true; }, 1500); endNap(); showCaption(null, 'Somebody is screaming in Economy.', 4500); }
 function wakeCabin() { // what changed while your eyes were shut
   braceScene.root.visible = true; braceScene.lights(-1, 1, 1); braceScene.shake(0.5);
   for (const s of SERVICE) { s.gone = true; s.p.visible = s.cart.visible = false; s.col.on = false; }
   LOCKS.economy.open(); setSeatbeltSign(true); dimTo = 0.24; exposureTo = 0.4;
   for (const p of economyPeople) p.userData.brace = 1;
+  inkedCard.position.y += 0.035; inkedCard.rotation.z = 0.2; // the shaking has worked it half out of the pocket
 }
 function braceSolved() {
   braceStage = 'done'; LOCKS.upperDeck.openStairs(); playRattle(); playTone([523, 659, 784], 0.5, 0.06);
@@ -7276,6 +7289,10 @@ function updateBrace(dt, now) {
   if (nap) runNap(now);
   if (braceStage === 'tired' && !storyBeats.tired && !captionUntil) { storyBeats.tired = true; showCaption(null, 'Nothing left to do down here. Your seat in row 5 is still made up. You could shut your eyes for a minute.', 6500); }
   if (!braceScene.root.visible) return;
+  if (cardNudgeAt && now > cardNudgeAt && !captionUntil && !foldCard.isOpen) { // back to the card, once
+    cardNudgeAt = 0;
+    if (braceStage === 'awake') showCaption(null, hasInkedCard ? '"Wake 5D." It was written on that folded safety card. Time for a proper look at it.' : 'The folded safety card has slid half out of the seat pocket in front of you. Somebody has written 5D on it.', 7000);
+  }
   // the lamps run forward after four pulls, then either reach the stairs or turn back
   if (lampRun && now > lampRun.t) {
     const k = (now - lampRun.t) / 2600, u = braceScene.lamps; u.reach.value = Math.min(lampRun.to, k);
