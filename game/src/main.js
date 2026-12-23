@@ -2762,7 +2762,7 @@ function makeCrewRest() {
     surround.name = `${name} surround`; surround.position.set(bXIn - 0.045, bunkY, bZ1); world.add(surround);
     // The front carries on up to the ceiling, flush with the surround
     const topY = bunkY + openH - 0.01, topH = U + rmH - topY;
-    box(`${name} upper wall`, [0.134, topH, bLen], [bXIn, topY + topH / 2, bZm], cream);
+    box(`${name} upper wall`, [0.128, topH, bLen], [bXIn, topY + topH / 2, bZm], cream);
     // Fitted sheet, striped pillow, folded navy blanket with a buckled strap
     rbox(`${name} mattress`, [bW - 0.08, 0.14, bLen - 0.16], [bXm + 0.02, bunkY + 0.08, bZm], sheet, 0.04);
     rbox(`${name} pillow`, [0.36, 0.17, 0.42], [bXm - 0.1, bunkY + 0.22, bZ0 + 0.36], pillowMat, 0.06).rotation.z = -0.26;
