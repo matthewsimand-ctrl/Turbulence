@@ -118,5 +118,11 @@ export const LINES = {
   served4B: ['Passenger, 4B', 'Appreciate it. Been looking forward to that coffee.'],
   boardClear: ['Flight attendant', 'That\'s the board clear, then. First time this month. We\'ll be on our break if you need anything, M. Vale. Do try not to.'],
   serviceRetry: ['Flight attendant (from the galley)', 'That one\'s gone cold. Never mind, catering always sends spares. Start again from the terminal when you\'re ready.'],
+  // Puzzle 6: after the turbulence
+  brace1C: ['Passenger, 1C', 'Where are the crew? I have been pressing this button and pressing it.'],
+  brace6B: ['Passenger, 6B', 'You slept through the start of it. I did wonder if I should wake you.'],
+  brace12C: ['Passenger, 12C', 'The lights went, and someone walked straight up the aisle in the dark. Not running. As if they could see perfectly well.'],
+  brace13F: ['Passenger, 13F', 'There is ink inside that little door. It came down like that. Somebody drew on it before any of this happened.'],
+  brace17C: ['Passenger, 17C', 'The captain hasn\'t said a word. Only that recording. Why do the lights want us all at the back?'],
   cruisePA: ['Captain', 'We have reached our cruising altitude. Please keep your seat belts fastened for now: we are expecting a little more turbulence.'],
 };

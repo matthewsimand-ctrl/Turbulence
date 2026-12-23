@@ -117,3 +117,4 @@ Talking to the agent (E) frees the mouse and shows an on-screen seat panel on th
 - What room follows Gate 03, and how many puzzle rooms should the escape contain?
 - What is the Room 02 puzzle on board the aircraft?
 - Should the Blender scene be rebuilt as the terminal gate?
+- 2026-12-23: Puzzle 6, Brace Position. Vale naps in 5D after the meal service and wakes to severe turbulence. The solve is a paper-folding one, not another seat hunt: fold an inked safety card so half-symbols meet, match its marks to the oxygen mask doors in Economy, and pull four sets of masks in the order of the brace drill. The floor lights turn round and lead to the main stairs, which open. The crew door stays locked. The Sky Bar becomes puzzle 7.
