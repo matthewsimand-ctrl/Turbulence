@@ -5,6 +5,7 @@
 // Per person: one skinned mesh (all parts merged, colours in vertex colours, one shared material), its own skeleton,
 // an AnimationMixer playing the shared Idle / Walk / Wave clips, and a few procedural poses layered on top:
 // sitting (legs and arms aimed into a seated pose), pointing down the aisle, and hands on a trolley.
+import { poseCarry } from './carry.js';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -272,6 +273,7 @@ function pose(p, now) {
       for (const [s, sx] of [['L', 1], ['R', -1]]) { aim(p, b[`UpperArm${s}`], sx * 0.35, 0.1, 1, w); aim(p, b[`LowerArm${s}`], -sx * 0.75, 0.55, -0.1, w); }
     }
   }
+  if (u.carry) poseCarry(p, b, aim, curl); // carrying something: see carry.js
   if (u.holding) { // both hands forward on a trolley handle
     for (const [s, sx] of [['L', 1], ['R', -1]]) {
       aim(p, b[`UpperArm${s}`], sx * 0.1, -0.75, 0.55);

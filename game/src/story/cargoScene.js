@@ -11,6 +11,7 @@
 // { prep, start, update, shot, skip, finish, state }.
 // The hold door itself belongs to the aircraft and is passed in as deps.door: { setOpen(k 0..1) }.
 import * as THREE from 'three';
+import { setGrips, carry, letGo } from '../carry.js';
 import { Vehicle, MAT, paint, lettering, chassis, truckCab, decalMaterial } from '../gse/kit.js';
 
 const ease = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
@@ -50,7 +51,7 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     v.box([4.1, 0.16, LW], [0, -0.08, 0], MAT.chassis, { r: 0.02 });
     for (let x = -1.85; x <= 1.86; x += 0.37) v.cyl(0.045, LW - 0.25, [x, 0.03, 0], MAT.steel, { axis: 'z', seg: 10 });
     v.box([4.1, 0.12, 0.07], [0, 0.12, LW / 2 - 0.04], yellow, { r: 0.01 }); v.box([4.1, 0.05, 0.07], [0, 0.0, -LW / 2 + 0.04], yellow, { r: 0.01 }); // the van side is folded flat
-    v.box([0.07, 0.3, LW], [-2.02, 0.2, 0], yellow, { r: 0.01 }); // end stop
+    v.box([0.07, 0.17, LW], [-2.02, 0.105, 0], yellow, { r: 0.01 }); // end stop, low enough to lift a case over
     lift.add(v.finish());
   }
   const armMat = MAT.chassis, ARM = 3.8, arms = [];
@@ -154,11 +155,12 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     v.box([0.2, 0.035, 0.04], [0, H + 0.02, 0], MAT.blackPlastic, { r: 0.015 });
     v.box([0.06, 0.09, 0.004], [0.05, H * 0.5, W / 2 + 0.012], MAT.reflectiveRed, { r: 0.001 }); // the numbered red seal
     v.decal(lettering('0074419', { color: '#ffffff', size: 120, bg: '#b3221d' }), [0.2, 0.05], [0, 0.07, W / 2 + 0.006], 1);
-    return v.finish();
+    const g = v.finish(); setGrips(g, [L / 2 + 0.115, H * 0.5, -0.1]); // the wrists: half a hand clear of the corners
+    return g;
   }
   for (let i = 0; i < 5; i++) { const c = moving(i < 4 ? crate(i + 1) : sealedCase()); c.visible = false; root.add(c); cases.push(c); }
   // Where each piece rests on the platform (loader-local x along the rollers, z across; the van is on the -z side)
-  const SLOT = [[1.45, 0], [0.5, 0], [-0.45, 0], [-1.4, 0], [-1.72, -0.95]];
+  const SLOT = [[1.45, 0], [0.5, 0], [-0.45, 0], [-1.4, 0], [-1.74, -1.02]];
 
   // ------------------------------------------------------------------ people
   const handlers = [person({ model: 'men_Suit', role: 'crew', skin: '#c58c66', hair: '#1c1410', seed: 41 }), person({ model: 'women_Suit', role: 'crew', skin: '#e8c3a0', hair: '#3a2416', seed: 42 })];
@@ -173,8 +175,9 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
   const FLOOR = 1.02, LOW = FLOOR - 0.07, TOP = 3.05; // the van's floor; the platform level with it (its rollers stand proud); the hold's floor
   // The cuts carry the time between: backing up, crates out, (platform up) into the hold, door shut, film over, all clear
   const CUT = 3.2, OUT = 5.7, UP = 10.4, IN = 11.0, SHUT = 14.7, END = 17, GONE = END + 15;
-  const caseFrom = new THREE.Vector3(VAN_X + 2.1, 0, doorZ + 4.6), caseTo = new THREE.Vector3(LIFT_X + 2.9, 0, doorZ + 0.95), WALK = 1.45;
-  const caseWalk = caseFrom.distanceTo(caseTo) / WALK, CASE_DOWN = 9.55, CASE_T = CASE_DOWN - caseWalk;
+  // The escort: along the van, round its back corner, up to the end of the platform; over the end stop with the case, and down
+  const caseFrom = new THREE.Vector3(VAN_X + 2.1, 0, doorZ + 4.6), caseTurn = new THREE.Vector3(LIFT_X + 3.1, 0, doorZ + 1.02), REACH = LIFT_X + 2.37, WALK = 1.45;
+  const CASE_DOWN = 9.33, STEP = 0.65, TURN = 0.35, CASE_T = CASE_DOWN - STEP - TURN - caseFrom.distanceTo(caseTurn) / WALK, CARRY = { f: 0.37, h: 0.86 }, OVER = 1.23; // how far in front and how high the case is carried
   // The film: [from, until, camera from, camera to, look at from, look at to, field of view]. y is above the apron.
   const SHOTS = [
     [CUT, OUT, [-9.4, 1.35, 19.4], [-9.7, 1.35, 19.1], [VAN_X, 1.35, doorZ + 5], [VAN_X, 1.3, doorZ + 3.4], 46], // backing up to the loader, the shutter going up
@@ -222,7 +225,7 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
 
     // The crates wait nose to tail in the van, roll out one by one onto the platform, turn along it, and go up
     for (let i = 0; i < 4; i++) {
-      const c = cases[i], t0 = OUT + i * 0.82, tIn = IN + i * 0.62;
+      const c = cases[i], t0 = OUT + i * 0.78, tIn = IN + i * 0.62;
       const z0 = -(VAN_Z - doorZ - 3.33) - 0.68 - i * 0.98, across = ease((t - t0) / (1.1 + i * 0.12)), along = i === 3 ? 0 : ease((t - t0 - 0.95 - i * 0.12) / 0.7), k = ease((t - tIn) / 1.7);
       if (t < OUT) { // still riding in the van
         if (c.parent !== van) van.add(c);
@@ -233,20 +236,22 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
       }
     }
     // The escort brings the fifth piece in person, sets it down on the platform and stays with it
-    const c = cases[4], film = t > CUT && t < END, wk = Math.min(1, Math.max(0, (t - CASE_T) / caseWalk)), down = ease((t - CASE_DOWN) / 0.7), kIn = ease((t - IN - 2.5) / 1.3);
+    const c = cases[4], film = t > CUT && t < END, kIn = ease((t - IN - 2.5) / 1.3), S5 = SLOT[4];
+    const wk = Math.min(1, Math.max(0, (t - CASE_T) / (CASE_DOWN - STEP - TURN - CASE_T))), turn = span(t, CASE_DOWN - STEP - TURN, CASE_DOWN - STEP), step = span(t, CASE_DOWN - STEP, CASE_DOWN);
+    const over = span(t, CASE_DOWN, CASE_DOWN + 0.45), down = span(t, CASE_DOWN + 0.4, CASE_DOWN + 0.75), off = span(t, CASE_DOWN + 0.8, CASE_DOWN + 1.05);
     escort.visible = film;
-    escort.position.set(lerp(caseFrom.x, caseTo.x, wk), apronY, lerp(caseFrom.z, caseTo.z, wk));
-    escort.rotation.y = wk < 1 ? faceYaw(caseTo.x - caseFrom.x, caseTo.z - caseFrom.z) : lerp(faceYaw(caseTo.x - caseFrom.x, caseTo.z - caseFrom.z), -Math.PI / 2, down);
-    if (wk < 1 && escort.rotation.y > 0) escort.rotation.y -= Math.PI * 2; // turn the short way
-    escort.userData.walking = wk > 0 && wk < 1; escort.userData.holding = down < 1;
-    if (down <= 0) { // in the escort's hands
+    escort.position.set(lerp(lerp(caseFrom.x, caseTurn.x, wk), t < UP ? REACH : REACH + 0.5, step), apronY, lerp(caseFrom.z, caseTurn.z, wk)); // (he has stepped back when the platform goes up)
+    escort.rotation.y = lerp(faceYaw(caseTurn.x - caseFrom.x, caseTurn.z - caseFrom.z), -Math.PI / 2, turn);
+    escort.userData.walking = wk > 0 && step < 1;
+    c.visible = film && kIn < 1;
+    if (t < UP) { // in the escort's hands, then standing on the platform
       if (c.parent !== root) root.add(c);
-      const y = escort.rotation.y; c.visible = film; c.rotation.y = y; c.position.set(escort.position.x + Math.sin(y) * 0.42, apronY + 0.9, escort.position.z + Math.cos(y) * 0.42);
+      const y = escort.rotation.y, f = lerp(CARRY.f, REACH - (LIFT_X - S5[0]), over), h = lerp(lerp(CARRY.h, OVER, turn), LOW + 0.08, down);
+      c.rotation.y = y; c.position.set(escort.position.x + Math.sin(y) * f, apronY + h, escort.position.z + Math.cos(y) * f);
+      if (film) carry(escort, c, { lean: 0.32 * over * (1 - off), open: 0.05 * span(t, CASE_DOWN + 0.76, CASE_DOWN + 0.86), back: 0.3 * off, up: 0.12 * off });
     } else {
-      if (c.parent !== lift) lift.attach(c);
-      if (down < 1) { const h = { x: caseTo.x - 0.42, z: caseTo.z }; c.position.set(lerp(LIFT_X - h.x, SLOT[4][0], down), lerp(0.9 - LOW, 0.08, down) + Math.sin(down * Math.PI) * 0.42, lerp(doorZ - h.z, SLOT[4][1], down)); c.rotation.y = 0; }
-      else c.position.set(lerp(SLOT[4][0], 5.4, kIn), 0.08, lerp(SLOT[4][1], 0, Math.min(1, kIn * 2)));
-      c.visible = kIn < 1;
+      if (c.parent !== lift) lift.add(c);
+      letGo(escort); c.rotation.y = Math.PI / 2; c.position.set(lerp(S5[0], 5.4, kIn), 0.08, lerp(S5[1], 0, Math.min(1, kIn * 2)));
     }
     // Two guards either side of the van's doors, facing out
     handlers.forEach((p, i) => { p.visible = film; stand(p, VAN_X + (i ? -1.95 : 2.9), doorZ + (i ? 2.3 : 6.2), i ? -2.2 : 1.9); });
