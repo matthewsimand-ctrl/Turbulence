@@ -28,7 +28,7 @@
   </button>
   <div id="loadingScreen" class="loading-screen" role="status" aria-live="polite">
     <div class="loading-panel">
-      <div class="start-eyebrow"><span class="eyebrow-line"></span>EV-312 · LISBON TO HALIFAX<span class="eyebrow-line"></span></div>
+      <div class="start-eyebrow"><span class="eyebrow-line"></span>V-312 · TORONTO TO TOKYO<span class="eyebrow-line"></span></div>
       <div class="loading-title">Turbulence</div>
       <div class="loading-bar"><div id="loadingFill" class="loading-fill"></div></div>
       <div class="loading-row"><span id="loadingStage">Downloading assets</span><span id="loadingDetail"></span></div>
@@ -76,8 +76,8 @@
         <div class="ctrl-row"><span class="ctrl-keys"><kbd>Mouse</kbd></span><span class="ctrl-desc">Look around</span></div>
         <div class="ctrl-row"><span class="ctrl-keys"><kbd>Space</kbd></span><span class="ctrl-desc">Jump</span></div>
         <div class="ctrl-row"><span class="ctrl-keys"><kbd>E</kbd></span><span class="ctrl-desc">Interact / Read / Back to looking around</span></div>
-        <div class="ctrl-row"><span class="ctrl-keys"><kbd>T</kbd></span><span class="ctrl-desc">Boarding pass</span></div>
-        <div class="ctrl-row"><span class="ctrl-keys"><kbd>J</kbd></span><span class="ctrl-desc">Journal</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>C</kbd></span><span class="ctrl-desc">Look at the last item again</span></div>
+        <div class="ctrl-row"><span class="ctrl-keys"><kbd>J</kbd></span><span class="ctrl-desc">Journal: click an item to take it out</span></div>
         <div class="ctrl-row"><span class="ctrl-keys"><kbd>Q</kbd></span><span class="ctrl-desc">Toggle window shade</span></div>
         <div class="ctrl-row"><span class="ctrl-keys"><kbd>Esc</kbd></span><span class="ctrl-desc">Close / Free the cursor</span></div>
       </div>
@@ -86,6 +86,22 @@
   </div>
   <div id="fade" class="fade" hidden></div>
   <div id="introCard" class="intro-card" hidden><div class="eyebrow">ROOM 01</div><div class="intro-title">Gate 03</div><div class="intro-sub">Concourse C · 20:15</div></div>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module">
+    // Start the game on files that belong together. A plain web server sends no caching rules, so after an update a browser
+    // can run a new main.js with an old module it kept. Ask the server about every script first: unchanged ones cost nothing.
+    const seen = new Set();
+    async function fresh(url) {
+      if (seen.has(url)) return; seen.add(url);
+      const code = await (await fetch(url, { cache: 'no-cache' })).text();
+      await Promise.all([...code.matchAll(/(?:from|import)\s*['"](\.{1,2}\/[^'"]+)['"]/g)].map(m => fresh(new URL(m[1], url).href)));
+    }
+    const sheet = document.querySelector('link[rel="stylesheet"]');
+    const style = fetch(sheet.href, { cache: 'no-cache' }).then(r => { // the style sheet is already on the page: swap it for the current one
+      const now = sheet.cloneNode(); now.href = `${sheet.href}?v=${encodeURIComponent(r.headers.get('last-modified') || r.headers.get('etag') || '')}`;
+      now.onload = () => sheet.remove(); sheet.after(now);
+    });
+    await Promise.allSettled([fresh(new URL('./src/main.js', location.href).href), style]); // offline or refused: carry on with what there is
+    import('./src/main.js');
+  </script>
 </body>
 </html>

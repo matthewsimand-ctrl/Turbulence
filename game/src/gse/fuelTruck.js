@@ -53,7 +53,7 @@ function placardMaterials() {
     g.font = '800 30px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('3', 0, 80);
   });
   const jet = lettering('JET A-1', { color: '#c8432e', size: 150, weight: 900, w: 1024, h: 200 });
-  const fleet = lettering('EV AIR  FUELLING SERVICES', { color: '#13294f', size: 64, weight: 700, w: 1024, h: 110 });
+  const fleet = lettering('V-AIR  FUELLING SERVICES', { color: '#13294f', size: 64, weight: 700, w: 1024, h: 110 });
   const noSmoke = lettering('NO SMOKING  ·  NO NAKED FLAMES WITHIN 15 m', { color: '#c8432e', size: 38, weight: 700, w: 1024, h: 80 });
   const unit = lettering('F-07', { color: '#ffffff', size: 120, weight: 800, w: 400, h: 160 });
   return (placards = { un, flame, jet, fleet, noSmoke, unit });

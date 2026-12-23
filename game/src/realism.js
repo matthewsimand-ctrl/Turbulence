@@ -1,5 +1,5 @@
 // Hyper-realism visual systems: procedural golden-dusk sky dome with drifting clouds,
-// physically grounded airport PMREM environment map, sculpted alpine mountain ridges,
+// physically grounded airport PMREM environment map, low wooded horizon ridges,
 // glowing apron floodlight masts, aviation beacons/nav halation sprites, and software-WebGL detection.
 import * as THREE from 'three';
 
@@ -258,8 +258,8 @@ export function createAirportPMREM(renderer, sunDir) {
   return rt.texture;
 }
 
-// Sculpted alpine mountain ring replacing low-poly 5-sided cones: two layered ridges with vertex-shaded
-// granite rock, shadowed indigo valleys, and warm dusk-lit snow caps blending into the horizon.
+// The horizon around the airport: two low, hazy wooded rises, as flat as the land around Toronto, with vertex-shaded
+// treelines that catch a little dusk light and blend into the horizon.
 export function createMountainRange(apronY) {
   const group = new THREE.Group();
   group.name = 'Mountain';
@@ -293,7 +293,7 @@ export function createMountainRange(apronY) {
         const u = i / segs;
         const a = u * Math.PI * 2;
         const pH = profile(a);
-        const micro = (hash(i * 19 + r * 73) - 0.5) * 4.5 * ridgeEnv;
+        const micro = (hash(i * 19 + r * 73) - 0.5) * 1.1 * ridgeEnv;
         const y = r === 0 || r === rings ? apronY - 1.5 : apronY - 1 + pH * Math.pow(ridgeEnv, 0.72) + micro;
         pos.push(Math.cos(a) * rad, y, Math.sin(a) * rad);
         const t = THREE.MathUtils.clamp((y - apronY) / (baseH + peakH * 0.9), 0, 1);
@@ -323,8 +323,8 @@ export function createMountainRange(apronY) {
     return m;
   };
 
-  group.add(ridge(165, 194, 5, 32, 140, 4, 2.3, { low: '#43536b', mid: '#5a6b84', high: '#8e9eb4' }));
-  group.add(ridge(200, 232, 10, 46, 160, 4, 7.1, { low: '#53627a', mid: '#7888a0', high: '#e8ddd2' }));
+  group.add(ridge(165, 194, 2.5, 3, 140, 4, 2.3, { low: '#3d4c52', mid: '#4b5c60', high: '#5f7072' }));
+  group.add(ridge(200, 232, 5, 6, 160, 4, 7.1, { low: '#53627a', mid: '#64748a', high: '#7d8a9c' }));
   return group;
 }
 

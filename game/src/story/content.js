@@ -6,7 +6,7 @@
 //    help from a stranger: curious, never incriminating.
 //  - Airline paperwork is dry and correct. The odd thing is always a small inconsistency, never a label.
 //  - Nothing says "gold". The consignment is only ever "secured", "VAL" (the real IATA code for valuable cargo),
-//    "escorted", or AKE 31842 EV, the container it travels in.
+//    "escorted", or AKE 31842 V, the container it travels in.
 //
 // Journal categories (shown in this order)
 export const CATEGORIES = ['Personal', 'Aircraft documents', 'Passengers', 'Crew', 'Unexplained'];
@@ -18,18 +18,18 @@ export const DOCS = {
   booking: {
     cat: 'Personal', title: 'Booking confirmation', where: 'Your jacket pocket',
     spec: {
-      style: 'notice', title: 'Booking confirmation', sub: 'Reservations',
-      fields: [['Passenger', 'M. VALE'], ['Booking ref', 'VQ7L2D'], ['Flight', 'EV-312 · 18 DEC'], ['Cabin', 'Business'], ['Seat', 'Assigned at the gate'], ['Return', 'None booked'], ['Booked', '02 DEC · 03:12']],
-      body: ['Thank you for choosing EV Air. Please be at Gate 03 no later than 30 minutes before departure. Your seat will be confirmed by the gate agent.', 'Checked baggage: none. Cabin baggage: 1 piece.'],
-      footer: 'EV Air Reservations · This confirmation is not a boarding pass.',
+      style: 'notice', size: [1000, 900], title: 'Booking confirmation', sub: 'Reservations',
+      fields: [['Passenger', 'M. VALE'], ['Booking ref', 'VQ7L2D'], ['Flight', 'V-312 · 18 DEC'], ['Cabin', 'Business'], ['Seat', 'Assigned at the gate'], ['Return', 'None booked'], ['Booked', '02 DEC · 03:12']],
+      body: ['Thank you for choosing V-Air. Please be at Gate 03 no later than 30 minutes before departure. Your seat will be confirmed by the gate agent.', 'Checked baggage: none. Cabin baggage: 1 piece.'],
+      footer: 'V-Air Reservations · This confirmation is not a boarding pass.',
     },
   },
   // --- gate ---
   handlingNotice: {
-    cat: 'Aircraft documents', title: 'Handling notice, EV-312', where: 'Gate 03 podium',
+    cat: 'Aircraft documents', title: 'Handling notice, V-312', where: 'Gate 03 podium',
     spec: {
-      style: 'notice', title: 'Special load notice', sub: 'Ground handling · Gate 03',
-      fields: [['Flight', 'EV-312  LIS–YHZ'], ['Aircraft', 'C-GEVA'], ['Hold', '4 · AFT · LEFT'], ['ULD', 'AKE 31842 EV'], ['SHC', 'VAL'], ['Pieces', '4 + 1 ESCORTED'], ['Seal no.', '0074419'], ['Contents', 'NOT DECLARED TO HANDLING']],
+      style: 'notice', size: [1000, 990], title: 'Special load notice', sub: 'Ground handling · Gate 03',
+      fields: [['Flight', 'V-312  YYZ–HND'], ['Aircraft', 'C-GEVA'], ['Hold', '4 · AFT · LEFT'], ['ULD', 'AKE 31842 EV'], ['SHC', 'VAL'], ['Pieces', '4 + 1 ESCORTED'], ['Seal no.', '0074419'], ['Contents', 'NOT DECLARED TO HANDLING']],
       body: ['Secured consignment. Load last, under escort, after all other aft-hold cargo is in position. The aft hold is to be closed and sealed immediately after loading.', 'Do not discuss this load with passengers or non-handling staff. Any enquiry to the duty manager.'],
       footer: 'Ground handling copy. Return to the duty office after departure.',
       stamp: 'SECURED',
@@ -46,8 +46,8 @@ export const DOCS = {
   },
   // --- overhead bin above 5D ---
   gloveTag: {
-    cat: 'Unexplained', title: 'Bag tag stub, EV-311', where: 'Overhead bin above 5D, through a pair of gloves',
-    spec: { style: 'tag', label: 'CABIN', dest: 'LIS', flight: 'EV-311', lines: ['EV-311 · 17 DEC', 'YHZ → LIS', 'SEAT 5D  ·  CABIN BAG'], number: '0 EV 311 090', torn: true },
+    cat: 'Unexplained', title: 'Bag tag stub, V-311', where: 'Overhead bin above 5D, through a pair of gloves',
+    spec: { style: 'tag', label: 'CABIN', dest: 'YYZ', flight: 'V-311', lines: ['V-311 · 17 DEC', 'HND → YYZ', 'SEAT 5D  ·  CABIN BAG'], number: '0 V 311 135', torn: true },
   },
   recording: {
     cat: 'Unexplained', title: 'Saved recording, headphones', where: 'Your headphones (seat-back screen, CH 08)',
@@ -60,18 +60,18 @@ export const DOCS = {
   crewNotice: {
     cat: 'Crew', title: 'Crew notice, forward galley', where: 'Forward galley wall',
     spec: {
-      style: 'notice', title: 'Cabin crew notice', sub: 'Inflight services · EV-312 · 18 DEC',
+      style: 'notice', size: [1000, 800], title: 'Cabin crew notice', sub: 'Inflight services · V-312 · 18 DEC',
       body: ['Tonight\'s aft hold carries a secured consignment with a travelling escort. Crew are not to discuss cargo with passengers. Refer any questions about the hold to the purser.', 'Bin 6 (Business, left) is reserved for crew use on this sector. Please relocate any passenger bags.', 'Seat 5D: special handling. See purser before service.'],
       footer: 'Purser\'s copy. Initial when read.',
-      hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 1180, size: 34, color: '#23292f', rot: 0 }],
+      hand: [{ text: 'J.K.   A.D.   ', x: 620, y: 670, size: 34, color: '#23292f', rot: 0 }],
     },
   },
   ...ORDER_DOCS, // puzzle 5: the crew galley noticeboard, and the note on your tray
   techLog: {
-    cat: 'Aircraft documents', title: 'Tech log extract, C-GEVA', where: 'Forward galley worktop',
+    cat: 'Aircraft documents', title: 'Tech log extract, C-GVAI', where: 'Forward galley worktop',
     spec: {
-      style: 'memo', title: 'TECH LOG · CABIN DEFECTS', ref: 'C-GEVA · p. 0317',
-      fields: [['Flight', 'EV-311  YHZ–LIS'], ['Date', '17 DEC 2026'], ['Reported by', 'Cabin crew (purser)'], ['ATA', '33-20 / 23-30']],
+      style: 'memo', size: [1100, 980], title: 'TECH LOG · CABIN DEFECTS', ref: 'C-GEVA · p. 0317',
+      fields: [['Flight', 'V-311  HND–YYZ'], ['Date', '17 DEC 2026'], ['Reported by', 'Cabin crew (purser)'], ['ATA', '33-20 / 23-30']],
       boxes: [
         ['Defect', 'Passenger call and reading lights, rows 2, 3, 6 and 7, illuminating without input during cruise. Lights in those rows answer one another.'],
         ['Action taken', 'PSU harness reseated rows 2-7. Galley call panel reset. Ops check satisfactory. No fault found.'],
@@ -101,7 +101,7 @@ export const RECORDING_LENGTH = 31;
 
 // Crew and flight-deck lines. Short, polite, slightly off.
 export const LINES = {
-  crewWelcome: ['Flight attendant', 'You came in on last night\'s Halifax flight, didn\'t you? Five D, same as tonight. Funny, the things you remember.'],
+  crewWelcome: ['Flight attendant', 'You came in on last night\'s Tokyo flight, didn\'t you? Five D, same as tonight. Funny, the things you remember.'],
   crewTalk: ['Flight attendant', 'Business is all yours tonight. Galley\'s crew only, though.'],
   faSettled: ['Flight attendant', 'All settled? You seem to know your way around already, M. Vale.'],
   faAfterSign: ['Flight attendant', 'I thought you were staying in your seat tonight, M. Vale. Can I get you anything?'],
@@ -110,7 +110,7 @@ export const LINES = {
   // Puzzle 5: the three pending trays (1C, 6B, 4B)
   trayRequest: ['Flight attendant (from the galley)', 'You\'re doing our job for us, M. Vale. Those last three are only waiting on trays. Front galley. The dockets are on the board, but the printer\'s stopped giving us seat numbers.'],
   // each says the one thing that picks out their docket (mealOrders.js), and never lists the tray
-  guest1C: ['Passenger, 1C', 'Still waiting on my vegetarian meal. I\'m working all the way to Halifax, so I can\'t afford to nod off.'],
+  guest1C: ['Passenger, 1C', 'Still waiting on my vegetarian meal. I\'m working all the way to Tokyo, so I can\'t afford to nod off.'],
   guest6B: ['Passenger, 6B', 'Sorry to chase. I asked for whatever M. Vale had in 5D on last night\'s flight. Just not the same drink.'],
   guest4B: ['Passenger, 4B', 'I saw 6B ring for dinner. I rang ten minutes after that, and I\'ve been waiting since. It\'s going to be a long stretch over the water.'],
   served1C: ['Passenger, 1C', 'Oh, lovely — the risotto. Thank you so much.'],

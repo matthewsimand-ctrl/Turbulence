@@ -146,7 +146,7 @@ export function drawCard(scale = 2) {
   g.fillStyle = '#f3eee0'; g.fillRect(0, 0, W, H);
   g.fillStyle = NAVY; g.fillRect(0, 0, W, 74);
   g.fillStyle = '#c99a3b'; g.fillRect(0, 74, W, 4);
-  g.fillStyle = '#fff'; g.font = `800 34px ${SANS}`; g.fillText('EV AIR', 22, 38); g.font = `600 24px ${SANS}`; g.fillText('Safety on board', 178, 39);
+  g.fillStyle = '#fff'; g.font = `800 34px ${SANS}`; g.fillText('V-AIR', 22, 38); g.font = `600 24px ${SANS}`; g.fillText('Safety on board', 178, 39);
   g.textAlign = 'right'; g.font = `500 20px ${SANS}`; g.fillText('Economy cabin', W - 22, 39); g.textAlign = 'center';
   for (let i = 0; i < PANELS; i++) {
     const x = i * CARD.w;
@@ -166,12 +166,22 @@ export function drawCard(scale = 2) {
   }
   return c;
 }
+// The outside of the card, folded shut in the seat pocket: one panel wide, with the seat number in pen near the top
+export function drawCover() {
+  const c = document.createElement('canvas'), W = 212, H = 600; c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillStyle = '#f3eee0'; g.fillRect(0, 0, W, H); g.fillStyle = NAVY; g.fillRect(0, 0, W, 92); g.fillStyle = '#c99a3b'; g.fillRect(0, 92, W, 6);
+  g.fillStyle = '#fff'; g.font = `800 50px ${SANS}`; g.fillText('V-AIR', W / 2, 48);
+  g.save(); g.translate(W / 2, 170); g.rotate(-0.08); g.fillStyle = PEN; g.font = `italic 700 100px ${HAND}`; g.fillText('5D', 0, 0); g.restore();
+  g.fillStyle = NAVY; g.font = `700 30px ${SANS}`; g.fillText('Safety', W / 2, 262); g.fillText('on board', W / 2, 298); g.font = `500 24px ${SANS}`; g.fillText('Economy', W / 2, 342);
+  return c;
+}
 // The clean card from the Economy seat pockets: the brace drill, numbered
 export function drawCleanCard() {
   const c = document.createElement('canvas'); c.width = 1400; c.height = 720;
   const g = c.getContext('2d'); g.textBaseline = 'middle';
   g.fillStyle = '#f6f2e6'; g.fillRect(0, 0, 1400, 720); g.fillStyle = NAVY; g.fillRect(0, 0, 1400, 96); g.fillStyle = '#c99a3b'; g.fillRect(0, 96, 1400, 5);
-  g.fillStyle = '#fff'; g.font = `800 42px ${SANS}`; g.fillText('EV AIR', 40, 50); g.font = `600 32px ${SANS}`; g.fillText('Brace position', 220, 52);
+  g.fillStyle = '#fff'; g.font = `800 42px ${SANS}`; g.fillText('V-AIR', 40, 50); g.font = `600 32px ${SANS}`; g.fillText('Brace position', 220, 52);
   g.textAlign = 'right'; g.font = `500 26px ${SANS}`; g.fillText('Economy cabin', 1360, 52);
   g.textAlign = 'center';
   DRILL.forEach(([pose, text], i) => {

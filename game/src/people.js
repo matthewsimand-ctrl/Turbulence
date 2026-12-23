@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { initAssets } from './assets.js';
+import { poseCarry } from './carry.js';
 
 const BASE = new URL('../assets/people/', import.meta.url);
 const SEAT_HIP_Y = 0.56; // hips on the cushion, in the figure's own space (matches the seat placement in main.js)
@@ -111,7 +112,9 @@ async function attach(p) {
   const model = cloneSkinned(src);
   const meshes = []; model.traverse(m => { if (m.isSkinnedMesh) meshes.push(m); });
   const mesh = meshes[0], sk = mesh.skeleton;
-  for (const m of meshes) { m.skeleton = sk; m.raycast = () => {}; m.frustumCulled = false; } // one skeleton drives body, head and hair
+  for (const m of meshes) { m.skeleton = sk; m.raycast = () => {}; if (p.userData.seated) m.castShadow = false; // (seated: the seat around them already shades them)
+    m.frustumCulled = false; // (updatePeople hides the whole avatar when it is out of view)
+  } // one skeleton drives body, head and hair
   if (o.scale) model.scale.setScalar(o.scale);
   p.add(model);
   // Precision: after take-off the cabin is tens of kilometres from the origin, and three.js uploads world-space bone
@@ -238,12 +241,17 @@ const ease = k => k * k * (3 - 2 * k);
 export const FINGER_CURL = { axis: new THREE.Vector3(0, 0, 1), sign: 1 };
 const _fq = new THREE.Quaternion();
 // Fold the right hand's middle, ring and little fingers, leaving the index finger straight
-function curl(p, w) {
+function curl(p, w, s = 'R', fingers = [2, 3, 4]) {
   const b = p.userData.bones;
-  for (const f of [2, 3, 4]) for (const j of ['', '1', '2']) {
-    const bone = b[`R_Finger${f}${j}`]; if (!bone) continue;
+  for (const f of fingers) for (const j of ['', '1', '2']) {
+    const bone = b[`${s}_Finger${f}${j}`]; if (!bone) continue;
     bone.quaternion.multiply(_fq.setFromAxisAngle(FINGER_CURL.axis, FINGER_CURL.sign * (j ? 1.25 : 0.95) * w)); bone.updateMatrixWorld(true);
   }
+}
+// carry.js poses the arms by its own bone names: point them at this rig's bones
+function carryBones(p) {
+  const b = p.userData.bones;
+  return p.userData.carryBones ||= { UpperArmL: b.L_UpperArm, LowerArmL: b.L_Forearm, WristL: b.L_Hand, UpperArmR: b.R_UpperArm, LowerArmR: b.R_Forearm, WristR: b.R_Hand, Torso: b.Spine1, Neck: b.Neck };
 }
 
 function pose(p, now) {
@@ -264,7 +272,8 @@ function pose(p, now) {
     bend(p, b.Spine1, 1, 0, 0, 0.45 * w); bend(p, b.Spine2, 1, 0, 0, 0.4 * w); bend(p, b.Neck, 1, 0, 0, 0.35 * w);
     for (const [s, sx] of [['L', 1], ['R', -1]]) { aim(p, b[`${s}_UpperArm`], sx * 0.3, 0.15, 1, w); aim(p, b[`${s}_Forearm`], -sx * 0.8, 0.5, -0.1, w); }
   }
-  if (u.holding && u.walking) { // hands forward on a trolley handle or round a carried case
+  if (u.carry) poseCarry(p, carryBones(p), aim, (_, side, w) => curl(p, w, side, [1, 2, 3, 4])); // carrying something in both hands: see carry.js
+  else if (u.holding && u.walking) { // hands forward on a trolley handle or round a carried case
     for (const [s, sx] of [['L', 1], ['R', -1]]) {
       aim(p, b[`${s}_UpperArm`], sx * 0.12, -0.78, 0.5);
       aim(p, b[`${s}_Forearm`], -sx * 0.15, -0.12, 1);
@@ -302,7 +311,9 @@ export function updatePeople(dt, now, camera) {
     p.getWorldPosition(_pp);
     const d2 = _pp.distanceToSquared(_cam);
     _ball.center.copy(_pp); _ball.center.y += 0.9;
-    if (u.lastAnim && (d2 > 22 * 22 || !_frustum.intersectsSphere(_ball))) continue; // nobody to see them: skip (after a first pose)
+    const inView = _frustum.intersectsSphere(_ball);
+    u.model.visible = inView || !u.lastAnim; // out of view: not drawn at all (three can't cull skinned meshes cheaply)
+    if (u.lastAnim && (d2 > 22 * 22 || !inView)) continue; // nobody to see them: skip (after a first pose)
     // Seated passengers move slowly: update them at ~20 Hz, and the far ones at ~8 Hz
     if (u.seated && u.lastAnim && now - u.lastAnim < (d2 > 36 ? 120 : 50)) continue;
     const step = u.lastAnim ? Math.min(0.15, (now - u.lastAnim) / 1000) : dt;

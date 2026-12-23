@@ -87,7 +87,7 @@
 .jr-item.new::after { content: ' •'; color: #b5322a; }
 .jr-hint { font: 12px "Segoe UI", Arial, sans-serif; color: #8a7350; margin-top: 10px; }
 .jr-doc { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.jr-doc img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 6px 18px rgba(40, 25, 10, .35); transform: rotate(-0.6deg); }
+.jr-doc img { cursor: pointer; max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 6px 18px rgba(40, 25, 10, .35); transform: rotate(-0.6deg); }
 .jr-title { font: 20px "Segoe Print", "Ink Free", "Bradley Hand", cursive; color: #13294f; margin-top: 14px; text-align: center; }
 .jr-where { font: 13px "Segoe UI", Arial, sans-serif; color: #7a6a50; margin-top: 2px; text-align: center; }
 .jr-empty { margin: auto; font: 20px "Segoe Print", "Ink Free", cursive; color: #8a7350; }
@@ -174,3 +174,5 @@
 .fc-help kbd { margin-right: 5px; padding: 2px 7px; border-radius: 5px; background: #f3b234; color: #13294f; font: 700 12px 'DM Mono', monospace; }
 /* looking around (look.js): no cursor anywhere, and on-screen buttons let the mouse through */
 .looking,.looking *{cursor:none!important}.looking #journalHud,.looking #devToggle,.looking #devPanel{pointer-events:none}
+/* an item is held up: the prompt drops into the strip under it, with the subtitles below that, and the corners clear (fitHeld in main.js) */
+.carrying #prompt{bottom:29%}.holding #prompt{bottom:var(--held-prompt)}.holding #caption{bottom:3%}.holding #journalHud,.holding #serviceTickets{visibility:hidden}

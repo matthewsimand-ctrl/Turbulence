@@ -76,9 +76,9 @@ export function createOrderPuzzle({ onAccept, onReject, onComplete } = {}) {
 const menuRows = Object.entries(MENU).flatMap(([kind, items]) => Object.entries(items).map(([id, name]) => [kind.toUpperCase(), name, MENU_FACTS[id][0], MENU_FACTS[id][1] ? 'Yes' : 'NO']));
 export const ORDER_DOCS = {
   orderSheet: {
-    cat: 'Crew', title: 'Meal dockets, EV-312', where: 'Crew galley noticeboard (aft wall)',
+    cat: 'Crew', title: 'Meal dockets, V-312', where: 'Crew galley noticeboard (aft wall)',
     spec: {
-      style: 'memo', title: 'MEAL DOCKETS · WHAT WAS ORDERED', ref: 'EV-312 · 18 DEC', size: [1100, 920],
+      style: 'memo', title: 'MEAL DOCKETS · WHAT WAS ORDERED', ref: 'V-312 · 18 DEC', size: [1100, 920],
       table: { head: ['Docket', 'Rang at', 'Request, in the guest\'s own words'], widths: [0.12, 0.13, 0.75], rows: DOCKETS.map(d => [`#${d.no}`, d.time, d.text]) },
       boxes: [
         ['Printer fault: seat numbers are not printing', 'To re-enter a tray at the terminal:\n1. Find the guest\'s docket. Check the special meals\n   list, and ask the guest.\n2. Use tonight\'s menu card to turn the request into\n   a main, a side and a drink.'],
@@ -88,7 +88,7 @@ export const ORDER_DOCS = {
   specialMeals: {
     cat: 'Passengers', title: 'Special meals, Business', where: 'Crew galley noticeboard (aft wall)',
     spec: {
-      style: 'memo', title: 'SPECIAL MEALS · WHO NEEDS WHAT', ref: 'EV-312 · 18 DEC', size: [1100, 760],
+      style: 'memo', title: 'SPECIAL MEALS · WHO NEEDS WHAT', ref: 'V-312 · 18 DEC', size: [1100, 760],
       table: { head: ['Seat', 'Guest', 'Code', 'Tray'], widths: [0.1, 0.27, 0.15, 0.48], rows: [
         ['1C', 'H. MARCHETTI', 'VLML', 'Waiting'],
         ['3A', 'L. AMADI', '-', 'Cancelled. Settled for tea.'],
@@ -102,7 +102,7 @@ export const ORDER_DOCS = {
   menuCard: {
     cat: 'Crew', title: 'Tonight\'s menu card', where: 'Crew galley, starboard upper cabinet (above meal trays)',
     spec: {
-      style: 'memo', title: 'TONIGHT\'S MENU · WHAT EACH ITEM IS', ref: 'EV-312 · 18 DEC', size: [1100, 900],
+      style: 'memo', title: 'TONIGHT\'S MENU · WHAT EACH ITEM IS', ref: 'V-312 · 18 DEC', size: [1100, 900],
       paperColor: '#f5f2e6', headerColor: '#2d445c',
       table: { head: ['Course', 'Item', 'Description', 'Gluten free'], widths: [0.12, 0.33, 0.36, 0.19], rows: menuRows },
       boxes: [['Every tray', 'One main, one side, one drink.']],
@@ -110,12 +110,12 @@ export const ORDER_DOCS = {
     },
   },
   returnSheet: {
-    cat: 'Aircraft documents', title: 'YESTERDAY: Catering return sheet, EV-311', where: 'Crew galley, port upper cabinet (above chilled food)',
+    cat: 'Aircraft documents', title: 'YESTERDAY: Catering return sheet, V-311', where: 'Crew galley, port upper cabinet (above chilled food)',
     spec: {
-      style: 'memo', title: 'YESTERDAY\'S TRAYS · EV-311', ref: '17 DEC 2026', size: [1100, 860],
+      style: 'memo', title: 'YESTERDAY\'S TRAYS · V-311', ref: '17 DEC 2026', size: [1100, 860],
       paperColor: '#eadfc8', headerColor: '#7a2c22',
       stamp: 'YESTERDAY · 17 DEC', stampColor: '#a6261d', stampX: 430, stampY: 800, stampAngle: -0.05,
-      fields: [['Flight', 'EV-311  YHZ–LIS'], ['Keep for', 'REPEAT REQUESTS ONLY']],
+      fields: [['Flight', 'V-311  HND–YYZ'], ['Keep for', 'REPEAT REQUESTS ONLY']],
       table: { head: ['Seat', 'Passenger', 'Main', 'Side', 'Drink'], widths: [0.09, 0.17, 0.28, 0.2, 0.26], rows: [
         ['1A', 'D. OSEI', 'Braised short rib', 'Bread roll', 'Breakfast tea'],
         ['3D', 'T. BELL', 'Mushroom risotto', 'Fruit cup', 'Black coffee'],
@@ -126,7 +126,7 @@ export const ORDER_DOCS = {
     },
   },
   // What each waiting passenger says, jotted down when you talk to them, so it can be read again beside the cards
-  guest1C: { cat: 'Passengers', title: 'Jotted down: 1C', where: 'Talking to the passenger in 1C', spec: { style: 'note', fold: false, text: '1C\nVegetarian.\nWorking all the way to Halifax,\ncan\'t nod off.' } },
+  guest1C: { cat: 'Passengers', title: 'Jotted down: 1C', where: 'Talking to the passenger in 1C', spec: { style: 'note', fold: false, text: '1C\nVegetarian.\nWorking all the way to Tokyo,\ncan\'t nod off.' } },
   guest6B: { cat: 'Passengers', title: 'Jotted down: 6B', where: 'Talking to the passenger in 6B', spec: { style: 'note', fold: false, text: '6B\nWants what M. Vale had in 5D\nlast night. Not the drink.' } },
   guest4B: { cat: 'Passengers', title: 'Jotted down: 4B', where: 'Talking to the passenger in 4B', spec: { style: 'note', fold: false, text: '4B\nRang ten minutes after 6B did.' } },
   valeNote: {

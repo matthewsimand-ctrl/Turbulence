@@ -34,7 +34,7 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
   }
   function render() {
     const ready = puzzle.state.done;
-    root.innerHTML = `<div class="ot-top"><span>EV AIR · GALLEY ORDER TERMINAL</span><span class="ot-esc">E to step away</span></div>
+    root.innerHTML = `<div class="ot-top"><span>V-AIR · GALLEY ORDER TERMINAL</span><span class="ot-esc">E to step away</span></div>
       ${ready ? summary() : form()}<div class="ot-msg${bad ? ' bad' : ''}">${message || (ready ? 'All three orders on file.' : 'Three trays outstanding. Match each seat to its docket, then set the tray.')}</div>`;
   }
   function say(text, isBad = false) { message = text; bad = isBad; render(); }
