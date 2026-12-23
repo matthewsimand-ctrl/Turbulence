@@ -266,6 +266,11 @@ function pose(p, now) {
       aim(p, b[`UpperArm${s}`], sx * 0.22, -0.95, 0.12);
       aim(p, b[`LowerArm${s}`], -sx * 0.1 + sx * 0.04 * Math.sin(t * 0.3 + u.phase), -0.5, 1);
     }
+    if (u.brace > 0 && !up) { // the brace position: folded forward, head down, hands over the head (0 to 1)
+      const w = ease(Math.min(1, u.brace));
+      b.Torso?.rotateX(1.0 * w); b.Torso?.updateMatrixWorld(true); b.Neck?.rotateX(0.4 * w); b.Neck?.updateMatrixWorld(true);
+      for (const [s, sx] of [['L', 1], ['R', -1]]) { aim(p, b[`UpperArm${s}`], sx * 0.35, 0.1, 1, w); aim(p, b[`LowerArm${s}`], -sx * 0.75, 0.55, -0.1, w); }
+    }
   }
   if (u.holding) { // both hands forward on a trolley handle
     for (const [s, sx] of [['L', 1], ['R', -1]]) {
