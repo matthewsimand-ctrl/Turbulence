@@ -155,3 +155,5 @@
 #filmBars::before,#filmBars::after{content:'';position:fixed;z-index:2;left:0;right:0;height:0;background:#02070b;transition:height .7s ease;pointer-events:none}
 #filmBars::before{top:0}#filmBars::after{bottom:0}.film #filmBars::before,.film #filmBars::after{height:9vh}.film #prompt{bottom:1.6vh}
 #filmDip{position:fixed;z-index:2;inset:0;background:#02070b;opacity:0;pointer-events:none}
+/* looking around (look.js): no cursor anywhere, and on-screen buttons let the mouse through */
+.looking,.looking *{cursor:none!important}.looking #journalHud,.looking #devToggle,.looking #devPanel{pointer-events:none}

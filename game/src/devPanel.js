@@ -1,7 +1,7 @@
 // TESTING ONLY: remove before launch (this file, its import and the createDevPanel call at the end of main.js).
 // A small settings panel that unlocks rooms and solves puzzles out of order, and jumps to places. F8 or the DEV
 // button in the corner opens it; it frees the mouse while it is open.
-export function createDevPanel(sections) {
+export function createDevPanel(sections, { onOpen } = {}) {
   const css = document.createElement('style');
   css.textContent = `
     #devToggle { position: fixed; left: 12px; bottom: 12px; z-index: 60; font: 700 11px/1 "Segoe UI", Arial, sans-serif; letter-spacing: .08em;
@@ -35,7 +35,7 @@ export function createDevPanel(sections) {
   for (const el of [toggle, panel]) {
     for (const ev of ['mousedown', 'click', 'pointerdown']) el.addEventListener(ev, e => e.stopPropagation());
   }
-  const setOpen = open => { panel.hidden = !open; if (open) document.exitPointerLock?.(); };
+  const setOpen = open => { panel.hidden = !open; if (open) onOpen?.(); };
   toggle.addEventListener('click', () => setOpen(panel.hidden));
   addEventListener('keydown', e => { if (e.key === 'F8') { e.preventDefault(); setOpen(panel.hidden); } });
   document.body.append(toggle, panel);

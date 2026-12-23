@@ -1,5 +1,6 @@
 // M. Vale's journal: a leather notebook that keeps every document you have read, sorted by kind, with no
-// commentary. J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or Esc closes.
+// commentary. J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or E goes back to
+// looking around, Esc closes it and leaves the cursor free.
 // Entries come from DOCS in content.js (or any { cat, title, where, canvas }).
 export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   const entries = new Map(); // id -> { cat, title, where, canvas, url, order }
@@ -8,7 +9,7 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   const root = document.createElement('div'); root.id = 'journal'; root.hidden = true;
   root.innerHTML = `<div class="jr-book">
       <div class="jr-page jr-left"><div class="jr-owner">M. Vale</div><div class="jr-list"></div>
-        <div class="jr-hint">↑ ↓ turn the pages · J or Esc to close</div></div>
+        <div class="jr-hint">↑ ↓ turn the pages · J or E to close</div></div>
       <div class="jr-spine"></div>
       <div class="jr-page jr-right"><div class="jr-doc"><img alt=""></div><div class="jr-title"></div><div class="jr-where"></div>
         <div class="jr-empty">Nothing kept yet.</div></div>
@@ -67,10 +68,10 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
     current = id && entries.has(id) ? id : current && entries.has(current) ? current : sorted()[0] || null;
     render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }
-  function close() { if (!open) return; open = false; root.hidden = true; onClose?.(); notify(); }
+  function close(free = false) { if (!open) return; open = false; root.hidden = true; onClose?.({ free }); notify(); }
   function key(e) {
     const k = e.key.toLowerCase();
-    if (k === 'j' || e.key === 'Escape') { close(); e.preventDefault(); return; }
+    if (k === 'j' || k === 'e' || e.key === 'Escape') { close(e.key === 'Escape'); e.preventDefault(); return; }
     const ids = sorted(), i = ids.indexOf(current);
     if (k === 'arrowdown' || k === 's' || k === 'arrowright' || k === 'd') show(ids[Math.min(ids.length - 1, i + 1)]);
     if (k === 'arrowup' || k === 'w' || k === 'arrowleft' || k === 'a') show(ids[Math.max(0, i - 1)]);

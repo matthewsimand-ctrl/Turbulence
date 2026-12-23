@@ -33,7 +33,7 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
   }
   function render() {
     const ready = puzzle.state.done;
-    root.innerHTML = `<div class="ot-top"><span>EV AIR · GALLEY ORDER TERMINAL</span><span class="ot-esc">Esc to step away</span></div>
+    root.innerHTML = `<div class="ot-top"><span>EV AIR · GALLEY ORDER TERMINAL</span><span class="ot-esc">E to step away</span></div>
       ${ready ? summary() : form()}<div class="ot-msg${bad ? ' bad' : ''}">${message || (ready ? 'All three orders on file.' : 'Three trays outstanding. Enter each order and time to release it.')}</div>`;
   }
   function say(text, isBad = false) { message = text; bad = isBad; render(); }
@@ -70,7 +70,8 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
     else if ('go' in b.dataset) go();
   });
   function key(e) {
-    if (e.key === 'Escape') { close(); return; }
+    if (e.key === 'Escape') { close(true); return; }
+    if (e.key.toLowerCase() === 'e') { close(); return; }
     e.preventDefault();
     if (e.repeat && e.key === 'Enter') return;
     if (puzzle.state.done) { if (e.key === 'Enter') go(); return; }
@@ -84,7 +85,7 @@ export function createOrderTerminal({ puzzle, service, onStart, onClose, beep })
     else if (e.key === 'ArrowRight' && row < 3) step(FIELDS[row][0], 1);
   }
   function show() { open = true; message = ''; bad = false; render(); root.hidden = false; }
-  function close() { if (!open) return; open = false; root.hidden = true; onClose?.(); }
+  function close(free = false) { if (!open) return; open = false; root.hidden = true; onClose?.({ free }); }
   return { show, close, key, get isOpen() { return open; } };
 }
 

@@ -15,11 +15,12 @@ Then open [http://localhost:8000](http://localhost:8000). The Three.js module is
 ## First-person controls
 
 - **WASD** to move; **mouse** to look; **Space** to jump.
-- Aim at anything you can use and a prompt at the bottom of the screen says what it is and which key to press. Press **E** to read it close up; **E** or **Escape** puts it down.
+- Aim at anything you can use and a prompt at the bottom of the screen says what it is and which key to press. Press **E** to read it close up; **E** puts it down.
+- **Escape** frees the cursor (and closes an open screen or the journal). **E** goes straight back to looking around from anywhere, closing whatever is open.
 - Press **T** to raise the boarding pass; press **T** again to pocket it.
-- Press **J** to open M. Vale's journal: every document you read is kept there by type (personal, aircraft documents, passengers, crew, unexplained). **Up/Down** turns the pages; **J** or **Escape** closes it.
+- Press **J** to open M. Vale's journal: every document you read is kept there by type (personal, aircraft documents, passengers, crew, unexplained). **Up/Down** turns the pages; **J** or **E** closes it.
 - Press **G** to cycle graphics quality (ultra, high, medium, low). The game starts on high and steps down by itself if the frame rate drops; a choice made with G is remembered.
-- Press **E** on the gate agent to use the podium keypad. Click its keys or type the seat; **Backspace** deletes, **Enter** submits, **Escape** leaves the keypad. Click the scene to look around again.
+- Press **E** on the gate agent to use the podium keypad. Click its keys or type the seat; **Backspace** deletes, **Enter** submits, **E** steps away (after a row number, E types the seat letter).
 
 ## Puzzle
 
