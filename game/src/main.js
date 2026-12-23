@@ -5396,7 +5396,34 @@ function makeKiosk() {
   // RIGHT-SIDE clue: M. Vale's phone on a charging station
   rbox('Charging station', [0.6, 1.1, 0.4], [3.2, 0.55, 5.6], M.white, 0.05);
   rbox('Charging station top', [0.7, 0.04, 0.5], [3.2, 1.12, 5.6], M.steel, 0.015);
-  plane('Charging station sign', [3.2, 0.78, 5.81], [0.46, 0.18], screenTexture('CHARGE', [], { titleSize: 120, border: false, bg: '#1f63d6', accent: '#ffffff', rule: '#1f63d6' }));
+  {
+    // Front: a dark glass panel in a slim steel frame, its symbol and lettering lit from behind; a light line under the
+    // top and a recessed black plinth
+    const x = 3.2, z = 5.8, y = 0.62, w = 0.4, h = 0.52;
+    rbox('Charging station plinth', [0.54, 0.07, 0.42], [x, 0.035, 5.6], PM.black, 0.012);
+    rbox('Charging sign frame', [w + 0.018, h + 0.018, 0.014], [x, y, z + 0.002], PM.steel, 0.006); rbox('Charging sign glass', [w, h, 0.014], [x, y, z + 0.0045], PM.black, 0.005);
+    rbox('Charging station light', [0.5, 0.008, 0.008], [x, 1.092, z + 0.003], material('#ffffff', 0.4, 0, '#ffe2b0', 1.6), 0.003).castShadow = false;
+    const art = glow => canvasTexture((g, W, H) => {
+      if (glow) { g.fillStyle = '#000000'; g.fillRect(0, 0, W, H); }
+      else { const bg = g.createLinearGradient(0, 0, W * 0.5, H); bg.addColorStop(0, '#16253f'); bg.addColorStop(0.55, '#0b1424'); bg.addColorStop(1, '#070d18'); g.fillStyle = bg; g.fillRect(0, 0, W, H); }
+      const cx = W / 2, cy = H * 0.355, r = W * 0.215, gold = '#e7bd74', white = '#f6f3ea';
+      if (glow) { const halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 1.75); halo.addColorStop(0, 'rgba(231,189,116,.2)'); halo.addColorStop(1, 'rgba(231,189,116,0)'); g.fillStyle = halo; g.fillRect(0, 0, W, H); }
+      g.lineCap = 'round'; g.lineWidth = W * 0.013; g.strokeStyle = gold; // a ring, open at the top like a power symbol
+      g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2 + 0.34, Math.PI * 1.5 - 0.34); g.stroke();
+      g.fillStyle = white; g.beginPath(); // the bolt
+      [[0.12, -1.16], [-0.46, 0.14], [-0.04, 0.14], [-0.14, 0.72], [0.46, -0.22], [0.04, -0.22]].forEach(([a, b], i) => g[i ? 'lineTo' : 'moveTo'](cx + a * r, cy + b * r)); g.closePath(); g.fill();
+      const spaced = (text, px, weight, gap, at, color) => {
+        g.font = `${weight} ${px}px "Segoe UI", Arial, sans-serif`; g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'left';
+        const widths = [...text].map(c => g.measureText(c).width); let px0 = cx - (widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1)) / 2;
+        [...text].forEach((c, i) => { g.fillText(c, px0, at); px0 += widths[i] + gap; });
+      };
+      spaced('CHARGE', H * 0.088, 600, W * 0.03, H * 0.7, white);
+      g.fillStyle = gold; g.fillRect(cx - W * 0.06, H * 0.783, W * 0.12, H * 0.004);
+      spaced('WIRELESS  ·  USB', H * 0.036, 600, W * 0.012, H * 0.85, '#b9c3d3');
+    }, 800, 1040);
+    const sign = plane('Charging station sign', [x, y, z + 0.0121], [w - 0.014, h - 0.014], art(false));
+    sign.material = new THREE.MeshStandardMaterial({ map: sign.material.map, emissive: '#ffffff', emissiveMap: art(true), emissiveIntensity: 0.85, roughness: 0.16, metalness: 0.1 });
+  }
   block(2.85, 3.55, 5.35, 5.85, -1, 1.14);
   const phoneTex = canvasTexture((g, w, h) => {
     g.fillStyle = '#0c1418'; g.fillRect(0, 0, w, h);
@@ -5419,8 +5446,12 @@ function makeKiosk() {
     rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.0035, g);
     clue(printed('Phone screen', [0, 0.0085, 0], [0.07, 0.148], phoneTex, [-Math.PI / 2, 0, 0], g), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
     g.getObjectByName('Phone screen').material.emissive = new THREE.Color('#ffffff'); g.getObjectByName('Phone screen').material.emissiveMap = phoneTex; g.getObjectByName('Phone screen').material.emissiveIntensity = 0.6; // the screen is lit
-    rbox('Socket panel', [0.3, 0.09, 0.012], [px, 0.98, 5.806], M.steel, 0.004);
-    for (const dx of [-0.09, -0.03, 0.03, 0.09]) box('USB socket', [0.022, 0.012, 0.004], [px + dx, 0.98, 5.813], M.black, { cast: false });
+    rbox('Socket panel frame', [0.418, 0.088, 0.014], [px, 0.99, 5.802], PM.steel, 0.006); rbox('Socket panel', [0.4, 0.07, 0.014], [px, 0.99, 5.8045], PM.black, 0.005);
+    const ready = material('#0c2a1b', 0.4, 0, '#59e6a0', 1.2);
+    for (const dx of [-0.135, -0.045, 0.045, 0.135]) { // each socket: a steel collar, the slot, its tongue and a small ready light
+      rbox('USB collar', [0.034, 0.019, 0.005], [px + dx, 0.995, 5.8125], PM.satin, 0.0024); rbox('USB socket', [0.026, 0.0115, 0.004], [px + dx, 0.995, 5.8142], M.black, 0.0018);
+      rbox('USB tongue', [0.018, 0.0028, 0.002], [px + dx, 0.995, 5.8158], PM.key, 0.0009); rbox('USB ready light', [0.009, 0.0025, 0.002], [px + dx, 0.971, 5.8118], ready, 0.0009);
+    }
   }
 }
 
