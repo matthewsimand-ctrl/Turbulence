@@ -9,6 +9,7 @@ import { createIFE, TRAINING_CHANNEL } from './ife.js';
 import { SURFACES, boxUV, dress, tuneSurfaceAnisotropy } from './surfaces.js';
 import { createLuggage, LUGGAGE_COLOURS } from './luggage.js';
 import { createView } from './view.js';
+import { PM, turnLatch, cupPull, leverHandle, extinguisher as fireExtinguisher, interphone, oxygenBottle, tumblerGeo } from './props.js';
 import { staticBatch, compactGroup, fastAim, auditBatches, createQuality } from './perf.js';
 import { initAssets } from './assets.js';
 import { createPerson, loadPeople, updatePeople } from './people.js';
@@ -1698,8 +1699,14 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
     // Side console: brushed body, veneer top, a seat-control panel and a reading lamp on a curved arm
     rbox(`${name} console`, [0.2, 0.64, 0.7], [aisleSide * 0.36, 0.32, -0.08], podMat.console, 0.04, inner);
     rbox(`${name} side table`, [0.25, 0.025, 0.72], [aisleSide * 0.36, 0.655, -0.08], podMat.veneer, 0.01, inner);
-    box(`${name} control panel`, [0.09, 0.006, 0.14], [aisleSide * 0.36, 0.67, 0.12], M.black, { parent: inner, cast: false });
-    for (let i = 0; i < 3; i++) cylinder(`${name} seat button`, 0.012, 0.012, 0.008, [aisleSide * 0.36, 0.675, 0.07 + i * 0.05], i === 0 ? podMat.lamp : M.chrome, 12, inner);
+    rbox(`${name} control panel rim`, [0.1, 0.006, 0.15], [aisleSide * 0.36, 0.6695, 0.12], podMat.trim, 0.0028, inner).castShadow = false;
+    rbox(`${name} control panel`, [0.09, 0.008, 0.14], [aisleSide * 0.36, 0.6702, 0.12], M.black, 0.0035, inner).castShadow = false;
+    for (let i = 0; i < 3; i++) {
+      const bz = 0.075 + i * 0.045;
+      cylinder(`${name} seat button ring`, 0.0145, 0.0145, 0.002, [aisleSide * 0.36, 0.6748, bz], PM.satin, 24, inner).castShadow = false;
+      cylinder(`${name} seat button`, 0.0115, 0.0125, 0.005, [aisleSide * 0.36, 0.6765, bz], i === 0 ? podMat.lamp : PM.dark, 24, inner).castShadow = false;
+      if (i) box(`${name} seat button mark`, [0.009, 0.0008, 0.0018], [aisleSide * 0.36, 0.6794, bz], PM.white, { parent: inner, cast: false });
+    }
     const arm = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.26, 0), new THREE.Vector3(-aisleSide * 0.12, 0.3, -0.05)), 12, 0.007, 6), M.chrome);
     arm.position.set(aisleSide * 0.36, 0.66, 0.26); inner.add(arm);
     const shade = cylinder(`${name} lamp`, 0.02, 0.045, 0.05, [aisleSide * 0.36 - aisleSide * 0.12, 0.94, 0.21], podMat.lamp, 16, inner); shade.rotation.x = 0.3;
@@ -1741,7 +1748,7 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
 }
 // Seat-back screen (blank until a later puzzle uses it), folded tray table and stowage pocket, on a seat back facing +z
 const seatScreens = {};
-const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0', 0.4, 0.4), pocket: material('#3a4150', 0.9, 0) };
+const kitMat = { tray: material('#7d848c', 0.5, 0.1), latch: material('#c9ccd0', 0.4, 0.4), pocket: material('#3a4150', 0.9, 0), gap: material('#23272d', 0.7, 0.1), inset: material('#8b929a', 0.42, 0.12), hem: material('#2b313d', 0.8, 0), magazine: material('#c9b48c', 0.45, 0) };
 function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
   const sw = screenW, sh = screenW * 0.6;
   rbox(`${name} screen bezel`, [sw + 0.04, sh + 0.04, 0.025], [x, screenY, z], M.black, 0.01, parent);
@@ -1749,9 +1756,18 @@ function seatBackKit(parent, x, z, screenY, screenW, name, pocketY = 0.34) {
   const scr = plane(`${name} seat-back screen`, [x, screenY, z + 0.014], [sw, sh], tex, [0, 0, 0], parent);
   scr.material.side = THREE.FrontSide; scr.userData.seat = name.replace('Seat ', '');
   seatScreens[scr.userData.seat] = scr;
-  box(`${name} tray table`, [sw + 0.06, sw * 0.62, 0.02], [x, screenY - sh / 2 - 0.05 - sw * 0.31, z + 0.005], kitMat.tray, { parent, cast: false });
-  box(`${name} tray latch`, [0.05, 0.02, 0.02], [x, screenY - sh / 2 - 0.06, z + 0.018], kitMat.latch, { parent, cast: false });
-  box(`${name} seat pocket`, [sw + 0.02, 0.16, 0.03], [x, pocketY, z + 0.01], kitMat.pocket, { parent, cast: false });
+  // Folded tray in a dark surround with a raised rim and a turn-catch; a stitched pocket with a padded hem and a magazine in it.
+  // (Low-detail rounding: there is one of these on every seat.)
+  const soft = (part, size, pos, mat, r) => { const m = mesh(new RoundedBoxGeometry(...size, 1, r), mat, pos, `${name} ${part}`, parent); m.castShadow = false; return m; };
+  const th = sw * 0.62, ty = screenY - sh / 2 - 0.05 - th / 2;
+  soft('tray surround', [sw + 0.076, th + 0.016, 0.012], [x, ty, z + 0.002], kitMat.gap, 0.004);
+  soft('tray table', [sw + 0.06, th, 0.02], [x, ty, z + 0.006], kitMat.tray, 0.006);
+  soft('tray inset', [sw + 0.02, th - 0.055, 0.004], [x, ty - 0.012, z + 0.0155], kitMat.inset, 0.0015);
+  soft('tray latch', [0.018, 0.046, 0.014], [x, ty + th / 2 + 0.002, z + 0.021], kitMat.latch, 0.005);
+  soft('seat pocket', [sw + 0.02, 0.16, 0.034], [x, pocketY, z + 0.009], kitMat.pocket, 0.012);
+  soft('pocket hem', [sw + 0.028, 0.018, 0.039], [x, pocketY + 0.074, z + 0.0095], kitMat.hem, 0.007);
+  soft('pocket seam', [sw - 0.02, 0.003, 0.003], [x, pocketY - 0.055, z + 0.026], kitMat.hem, 0.001);
+  soft('pocket magazine', [Math.min(0.17, sw * 0.6), 0.1, 0.006], [x + sw * 0.16, pocketY + 0.075, z + 0.006], kitMat.magazine, 0.001);
   box(`${name} pocket card`, [0.1, 0.05, 0.005], [x - 0.05, pocketY + 0.09, z + 0.022], M.white, { parent, cast: false });
 }
 // Shared console between the centre pair, with a raised privacy divider
@@ -2135,11 +2151,19 @@ function makeCockpit() {
   const cdoorPivot = new THREE.Group(); cdoorPivot.name = 'Cockpit door pivot';
   cdoorPivot.position.set(cx - 0.49, U, W + 0.04); cdoorPivot.userData.noBatch = true; world.add(cdoorPivot);
   const cdoor = rbox('Cockpit door', [0.98, 2.02, 0.075], [0.49, 1.01, -0.04], cabinMat.lavDoor, 0.02, cdoorPivot);
-  cylinder('Cockpit peephole', 0.024, 0.024, 0.085, [0.49, 1.56, -0.04], M.chrome, 14, cdoorPivot).rotation.x = Math.PI / 2;
-  box('Cockpit door handle', [0.14, 0.03, 0.04], [0.81, 0.98, 0.01], M.chrome, { parent: cdoorPivot, cast: false });
+  cylinder('Cockpit peephole', 0.022, 0.022, 0.094, [0.49, 1.56, -0.04], M.chrome, 14, cdoorPivot).rotation.x = Math.PI / 2;
+  // armoured leaf: raised panels, a steel edge and kick plate, a lever on a long plate and a deadbolt
+  for (const f of [-1, 1]) {
+    const zf = -0.04 + f * 0.0385;
+    for (const [y, hh] of [[1.47, 0.62], [0.62, 0.66]]) { rbox('Cockpit door panel', [0.68, hh, 0.012], [0.43, y, zf], cabinMat.lavDoor, 0.005, cdoorPivot).castShadow = false; }
+    rbox('Cockpit kick plate', [0.92, 0.17, 0.006], [0.49, 0.105, zf], PM.satin, 0.0025, cdoorPivot).castShadow = false;
+    leverHandle(cdoorPivot, [0.875, 1.02, zf], [0, f > 0 ? 0 : Math.PI, 0], -f);
+  }
+  cylinder('Cockpit peephole ring', 0.034, 0.034, 0.088, [0.49, 1.56, -0.04], PM.satin, 22, cdoorPivot).rotation.x = Math.PI / 2;
+  cylinder('Cockpit deadbolt', 0.024, 0.026, 0.014, [0.875, 1.22, 0.003], PM.steel, 22, cdoorPivot).rotation.x = Math.PI / 2; rbox('Cockpit deadbolt keyway', [0.004, 0.016, 0.003], [0.875, 1.22, 0.0105], PM.black, 0.001, cdoorPivot);
   box('Cockpit deadbolt inside', [0.08, 0.06, 0.035], [0.85, 1.18, -0.092], M.darkSteel, { parent: cdoorPivot, cast: false });
-  box('Cockpit door handle inside', [0.14, 0.03, 0.04], [0.81, 0.98, -0.092], M.chrome, { parent: cdoorPivot, cast: false });
-  rbox('Cockpit keypad', [0.12, 0.19, 0.03], [cx + 0.64, U + 1.24, W + 0.05], cabinMat.panel, 0.01);
+  rbox('Cockpit keypad', [0.12, 0.2, 0.03], [cx + 0.64, U + 1.24, W + 0.05], PM.dark, 0.01); rbox('Cockpit keypad rim', [0.136, 0.216, 0.016], [cx + 0.64, U + 1.24, W + 0.046], PM.steel, 0.007);
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) rbox('Cockpit key', [0.023, 0.021, 0.008], [cx + 0.609 + k * 0.031, U + 1.284 - r * 0.03, W + 0.067], PM.key, 0.003).castShadow = false;
   const keypadLed = box('Cockpit keypad light', [0.025, 0.02, 0.01], [cx + 0.64, U + 1.32, W + 0.07], redLed, { cast: false });
   keypadLed.userData.noBatch = true;
   lockable('flightDeck', cx - 0.52, cx + 0.52, W - 0.05, W + 0.05, UPPER, () => {
@@ -2325,16 +2349,16 @@ function makeCockpit() {
   rbox('Throttle quadrant box', [0.40, 0.09, 0.34], [cx, U + 0.785, F + 1.32], bezelMat, 0.02);
   for (const dx of [-0.125, -0.042, 0.042, 0.125]) {
     box('Thrust slot', [0.02, 0.02, 0.26], [cx + dx, U + 0.83, F + 1.32], rubberMat, { cast: false });
-    box('Thrust lever', [0.028, 0.24, 0.032], [cx + dx, U + 0.92, F + 1.28], M.darkSteel).rotation.x = 0.24;
-    rbox('Thrust handle', [0.052, 0.044, 0.064], [cx + dx, U + 1.03, F + 1.24], material('#e8eaee', 0.38, 0.2), 0.012);
-    // Reverse thrust piggyback lever
-    box('Reverse lever', [0.02, 0.08, 0.022], [cx + dx, U + 1.06, F + 1.20], M.chrome, { cast: false }).rotation.x = -0.35;
+    rbox('Thrust lever', [0.016, 0.17, 0.042], [cx + dx, U + 0.885, F + 1.30], PM.satin, 0.006).rotation.x = -0.2;
+    const grip = mesh(new THREE.CapsuleGeometry(0.0165, 0.034, 6, 16), material('#d4d7db', 0.45, 0.05), [cx + dx, U + 0.975, F + 1.281], 'Thrust handle'); grip.rotation.z = Math.PI / 2;
+    // Reverse thrust piggyback lever, folded down against the front of the handle
+    rbox('Reverse lever', [0.034, 0.05, 0.01], [cx + dx, U + 0.95, F + 1.258], PM.dark, 0.004).rotation.x = -0.35;
   }
   // Speedbrake (left) & Flap lever (right)
-  box('Speedbrake lever', [0.026, 0.15, 0.032], [cx - 0.24, U + 0.86, F + 1.32], M.darkSteel);
-  rbox('Speedbrake knob', [0.048, 0.032, 0.048], [cx - 0.24, U + 0.94, F + 1.32], material('#39404a', 0.5, 0.2), 0.008);
-  box('Flap lever', [0.024, 0.16, 0.028], [cx + 0.24, U + 0.86, F + 1.36], M.chrome);
-  rbox('Flap knob', [0.05, 0.032, 0.058], [cx + 0.24, U + 0.945, F + 1.36], material('#e8eaee', 0.4, 0.15), 0.008);
+  rbox('Speedbrake lever', [0.012, 0.13, 0.03], [cx - 0.24, U + 0.85, F + 1.32], PM.satin, 0.005); rbox('Speedbrake gate', [0.05, 0.02, 0.26], [cx - 0.24, U + 0.785, F + 1.34], bezelMat, 0.008);
+  rbox('Speedbrake knob', [0.044, 0.026, 0.05], [cx - 0.24, U + 0.92, F + 1.32], material('#39404a', 0.5, 0.2), 0.012);
+  rbox('Flap lever', [0.012, 0.13, 0.026], [cx + 0.24, U + 0.85, F + 1.36], PM.satin, 0.005); rbox('Flap gate', [0.05, 0.02, 0.26], [cx + 0.24, U + 0.785, F + 1.34], bezelMat, 0.008);
+  rbox('Flap knob', [0.056, 0.022, 0.034], [cx + 0.24, U + 0.92, F + 1.36], material('#d4d7db', 0.45, 0.05), 0.0105);
   // Dual large side pitch-trim wheels mounted flush outside the pedestal cheeks
   for (const s of [-1, 1]) {
     const tw = cylinder('Trim wheel', 0.16, 0.16, 0.038, [cx + s * 0.335, U + 0.54, F + 1.32], bezelMat, 22);
@@ -2755,9 +2779,7 @@ function makeCrewRest() {
   const aftWallZ = rmZ1 - 0.065;
   rbox('Safety bracket box', [0.76, 0.62, 0.04], [cx - 1.50, U + 1.18, aftWallZ], material('#dad6cc', 0.55, 0.08), 0.015);
   // Compact red Halon fire extinguisher in bracket
-  cylinder('Crew rest extinguisher', 0.06, 0.06, 0.36, [cx - 1.72, U + 1.12, aftWallZ - 0.06], redStrap, 16);
-  cylinder('Extinguisher valve', 0.024, 0.024, 0.06, [cx - 1.72, U + 1.33, aftWallZ - 0.06], M.chrome, 12);
-  box('Extinguisher band', [0.125, 0.03, 0.02], [cx - 1.72, U + 1.14, aftWallZ - 0.115], M.darkSteel, { cast: false });
+  fireExtinguisher(world, [cx - 1.72, U + 1.12, aftWallZ - 0.088], Math.PI);
   // Hi-vis yellow crew emergency vest pouch + rechargeable flashlight dock
   rbox('Crew vest pouch', [0.20, 0.26, 0.06], [cx - 1.44, U + 1.16, aftWallZ - 0.04], material('#d9b624', 0.72, 0.02), 0.02);
   rbox('Flashlight dock', [0.09, 0.24, 0.06], [cx - 1.24, U + 1.16, aftWallZ - 0.04], slate, 0.012);
@@ -2811,8 +2833,7 @@ function makeCrewRest() {
   }, 360, 220);
   rbox('Door cam bezel', [0.44, 0.29, 0.04], [cx + 0.86, U + 1.62, -27.42], material('#1a1f26', 0.45, 0.35), 0.014);
   wallSign('Door cam screen', [cx + 0.86, U + 1.62, -27.396], [0.38, 0.23], camTex, 0);
-  cylinder('Station extinguisher', 0.072, 0.072, 0.44, [cx + 0.86, U + 0.82, -27.32], redStrap, 16);
-  cylinder('Station ext nozzle', 0.026, 0.026, 0.08, [cx + 0.86, U + 1.07, -27.32], M.chrome, 12);
+  fireExtinguisher(world, [cx + 0.86, U + 0.82, -27.34], 0, { r: 0.068, h: 0.42, back: 0.1 });
 
   // 2. Starboard Briefing Console / Coffee Service Counter (below U + 0.95 windows!)
   const credZ0 = -26.45, credZ1 = -23.35, credZm = (credZ0 + credZ1) / 2, credLen = credZ1 - credZ0;
@@ -2899,14 +2920,17 @@ function makeCrewGalley() {
   const trolley = (g, u) => {
     box('CG Trolley', [0.29, 0.9, 0.04], [u, 0.47, -0.02], grey, { parent: g });
     box('CG Trolley rim', [0.29, 0.03, 0.05], [u, 0.905, -0.015], greyDark, { parent: g, cast: false });
-    box('CG Trolley latch', [0.022, 0.11, 0.025], [u, 0.86, 0.012], red, { parent: g, cast: false });
-    box('CG Trolley recess', [0.1, 0.05, 0.01], [u, 0.5, 0.002], black, { parent: g, cast: false });
-    box('CG Trolley brake', [0.09, 0.028, 0.05], [u - 0.05, 0.035, 0.02], red, { parent: g, cast: false });
+    turnLatch(g, [u, 0.868, 0.004], { across: true });
+    rbox('CG Trolley panel', [0.25, 0.68, 0.012], [u, 0.47, 0.002], greyLight, 0.005, g).castShadow = false;
+    cupPull(g, [u, 0.74, 0.008], 0.11);
+    for (const s of [-1, 1]) box('CG Trolley vent', [0.09, 0.006, 0.003], [u, 0.2 + s * 0.012, 0.008], black, { parent: g, cast: false });
+    for (const [s, m] of [[-1, red], [1, PM.green]]) rbox('CG Trolley brake', [0.055, 0.014, 0.05], [u + s * 0.045, 0.036, 0.018], m, 0.005, g).castShadow = false;
   };
-  const unit = (g, u, y, w, uh) => {
-    box('CG Unit', [w - 0.012, uh - 0.012, 0.03], [u, y, -0.015], grey, { parent: g });
-    box('CG Unit handle', [w * 0.45, 0.018, 0.022], [u, y - uh * 0.22, 0.012], greyDark, { parent: g, cast: false });
-    for (const s of [-1, 1]) box('CG Unit latch', [0.018, 0.05, 0.02], [u + s * (w / 2 - 0.035), y - uh / 2 + 0.04, 0.012], red, { parent: g, cast: false });
+  const unit = (g, u, y, w, uh, plain) => { // plain: a flush front, where a sheet is posted over it
+    rbox('CG Unit', [w - 0.012, uh - 0.012, 0.03], [u, y, -0.015], grey, 0.008, g);
+    if (plain) return;
+    cupPull(g, [u, y - uh * 0.12, 0.001], w * 0.38);
+    for (const s of [-1, 1]) turnLatch(g, [u + s * (w / 2 - 0.035), y - uh / 2 + 0.05, 0]);
   };
 
   // Forward wall bank (z = F + 0.06 .. F + 0.72): 8 ATLAS trolleys, slate counter, dual ovens, brewer, lit niche, upper units
@@ -2922,21 +2946,22 @@ function makeCrewGalley() {
   for (let i = 0; i < 9; i++) { const ux = -1.6 + i * 0.4; unit(fwdUp, ux, 2.11, 0.4, 0.28); unit(fwdUp, ux, 1.81, 0.4, 0.30); }
   // Dual convection steam ovens on left, lit stainless glass niche in center, double coffee brewer on right
   for (const ox of [-1.25, -0.68]) {
-    rbox('CG oven', [0.50, 0.56, 0.40], [cx + ox, 1.31, F + 0.30], grey, 0.015);
-    cylinder('CG oven ring', 0.09, 0.09, 0.012, [cx + ox, 1.33, F + 0.505], greyDark, 22).rotation.x = Math.PI / 2;
-    cylinder('CG oven vent', 0.072, 0.072, 0.014, [cx + ox, 1.33, F + 0.512], black, 22).rotation.x = Math.PI / 2;
-    box('CG oven display', [0.12, 0.036, 0.008], [cx + ox, 1.52, F + 0.505], material('#0a0a0a', 0.3, 0, '#3cff8a', 1.2), { cast: false });
-    box('CG oven latch', [0.03, 0.07, 0.02], [cx + ox + 0.18, 1.12, F + 0.512], red, { cast: false });
+    rbox('CG oven', [0.50, 0.56, 0.40], [cx + ox, 1.31, F + 0.30], grey, 0.015); // its front is in story/galleyStations.js
   }
   box('CG water niche', [0.84, 0.50, 0.014], [cx, 1.31, F + 0.10], material('#dfefff', 0.4, 0, '#cfe6ff', 1.5), { cast: false });
-  for (let i = 0; i < 6; i++) {
-    cylinder('CG glass tumbler', 0.03, 0.026, 0.11, [cx - 0.30 + i * 0.12, 1.078, F + 0.28], material('#bfe0f5', 0.1, 0.2), 12);
-  }
-  for (const bx of [0.82, 1.34]) {
-    rbox('CG coffee brewer', [0.36, 0.46, 0.34], [cx + bx, 1.26, F + 0.28], greyDark, 0.025);
-    box('CG brewer LED', [0.02, 0.02, 0.008], [cx + bx + 0.12, 1.43, F + 0.455], material('#200', 0.3, 0, '#ff3b2a', 2), { cast: false });
-  }
+  for (let i = 0; i < 6; i++) mesh(tumblerGeo(), PM.glass, [cx - 0.30 + i * 0.12, 1.0225, F + 0.28], 'CG glass tumbler').castShadow = false;
+  rbox('CG niche frame', [0.88, 0.02, 0.03], [cx, 1.57, F + 0.11], M.steel, 0.006); rbox('CG niche frame', [0.88, 0.02, 0.03], [cx, 1.05, F + 0.11], M.steel, 0.006);
   block(cx - 2.3, cx + 2.3, F, F + 0.78, ...MAIN);
+  {
+    const z = W - 0.045; // aft wall
+    for (const s of [-1, 1]) { rbox('Noticeboard frame', [1.16, 0.034, 0.034], [cx - 1.52, 1.5 + s * 0.367, z - 0.006], M.steel, 0.008); rbox('Noticeboard frame', [0.034, 0.768, 0.034], [cx - 1.52 + s * 0.563, 1.5, z - 0.006], M.steel, 0.008); }
+    wallSign('Noticeboard header', [cx - 1.52, 1.925, z - 0.02], [0.5, 0.07], signTexture('CREW NOTICES', { size: 58, bg: '#132c5a' }), Math.PI);
+    // the order terminal: a deep housing with a visor, a key shelf, a card slot and a status light
+    rbox('Terminal housing', [0.7, 0.62, 0.028], [cx + 1.36, 1.41, z - 0.002], PM.dark, 0.02); rbox('Terminal visor', [0.68, 0.016, 0.075], [cx + 1.36, 1.675, z - 0.045], PM.dark, 0.006);
+    rbox('Terminal shelf', [0.6, 0.024, 0.14], [cx + 1.36, 1.135, z - 0.08], PM.dark, 0.008).rotation.x = 0.2;
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 11; k++) rbox('Terminal key', [0.032, 0.009, 0.026], [cx + 1.36 - 0.2 + k * 0.04, 1.144 + (r - 1) * 0.0066, z - 0.08 - (r - 1) * -0.033], k === 0 ? PM.yellow : PM.key, 0.003).rotation.x = 0.2;
+    rbox('Terminal card slot', [0.09, 0.03, 0.03], [cx + 1.13, 1.205, z - 0.036], PM.black, 0.006); box('Terminal light', [0.014, 0.006, 0.004], [cx + 1.13, 1.228, z - 0.052], PM.green, { cast: false });
+  }
 
   // Side wing banks (port: handwash sink + chiller; starboard: plating counter + dishware/thermos jugs)
   const wingZ0 = F + 0.78, wingZ1 = W - 0.12, wingL = wingZ1 - wingZ0, wingZm = (wingZ0 + wingZ1) / 2;
@@ -2956,13 +2981,20 @@ function makeCrewGalley() {
     const nUnit = Math.floor(wingL / 0.42);
     for (let i = 0; i < nUnit; i++) {
       const zc = wingZ0 + 0.22 + i * 0.42;
-      unit(wu, side < 0 ? -zc : zc, 2.09, 0.4, 0.26); unit(wu, side < 0 ? -zc : zc, 1.81, 0.4, 0.28);
+      const posted = Math.abs(zc - (side < 0 ? -29.0 : -29.1)) < 0.44; // the sheets of puzzle 5 hang here
+      unit(wu, side < 0 ? -zc : zc, 2.09, 0.4, 0.26, posted); unit(wu, side < 0 ? -zc : zc, 1.81, 0.4, 0.28, posted);
+    }
+    { // the clip rail and backing board the posted sheet hangs on
+      const zs = side < 0 ? -29.0 : -29.1, xs = xBack - side * 0.14;
+      rbox('Notice backing', [0.012, 0.45, 0.53], [xs - side * 0.007, 1.95, zs], PM.dark, 0.005); rbox('Notice clip rail', [0.024, 0.02, 0.4], [xs - side * 0.017, 2.158, zs], PM.steel, 0.006);
     }
     if (side < 0) {
       // Port sink & gooseneck faucet
       box('CG sink basin', [0.38, 0.04, 0.46], [xm - 0.02, 1.01, wingZm - 0.15], M.steel, { cast: false });
       cylinder('CG faucet stem', 0.014, 0.014, 0.26, [xm + 0.18, 1.15, wingZm - 0.15], M.chrome, 10);
-      box('CG faucet spout', [0.16, 0.022, 0.022], [xm + 0.1, 1.28, wingZm - 0.15], M.chrome, { cast: false });
+      { const spout = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.18, 1.26], [0.175, 1.33], [0.12, 1.365], [0.06, 1.34], [0.05, 1.27]].map(([x, y]) => new THREE.Vector3(xm + x, y, wingZm - 0.15))), 22, 0.013, 10), M.chrome); spout.name = 'CG faucet spout'; world.add(spout); }
+      rbox('CG sink bowl', [0.32, 0.006, 0.4], [xm - 0.02, 1.029, wingZm - 0.15], PM.dark, 0.0025); cylinder('CG sink drain', 0.024, 0.024, 0.004, [xm - 0.02, 1.0335, wingZm - 0.15], M.chrome, 20);
+      rbox('CG tap lever', [0.012, 0.012, 0.07], [xm + 0.18, 1.2, wingZm - 0.11], M.chrome, 0.004);
       rbox('CG soap dispenser', [0.08, 0.18, 0.08], [xBack - 0.24, 1.38, wingZm + 0.26], M.chrome, 0.015);
       rbox('CG towel box', [0.12, 0.24, 0.26], [xBack - 0.22, 1.44, wingZm - 0.56], grey, 0.015);
     } else {
@@ -3134,7 +3166,11 @@ function makeCrewStairs() {
   const hinge = new THREE.Group(); hinge.position.set(innerX + 0.045, 0, zDoor1); hinge.userData.noBatch = true; world.add(hinge);
   const leafShift = new THREE.Group(); leafShift.position.x = -0.019; hinge.add(leafShift);
   const leaf = rbox('Crew stair door', [0.042, 2.0, doorLen], [0, 1.0, -doorLen / 2], cabinMat.lavDoor, 0.006, leafShift);
-  box('Door handle', [0.04, 0.03, 0.14], [0.04, 1.0, -doorLen + 0.12], M.chrome, { parent: leafShift, cast: false });
+  for (const f of [-1, 1]) {
+    for (const [y, hh] of [[1.48, 0.72], [0.68, 0.56]]) rbox('Door panel inset', [0.01, hh, doorLen - 0.22], [f * 0.024, y, -doorLen / 2 + 0.03], cabinMat.lavDoor, 0.004, leafShift).castShadow = false;
+    rbox('Door kick plate', [0.006, 0.16, doorLen - 0.05], [f * 0.0235, 0.1, -doorLen / 2], PM.satin, 0.0025, leafShift).castShadow = false;
+    leverHandle(leafShift, [f * 0.021, 1.02, -doorLen + 0.075], [0, f * Math.PI / 2, 0], -f);
+  }
   remark(leaf, 'Try the crew door', () => [null, braceAwake() ? 'Locked. You knock. Nobody answers.' : crewResting ? 'Locked. The crew have gone up for their break.' : 'Locked. Crew only.'], 'rattle');
   lockable('crewStair', innerX - 0.1, innerX + 0.06, zDoor0, zDoor1, MAIN, () => { hinge.rotation.y = -Math.PI * 0.95; leaf.userData.kind = null; });
   { const deck = LOCKS.upperDeck, openDeck = deck.open; deck.openStairs = openDeck; deck.open = () => { openDeck(); LOCKS.crewStair.open(); }; }
@@ -3777,9 +3813,14 @@ function makeUpperDeck() {
         box('Suite door inlay', [0.046, 1.88, 0.014], [0, 1.01, rz], M.brass, { parent: slideG, cast: false });
       }
       for (const f of [-1, 1]) {
-        rbox('Suite door pull', [0.014, 0.22, 0.036], [f * 0.025, 1.02, -0.39], M.brass, 0.004, slideG);
+        // a flush brass pull: a long plate with a dark finger well and a keyhole below
+        rbox('Suite door pull', [0.008, 0.26, 0.05], [f * 0.0225, 1.02, -0.4], M.brass, 0.0035, slideG);
+        rbox('Suite door pull well', [0.004, 0.15, 0.024], [f * 0.0262, 1.05, -0.4], PM.black, 0.0015, slideG); rbox('Suite door pull lip', [0.012, 0.15, 0.007], [f * 0.029, 1.05, -0.387], PM.brass, 0.003, slideG);
+        cylinder('Suite door keyhole', 0.009, 0.009, 0.004, [f * 0.0265, 0.925, -0.4], PM.black, 14, slideG).rotation.z = Math.PI / 2;
       }
-      const lockDot = box(`Suite ${code} lock LED`, [0.016, 0.028, 0.028], [wx - s * 0.056, U + 1.46, dz0 - 0.28], suiteRedLed, { cast: false });
+      // a card reader: black glass in a brass frame with a slim status light
+      rbox('Suite reader frame', [0.018, 0.15, 0.094], [wx - s * 0.05, U + 1.43, dz0 - 0.28], M.brass, 0.007); rbox('Suite reader', [0.022, 0.134, 0.078], [wx - s * 0.052, U + 1.43, dz0 - 0.28], PM.black, 0.008);
+      const lockDot = box(`Suite ${code} lock LED`, [0.004, 0.006, 0.044], [wx - s * 0.0635, U + 1.478, dz0 - 0.28], suiteRedLed, { cast: false });
       lockDot.userData.noBatch = true;
       const slideState = { group: slideG, z: zm, target: zm, openZ: zm + 0.99, open: false, door: sDoorLeaf, led: lockDot };
       SUITE_SLIDES.push(slideState);
@@ -3881,7 +3922,7 @@ function cabinWindow(side, z, open, tabHex) {
   const g = new THREE.Group(); g.position.copy(f.position); g.quaternion.copy(f.quaternion); g.name = 'Cabin window'; world.add(g);
   const pane = new THREE.Mesh(windowPaneGeo, paneInMat); pane.position.z = -0.04; pane.name = 'Window pane'; g.add(pane);
   const shade = new THREE.Mesh(shadeGeo, shadeMat); shade.position.set(0, SHADE_H / 2, 0.004); shade.name = 'Window shade'; g.add(shade);
-  const tab = box('Shade pull tab', tabHex ? [WIN.w + 0.02, 0.06, 0.022] : [0.1, 0.035, 0.02], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0, tabHex || '#000000', tabHex ? 0.25 : 0), { parent: g, cast: false });
+  const tab = rbox('Shade pull tab', tabHex ? [WIN.w + 0.02, 0.06, 0.022] : [0.12, 0.028, 0.022], [0, 0, 0.016], material(tabHex || '#c9c4b8', 0.5, 0, tabHex || '#000000', tabHex ? 0.25 : 0), 0.0095, g); tab.castShadow = false;
   if (tabHex) { // a coloured dot sticker above key windows, so they stand out down the cabin
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), new THREE.MeshBasicMaterial({ color: tabHex })); dot.position.set(0, WIN.h / 2 + 0.1, 0.02); dot.name = 'Window colour sticker'; g.add(dot);
   }
@@ -3901,7 +3942,7 @@ function updateShade(s) {
 // Every pane, shade and plain pull tab in three draw calls instead of over two hundred
 let windowDraw = null;
 function drawWindows() {
-  const n = shades.length, m4 = new THREE.Matrix4(), parts = { pane: new THREE.InstancedMesh(windowPaneGeo, paneInMat, n), shade: new THREE.InstancedMesh(shadeGeo, shadeMat, n), tab: new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.035, 0.02), material('#c9c4b8', 0.5, 0), n) };
+  const n = shades.length, m4 = new THREE.Matrix4(), parts = { pane: new THREE.InstancedMesh(windowPaneGeo, paneInMat, n), shade: new THREE.InstancedMesh(shadeGeo, shadeMat, n), tab: new THREE.InstancedMesh(new RoundedBoxGeometry(0.12, 0.028, 0.022, 3, 0.0095), material('#c9c4b8', 0.5, 0), n) };
   const put = (inst, i, s, child) => { child.updateMatrix(); inst.setMatrixAt(i, m4.multiplyMatrices(s.group.matrix, child.matrix)); inst.instanceMatrix.needsUpdate = true; };
   for (const [k, inst] of Object.entries(parts)) { inst.name = `Cabin window ${k}s`; inst.raycast = () => {}; inst.receiveShadow = k !== 'pane'; inst.userData.noBatch = inst.userData.noSettle = true; world.add(inst); AIRCRAFT_PARTS.push(inst); }
   windowDraw = { place(s) { put(parts.shade, s.i, s, s.shade); if (!s.key) put(parts.tab, s.i, s, s.tab); } };
@@ -4820,9 +4861,7 @@ function makeCabin() {
     plane('Crew only label', [cx - 2.65, 0.6, fz + 0.355], [0.3, 0.07], signTexture('Crew only', { size: 80, bg: '#ffffff', color: '#1d2a44' }));
     // emergency kit on the partition, between the jumpseat and the door: extinguisher, torch, PBE hood, first aid
     const red = material('#c8262a', 0.4, 0.2), kitZ = fz + 0.06;
-    cylinder('Fire extinguisher', 0.06, 0.06, 0.38, [cx - 3.55, 1.0, kitZ + 0.07], red, 16);
-    cylinder('Extinguisher head', 0.03, 0.04, 0.08, [cx - 3.55, 1.23, kitZ + 0.07], M.darkSteel, 10);
-    box('Extinguisher bracket', [0.16, 0.04, 0.03], [cx - 3.55, 1.0, kitZ + 0.015], M.darkSteel, { cast: false });
+    fireExtinguisher(world, [cx - 3.55, 1.0, kitZ + 0.07], 0, { h: 0.38 });
     rbox('Torch holder', [0.08, 0.2, 0.06], [cx - 3.85, 1.25, kitZ + 0.03], M.darkSteel, 0.01);
     box('Torch light', [0.05, 0.02, 0.05], [cx - 3.85, 1.355, kitZ + 0.03], material('#123', 0.3, 0, '#3cff8a', 1.5), { cast: false });
     rbox('PBE hood box', [0.24, 0.18, 0.12], [cx - 3.7, 1.62, kitZ + 0.06], material('#f3b234', 0.5, 0.05), 0.015);
@@ -4834,9 +4873,7 @@ function makeCabin() {
   // Crew kit in the hallway to the flight deck, on the lavatory walls beside the cockpit door
   {
     const red = material('#c8262a', 0.4, 0.2), zk = (FWD_LAV.z0 + FWD_LAV.z0 + 0.62) / 2, wx = FWD_LAV.inner - 0.05;
-    cylinder('Fire extinguisher', 0.06, 0.06, 0.38, [cx - wx + 0.07, 1.0, zk], red, 16);
-    box('Extinguisher bracket', [0.03, 0.04, 0.16], [cx - wx + 0.01, 1.0, zk], M.darkSteel, { cast: false });
-    rbox('Portable oxygen', [0.1, 0.42, 0.1], [cx - wx + 0.06, 1.55, zk], material('#3c8f4c', 0.4, 0.2), 0.04);
+    fireExtinguisher(world, [cx - wx + 0.07, 1.0, zk], Math.PI / 2, { h: 0.38 }); oxygenBottle(world, [cx - wx + 0.06, 1.56, zk], Math.PI / 2);
     rbox('Megaphone', [0.14, 0.14, 0.24], [cx + wx - 0.08, 1.62, zk], material('#f2f2ee', 0.5, 0), 0.05);
     rbox('Torch holder', [0.06, 0.2, 0.08], [cx + wx - 0.03, 1.15, zk], M.darkSteel, 0.01);
     box('Torch light', [0.05, 0.02, 0.05], [cx + wx - 0.03, 1.255, zk], material('#123', 0.3, 0, '#3cff8a', 1.5), { cast: false });
@@ -4867,11 +4904,8 @@ function makeCabin() {
     const unit = (g, u, y, w, h) => {
       box('Standard unit', [w - 0.012, h - 0.012, 0.03], [u, y, -0.015], grey, { parent: g });
       decal('Unit label', labelTex, [Math.min(0.12, w * 0.35), 0.07], [u, y + h * 0.18, 0.002], g);
-      box('Unit handle', [w * 0.45, 0.018, 0.022], [u, y - h * 0.22, 0.012], greyDark, { parent: g, cast: false });
-      for (const s of [-1, 1]) {
-        box('Unit latch', [0.018, 0.05, 0.02], [u + s * (w / 2 - 0.035), y - h / 2 + 0.04, 0.012], red, { parent: g, cast: false });
-        box('Unit latch bar', [0.04, 0.012, 0.02], [u + s * (w / 2 - 0.035), y - h / 2 + 0.065, 0.012], red, { parent: g, cast: false });
-      }
+      cupPull(g, [u, y - h * 0.2, 0.001], w * 0.38);
+      for (const s of [-1, 1]) turnLatch(g, [u + s * (w / 2 - 0.035), y - h / 2 + 0.05, 0]);
     };
     // Operations kit for the two side stations (the food service stays in the forward crew galley): stowage lockers
     // with stencilled labels, a flight attendant panel, interphone/PA handsets and the emergency equipment.
@@ -4885,7 +4919,7 @@ function makeCabin() {
       box('Stowage locker', [w - 0.012, 0.9, 0.04], [u, 0.47, -0.02], grey, { parent: g });
       for (let k = 0; k < 4; k++) box('Locker louvre', [w * 0.6, 0.012, 0.012], [u, 0.2 + k * 0.035, 0.002], greyDark, { parent: g, cast: false });
       decal('Locker label', LOCKER_TEX[label] ||= stencil(label), [Math.min(0.24, w * 0.8), 0.09], [u, 0.74, 0.002], g);
-      box('Locker latch', [0.05, 0.022, 0.025], [u + w / 2 - 0.05, 0.6, 0.012], red, { parent: g, cast: false });
+      turnLatch(g, [u + w / 2 - 0.05, 0.6, 0], { across: true });
       box('Locker kick strip', [w - 0.012, 0.03, 0.03], [u, 0.015, -0.005], black, { parent: g, cast: false });
     };
     // the flight attendant panel: a touch screen with the cabin plan, doors, lights and temperatures (side: +1 faces -x)
@@ -4906,20 +4940,14 @@ function makeCabin() {
     };
     // an interphone / PA handset in its cradle on the splash-back
     const handset = (x, z, side) => {
-      rbox('Handset cradle', [0.05, 0.3, 0.1], [x, 1.36, z], greyDark, 0.015);
-      rbox('Interphone handset', [0.05, 0.24, 0.06], [x - side * 0.045, 1.37, z], material('#d9d4c4', 0.5, 0), 0.02);
-      box('Handset keypad', [0.006, 0.08, 0.04], [x - side * 0.072, 1.33, z], black, { cast: false });
+      interphone(world, [x + side * 0.02, 1.36, z], -side * Math.PI / 2);
     };
     // emergency equipment: extinguisher in its bracket, first aid kit, smoke hood box, portable oxygen, megaphone, torch
     const extinguisher = (x, z, side) => {
-      cylinder('Fire extinguisher', 0.06, 0.06, 0.34, [x, 1.2, z], red, 16);
-      cylinder('Extinguisher head', 0.03, 0.04, 0.06, [x, 1.4, z], black, 10);
-      box('Extinguisher nozzle', [0.02, 0.02, 0.12], [x - side * 0.04, 1.42, z], black, { cast: false });
-      box('Extinguisher strap', [0.13, 0.03, 0.13], [x, 1.28, z], greyDark, { cast: false });
+      fireExtinguisher(world, [x, 1.22, z], -side * Math.PI / 2, { h: 0.34 });
     };
     const oxygen = (x, z) => {
-      cylinder('Portable oxygen bottle', 0.055, 0.055, 0.38, [x, 1.21, z], material('#2f7d4f', 0.4, 0.3), 16);
-      cylinder('Oxygen valve', 0.025, 0.03, 0.06, [x, 1.43, z], M.chrome, 10);
+      oxygenBottle(world, [x, 1.23, z], x > cx ? -Math.PI / 2 : Math.PI / 2, { h: 0.38 });
     };
     const torch = (x, z, side) => {
       rbox('Torch holder', [0.04, 0.2, 0.08], [x, 1.4, z], black, 0.01);
@@ -5383,10 +5411,12 @@ function makeKiosk() {
   }, 720, 1520);
   { // your phone lying face up on the station's wireless charging pad; USB sockets on the front
     const px = 3.2, py = 1.14, pz = 5.55;
-    cylinder('Charging pad', 0.055, 0.058, 0.008, [px, py + 0.004, pz], M.black, 32);
-    cylinder('Charging pad ring', 0.04, 0.04, 0.001, [px, py + 0.0085, pz], material('#2f6fd6', 0.4, 0, '#2f6fd6', 0.8), 32);
     const g = new THREE.Group(); g.position.set(px, py + 0.009, pz); g.rotation.y = 0.35; g.name = 'Phone'; world.add(g);
-    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.006, g);
+    rbox('Charging pad', [0.108, 0.01, 0.19], [0, -0.0045, 0], PM.dark, 0.0045, g); rbox('Charging pad edge', [0.112, 0.004, 0.194], [0, -0.0065, 0], PM.satin, 0.0018, g);
+    rbox('Charging pad light', [0.026, 0.002, 0.004], [0, 0.0005, 0.0875], material('#2f6fd6', 0.4, 0, '#4f8fff', 1.4), 0.0008, g);
+    rbox('Phone frame', [0.0785, 0.0058, 0.1605], [0, 0.0038, 0], PM.steel, 0.0028, g);
+    for (const [bz, len] of [[-0.035, 0.012], [-0.012, 0.024]]) rbox('Phone button', [0.0014, 0.0026, len], [0.0396, 0.0038, bz], PM.satin, 0.0006, g);
+    rbox('Phone body', [0.076, 0.008, 0.158], [0, 0.004, 0], M.black, 0.0035, g);
     clue(printed('Phone screen', [0, 0.0085, 0], [0.07, 0.148], phoneTex, [-Math.PI / 2, 0, 0], g), phoneTex, 'Read the phone', { id: 'phone', cat: 'Personal', title: 'Your phone: a message from Jo', where: 'Gate 03 charging station' });
     g.getObjectByName('Phone screen').material.emissive = new THREE.Color('#ffffff'); g.getObjectByName('Phone screen').material.emissiveMap = phoneTex; g.getObjectByName('Phone screen').material.emissiveIntensity = 0.6; // the screen is lit
     rbox('Socket panel', [0.3, 0.09, 0.012], [px, 0.98, 5.806], M.steel, 0.004);
@@ -6172,7 +6202,7 @@ function updateBridgePan() {
   if (cargo.shot(camera)) return true;
   cargo.van.getWorldPosition(_panTarget); _panTarget.y += 1.2;
   bridgePan.view.setFromRotationMatrix(_panM.lookAt(p, _panTarget, camera.up));
-  const k = sm(t / 1.3);
+  const k = sm(t / 1.0);
   p.lerpVectors(bridgePan.fromPos, bridgePan.spot, k); // step to the clear spot as you turn, and stay there
   camera.quaternion.slerpQuaternions(bridgePan.from, bridgePan.view, k);
   camera.fov = bridgePan.fov + (30 - bridgePan.fov) * k; camera.updateProjectionMatrix(); // a slight zoom: the van is a long way off
@@ -6490,7 +6520,12 @@ const jack = (() => {
   const g = new THREE.Group(); g.name = 'Seat 5D headphone jack'; g.position.copy(arm.position).add(new THREE.Vector3(0, 0.035, 0.15)); g.rotation.y = Math.PI; arm.parent.add(g);
   const housing = rbox('Headphone jack housing', [0.06, 0.018, 0.08], [0, 0.009, 0], M.darkSteel, 0.006, g);
   const socket = cylinder('Headphone jack socket', 0.0075, 0.0075, 0.012, [0, 0.0145, 0.01], material('#030303', 0.5), 14, g);
-  const ring = cylinder('Headphone jack ring', 0.011, 0.011, 0.004, [0, 0.019, 0.01], M.chrome, 18, g);
+  const ring = cylinder('Headphone jack ring', 0.0125, 0.0125, 0.004, [0, 0.019, 0.01], PM.brass, 28, g);
+  rbox('Headphone jack bezel', [0.066, 0.009, 0.086], [0, 0.0035, 0], PM.satin, 0.004, g);
+  const mark = plane('Headphone jack symbol', [0, 0.0184, -0.021], [0.022, 0.022], canvasTexture((c, w, h) => { // a pair of headphones
+    c.clearRect(0, 0, w, h); c.strokeStyle = '#f1f0eb'; c.fillStyle = '#f1f0eb'; c.lineWidth = 11; c.beginPath(); c.arc(w / 2, h * 0.58, w * 0.32, Math.PI, 0); c.stroke();
+    for (const s of [-1, 1]) { c.beginPath(); c.roundRect(w / 2 + s * w * 0.32 - 13, h * 0.55, 26, h * 0.3, 9); c.fill(); }
+  }, 128, 128), [-Math.PI / 2, 0, Math.PI], g); mark.material.transparent = true;
   socket.position.y = 0.0185; // socket face sits 1.5 mm proud of the ring, never in the same plane
   socket.scale.set(1, 0.5, 1);
   // the plug, shown once plugged in
@@ -6841,7 +6876,7 @@ const holdDoor = (() => {
 })();
 // The secured consignment, loaded under the gate windows before boarding (story/cargoScene.js)
 const cargo = createCargoScene({
-  world, person, apronY: APRON_Y, door: holdDoor, doorZ: HOLD.z, dockX: -16.65,
+  world, person, apronY: APRON_Y, door: holdDoor, doorZ: HOLD.z, dockX: -16.5,
   beep(at) { // a reversing alarm, quiet unless you are near the windows
     const d = camera.position.distanceTo(at), gain = 0.05 * Math.max(0, 1 - d / 40); // (you hear it in the film, where the camera stands by the van)
     if (gain > 0.004) playTone([1040], 0.18, gain);
@@ -7031,10 +7066,14 @@ const orderTerminal = createOrderTerminal({
   beep: k => playTone(k === 'ok' ? [660, 880, 1320] : k === 'bad' ? [330, 247] : [900], k === 'key' ? 0.03 : 0.12, k === 'key' ? 0.02 : 0.05),
 });
 const updateTickets = createTicketHud(mealService);
+const corkTexture = () => canvasTexture((g, w, h) => {
+  g.fillStyle = '#a67c4c'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5200; i++) { g.fillStyle = ['#8a6238', '#bb9160', '#6f4c2a', '#c9a273'][i % 4]; g.globalAlpha = 0.5; g.beginPath(); g.ellipse((Math.sin(i * 12.9898) * 43758.5453 % 1 + 1) % 1 * w, (Math.sin(i * 78.233) * 12543.123 % 1 + 1) % 1 * h, 1 + (i % 5) * 0.7, 1 + (i % 3) * 0.6, i, 0, 7); g.fill(); }
+}, 550, 360);
 // The noticeboard (aft wall), side-wall documents (port and starboard upper cabinets), and the terminal
 (() => {
   const cx = AC.x, z = CABIN.cockpitWall - 0.045, parts = [];
-  parts.push(rbox('Crew galley noticeboard', [1.10, 0.72, 0.02], [cx - 1.52, 1.5, z - 0.005], material('#7d6a50', 0.95, 0), 0.01));
+  parts.push(rbox('Crew galley noticeboard', [1.10, 0.72, 0.02], [cx - 1.52, 1.5, z - 0.005], new THREE.MeshStandardMaterial({ roughness: 0.95, map: corkTexture() }), 0.01));
   const pin = (id, x, y, w, h, tilt, label) => {
     const m = docSheet(id, [cx + x, y, z - 0.019], [w, h], [0, Math.PI, tilt], label); parts.push(m);
     const p = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), M.amber); p.position.set(cx + x, y + h / 2 - 0.014, z - 0.022); world.add(p); parts.push(p);

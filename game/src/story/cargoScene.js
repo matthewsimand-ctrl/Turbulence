@@ -35,9 +35,9 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     for (const s of [-1, 1]) v.box([6.9, 0.48, 0.06], [0, 0.6, s * 1.47], body, { r: 0.02 });
     for (const x of [-2.5, 2.5]) for (const z of [-1.22, 1.22]) v.wheel(x, z, { r: 0.32, w: 0.22, lugs: 6 });
     for (const x of [-3.45, 3.45]) v.box([0.1, 0.26, LW], [x, 0.56, 0], MAT.hazard, { r: 0.01 });
-    v.box([4.0, 0.14, 2.3], [-1.45, 0.78, 0], MAT.chassis, { r: 0.02 }); // scissor base frame
-    v.box([0.6, 0.55, 1.2], [0.75, 0.98, 0.5], MAT.chassis, { r: 0.04 }); // hydraulic power pack
-    v.box([0.5, 0.4, 0.5], [0.75, 0.92, -0.75], body, { r: 0.04 });
+    v.box([4.0, 0.06, 2.3], [-1.45, 0.73, 0], MAT.chassis, { r: 0.02 }); // scissor base frame
+    v.box([0.6, 0.55, 1.2], [1.0, 0.98, 0.5], MAT.chassis, { r: 0.04 }); // hydraulic power pack
+    v.box([0.5, 0.4, 0.5], [1.0, 0.92, -0.75], body, { r: 0.04 });
     const logo = lettering('EV GROUND', { color: '#13294f', size: 110, italic: true });
     v.decals(logo, [1.5, 0.28], 1.6, 0.62, 1.5);
     v.decals(lettering('L-07', { color: '#23292f', size: 120 }), [0.5, 0.22], -2.6, 0.62, 1.5);
@@ -66,8 +66,8 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     v.box([0.16, 0.26, 2.5], [1.52, 0.0, 0], MAT.rubber, { r: 0.04 }); // docking bumper
     for (const s of [-1, 1]) v.box([2.9, 0.1, 0.06], [0, 0.12, s * 1.27], yellow, { r: 0.01 });
     // operator's cab on the left of the bridge
-    const cz = -1.0, cx = -0.6;
-    v.box([0.95, 0.08, 0.8], [cx, 0.04, cz - 0.55], body, { r: 0.02 });
+    const cz = -1.2, cx = -0.6; // (clear of the hold door above)
+    v.box([0.95, 0.08, 0.92], [cx, 0.04, cz - 0.5], body, { r: 0.02 });
     for (const x of [cx - 0.45, cx + 0.45]) for (const z of [cz - 0.92, cz - 0.18]) v.box([0.05, 1.2, 0.05], [x, 0.64, z], body, { r: 0.01 });
     v.box([1.0, 0.07, 0.86], [cx, 1.27, cz - 0.55], body, { r: 0.02 });
     v.box([0.88, 1.05, 0.68], [cx, 0.62, cz - 0.55], MAT.glass, { r: 0.01 });
@@ -77,11 +77,11 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
   const rams = [];
   for (const z of [-0.8, 0.8]) { const m = moving(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1, 12), MAT.chrome)); m.position.set(2.15, 0, z); loader.add(m); rams.push(m); }
   const loaderBeacon = moving(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.15, 14), new THREE.MeshStandardMaterial({ color: '#ff9a1a', emissive: '#ff8a00', emissiveIntensity: 0.2 })));
-  loaderBeacon.position.set(-0.6, 1.4, -1.55); bridge.add(loaderBeacon);
+  loaderBeacon.position.set(-0.6, 1.38, -1.8); bridge.add(loaderBeacon);
 
   // ------------------------------------------------------------------ armoured van (local +x = front)
   const van = moving(new THREE.Group()); van.name = 'Armoured van'; root.add(van);
-  const vanDoors = [];
+  let shutter;
   {
     const v = new Vehicle('Armoured van'), grey = paint('#3b434f', { rough: 0.5, clearcoat: 0.4 });
     chassis(v, -3.1, 2.5, { y: 0.75, width: 1.0 });
@@ -98,19 +98,18 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     v.box([1.2, 0.18, 0.8], [-1.6, 2.86, 0], MAT.chassis, { r: 0.05 }); // roof vent
     v.box([0.06, 0.16, 2.3], [-3.22, 2.68, 0], grey, { r: 0.02 });
     v.box([0.22, 0.26, 2.42], [-3.3, 0.7, 0], MAT.blackPlastic, { r: 0.04 });
-    for (const s of [-1, 1]) v.box([0.04, 0.3, 0.18], [-3.24, 1.1, s * 1.02], MAT.tailLight, { r: 0.02 });
+    for (const s of [-1, 1]) v.box([0.04, 0.13, 0.3], [-3.41, 0.7, s * 0.98], MAT.tailLight, { r: 0.02 });
     for (const z of [-1.05, 1.05]) { v.wheel(1.95, z, { r: 0.46, w: 0.3 }); v.wheel(-1.85, z, { r: 0.46, w: 0.28, dual: true }); }
     v.arches(1.95, 0.46, 1.17);
     v.decals(lettering('HALVARD SECURE', { color: '#d9dee4', size: 104, weight: 700 }), [2.6, 0.34], -1.2, 1.95, 1.2);
     v.decals(decalMaterial(256, 256, g => { g.strokeStyle = '#d9dee4'; g.lineWidth = 18; g.beginPath(); g.arc(128, 128, 96, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#d9dee4'; g.font = '800 120px "Segoe UI", Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', 128, 136); }), [0.5, 0.5], 0.45, 1.65, 1.2);
     van.add(v.finish());
-    // rear doors, hinged at the outer edges
-    for (const s of [-1, 1]) {
-      const pivot = moving(new THREE.Group()); pivot.position.set(-3.25, 1.75, s * 1.18); van.add(pivot);
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.6, 1.16), grey); leaf.position.set(0, 0, -s * 0.58); leaf.castShadow = true; pivot.add(leaf);
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.22), MAT.chrome); handle.position.set(-0.04, 0, -s * 1.0); pivot.add(handle);
-      pivot.userData.s = s; vanDoors.push(pivot);
-    }
+    // a roller shutter at the back: it goes straight up, so it never swings into the loader or the crew
+    const slats = new Vehicle('Roller shutter');
+    for (let i = 0; i < 12; i++) slats.box([0.035, 0.132, 2.18], [0, -0.068 - i * 0.136, 0], i % 2 ? MAT.chassis : paint('#2e343d', { rough: 0.5, clearcoat: 0.3 }), { r: 0.012 });
+    slats.box([0.05, 0.07, 2.18], [0, -1.6, 0], MAT.steel, { r: 0.012 }); slats.box([0.05, 0.05, 0.24], [-0.03, -1.52, 0], MAT.chrome, { r: 0.012 });
+    shutter = moving(slats.finish()); shutter.position.set(-3.13, 2.66, 0); van.add(shutter);
+    const roll = new Vehicle('Shutter roll'); roll.cyl(0.09, 2.18, [-3.06, 2.6, 0], MAT.chassis, { axis: 'z', seg: 16 }); van.add(roll.finish());
   }
   const vanBeacon = loaderBeacon.clone(); vanBeacon.material = loaderBeacon.material.clone(); vanBeacon.position.set(1.8, 2.55, 0); van.add(vanBeacon);
 
@@ -171,17 +170,17 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
   // The van drives up the service road while you watch from the jet bridge. At the cut it is already turned round and
   // backing towards the loader, until its rear doors meet the side of the platform.
   const ROAD = { x: -9.8, z0: 56, z1: 35 }, LIFT_X = dockX + 1.45, VAN_X = LIFT_X + 1.4, VAN_Z = doorZ + LW / 2 + 0.08 + 3.33;
-  const FLOOR = 1.02, TOP = 3.05; // height of the van's floor, and of the hold's
-  const CUT = 5.4, OUT = 11.8, UP = 20.4, IN = 25.0, SHUT = 31.0, END = 34.6, GONE = 50; // the van's crates out, platform up, into the hold, door shut, film over, all clear
-  const caseFrom = new THREE.Vector3(VAN_X + 1.9, 0, doorZ + 7.4), caseTo = new THREE.Vector3(LIFT_X + 2.55, 0, doorZ + 0.95), CASE_T = 13.6, WALK = 1.35;
-  const caseWalk = caseFrom.distanceTo(caseTo) / WALK, CASE_DOWN = CASE_T + caseWalk;
+  const FLOOR = 1.02, LOW = FLOOR - 0.07, TOP = 3.05; // the van's floor; the platform level with it (its rollers stand proud); the hold's floor
+  // The cuts carry the time between: backing up, crates out, (platform up) into the hold, door shut, film over, all clear
+  const CUT = 3.2, OUT = 5.7, UP = 10.4, IN = 11.0, SHUT = 14.7, END = 17, GONE = END + 15;
+  const caseFrom = new THREE.Vector3(VAN_X + 2.1, 0, doorZ + 4.6), caseTo = new THREE.Vector3(LIFT_X + 2.9, 0, doorZ + 0.95), WALK = 1.45;
+  const caseWalk = caseFrom.distanceTo(caseTo) / WALK, CASE_DOWN = 9.55, CASE_T = CASE_DOWN - caseWalk;
   // The film: [from, until, camera from, camera to, look at from, look at to, field of view]. y is above the apron.
   const SHOTS = [
-    [CUT, OUT - 1.4, [-9.4, 1.35, 20.0], [-9.9, 1.35, 19.3], [VAN_X, 1.4, doorZ + 9], [VAN_X, 1.3, doorZ + 3.2], 46], // backing up to the loader
-    [OUT - 1.4, 15.6, [VAN_X - 0.7, 2.75, 15.2], [VAN_X - 0.4, 2.6, 15.7], [VAN_X, 1.35, doorZ + 3], [VAN_X, 1.25, doorZ + 2], 40], // the doors open; the first crates
-    [15.6, UP, [-9.6, 2.3, 16.6], [-10.2, 2.2, 16.2], [LIFT_X + 0.6, 1.25, doorZ + 0.7], [LIFT_X + 0.4, 1.25, doorZ + 0.5], 38], // the rest, and the escort's case
-    [UP, IN - 0.2, [-10.0, 0.8, 17.0], [-10.0, 1.1, 16.8], [LIFT_X, 1.6, doorZ], [LIFT_X - 0.6, 3.1, doorZ], 48], // the platform rises
-    [IN - 0.2, SHUT, [-11.9, 5.3, 15.4], [-12.5, 5.1, 15.9], [LIFT_X - 1.0, 3.5, doorZ], [LIFT_X - 2.2, 3.4, doorZ], 44], // into the hold
+    [CUT, OUT, [-9.4, 1.35, 19.4], [-9.7, 1.35, 19.1], [VAN_X, 1.35, doorZ + 5], [VAN_X, 1.3, doorZ + 3.4], 46], // backing up to the loader, the shutter going up
+    [OUT, 8.0, [VAN_X - 0.7, 2.75, 15.2], [VAN_X - 0.4, 2.6, 15.7], [VAN_X, 1.35, doorZ + 3], [VAN_X, 1.25, doorZ + 2], 40], // the crates roll out
+    [8.0, UP, [-9.6, 2.3, 16.6], [-9.9, 2.25, 16.4], [LIFT_X + 0.7, 1.25, doorZ + 0.7], [LIFT_X + 0.5, 1.25, doorZ + 0.5], 38], // the last of them, and the escort's case
+    [UP, SHUT, [-11.9, 5.3, 15.4], [-12.5, 5.1, 15.9], [LIFT_X - 1.0, 3.4, doorZ], [LIFT_X - 2.2, 3.4, doorZ], 44], // up, and into the hold
     [SHUT, END, [-10.6, 1.75, 12.6], [-10.75, 1.75, 12.9], [LIFT_X - 1.2, 2.7, doorZ], [LIFT_X - 1.2, 2.7, doorZ], 42], // the door closes, watched
   ];
   const state = { prepped: false, started: false, t0: 0, done: false, t: 0, vanGone: false };
@@ -192,14 +191,14 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
     loader.position.set(x, apronY, doorZ); loader.rotation.y = yawFor(-1, 0);
     bridge.position.y = bridgeY; for (const r of rams) { r.scale.y = bridgeY - 0.75; r.position.y = 0.75 + (bridgeY - 0.75) / 2; }
     lift.position.y = liftY;
-    const rise = Math.max(0.06, liftY - 0.82), sp = Math.sqrt(Math.max(0.01, ARM * ARM - rise * rise)), ang = Math.atan2(rise, sp);
-    for (const m of arms) { m.position.set(-3.4 + sp / 2, 0.82 + rise / 2, m.position.z); m.rotation.z = m.userData.d * ang; }
+    const rise = Math.max(0.02, liftY - 1.04), sp = Math.sqrt(Math.max(0.01, ARM * ARM - rise * rise)), ang = Math.atan2(rise, sp);
+    for (const m of arms) { m.position.set(-3.4 + sp / 2, 0.82 + rise / 2, m.position.z); m.rotation.z = m.userData.d * ang; m.visible = liftY > 1.2; } // (folded away when it is down)
   }
   // Before the van comes: the loader stands ready at the open hold, with the watcher by the baggage carts
   function prep() {
     if (state.prepped || state.done) return;
     state.prepped = true; root.visible = true; van.visible = false;
-    setLoader(dockX, TOP, FLOOR); door.setOpen(1);
+    setLoader(dockX, TOP, LOW); door.setOpen(1);
     watcher.visible = true; stand(watcher, -11.9, 15.6, faceYaw(LIFT_X + 11.9, doorZ - 15.6));
   }
   function update(now) {
@@ -210,31 +209,31 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
 
     // Loader: the platform waits level with the van's floor, lifts to the hold, and afterwards it all backs away
     const away = span(t, END + 2, END + 14);
-    setLoader(dockX + away * 5.2, lerp(TOP, 1.9, span(t, END, END + 2)), lerp(FLOOR, TOP, span(t, UP + 0.2, IN - 0.5) - span(t, END, END + 2)));
-    door.setOpen(1 - span(t, SHUT + 0.3, END - 0.9));
+    const drop = 0.3 * span(t, SHUT, SHUT + 0.6); // out of the door's way
+    setLoader(dockX + away * 5.2, lerp(TOP - drop, 1.9, span(t, END, END + 2)), t < UP ? LOW : lerp(TOP - drop - 0.7 * (1 - span(t, UP, IN)), LOW, span(t, END, END + 2)));
+    door.setOpen(1 - span(t, SHUT + 0.5, END - 0.4));
 
     // Van: up the road, then (after the cut) backing up; it drives off when the film is over
     if (t < CUT) { van.position.set(ROAD.x, apronY, lerp(ROAD.z0, ROAD.z1, t / CUT)); van.rotation.y = yawFor(0, -1); }
-    else { van.position.set(VAN_X, apronY, VAN_Z + 7.2 * (1 - span(t, CUT - 1.6, OUT - 2)) + 34 * Math.max(0, (t - END - 1) / 12) ** 1.6); van.rotation.y = yawFor(0, 1); }
+    else { van.position.set(VAN_X, apronY, VAN_Z + 4.4 * (1 - span(t, CUT - 1.4, OUT - 0.7)) + 34 * Math.max(0, (t - END - 1) / 12) ** 1.6); van.rotation.y = yawFor(0, 1); }
     state.vanGone = t > END + 13; van.visible = !state.vanGone;
-    const dOpen = span(t, OUT - 1.3, OUT + 0.2) - span(t, UP - 0.4, UP + 1.4);
-    for (const d of vanDoors) d.rotation.y = d.userData.s * dOpen * 1.9;
-    if (t > CUT && t < OUT - 2.2 && now - lastBeep > 700) { lastBeep = now; beep?.(van.position); }
+    shutter.scale.y = 1 - 0.95 * (span(t, OUT - 1.0, OUT + 0.1) - span(t, UP, UP + 0.4));
+    if (t > CUT && t < OUT - 0.8 && now - lastBeep > 600) { lastBeep = now; beep?.(van.position); }
 
     // The crates wait nose to tail in the van, roll out one by one onto the platform, turn along it, and go up
     for (let i = 0; i < 4; i++) {
-      const c = cases[i], t0 = OUT + i * 1.75, tIn = IN + i * 1.1;
-      const z0 = -(VAN_Z - doorZ - 3.33) - 0.68 - i * 0.93, across = ease((t - t0) / 1.5), along = i === 3 ? 0 : ease((t - t0 - 1.35) / 0.9), k = ease((t - tIn) / 2.1);
+      const c = cases[i], t0 = OUT + i * 0.82, tIn = IN + i * 0.62;
+      const z0 = -(VAN_Z - doorZ - 3.33) - 0.68 - i * 0.98, across = ease((t - t0) / (1.1 + i * 0.12)), along = i === 3 ? 0 : ease((t - t0 - 0.95 - i * 0.12) / 0.7), k = ease((t - tIn) / 1.7);
       if (t < OUT) { // still riding in the van
         if (c.parent !== van) van.add(c);
-        c.position.set(-3.33 + 0.68 + i * 0.93, FLOOR, 0); c.rotation.y = Math.PI / 2; c.visible = van.visible && t > CUT;
+        c.position.set(-3.33 + 0.68 + i * 0.98, FLOOR + 0.01, 0); c.rotation.y = Math.PI / 2; c.visible = van.visible && t > CUT;
       } else {
         if (c.parent !== lift) lift.add(c);
-        c.rotation.y = 0; c.position.set(lerp(lerp(SLOT[3][0], SLOT[i][0], along), 5.4, k), 0.08 * across, lerp(z0, 0, across)); c.visible = k < 1;
+        c.rotation.y = 0; c.position.set(lerp(lerp(SLOT[3][0], SLOT[i][0], along), 5.4, k), 0.08, lerp(z0, 0, across)); c.visible = k < 1;
       }
     }
     // The escort brings the fifth piece in person, sets it down on the platform and stays with it
-    const c = cases[4], film = t > CUT && t < END, wk = Math.min(1, Math.max(0, (t - CASE_T) / caseWalk)), down = ease((t - CASE_DOWN) / 0.8), kIn = ease((t - IN - 4.1) / 2.0);
+    const c = cases[4], film = t > CUT && t < END, wk = Math.min(1, Math.max(0, (t - CASE_T) / caseWalk)), down = ease((t - CASE_DOWN) / 0.7), kIn = ease((t - IN - 2.5) / 1.3);
     escort.visible = film;
     escort.position.set(lerp(caseFrom.x, caseTo.x, wk), apronY, lerp(caseFrom.z, caseTo.z, wk));
     escort.rotation.y = wk < 1 ? faceYaw(caseTo.x - caseFrom.x, caseTo.z - caseFrom.z) : lerp(faceYaw(caseTo.x - caseFrom.x, caseTo.z - caseFrom.z), -Math.PI / 2, down);
@@ -245,7 +244,7 @@ export function createCargoScene({ world, person, apronY, door, doorZ, dockX, be
       const y = escort.rotation.y; c.visible = film; c.rotation.y = y; c.position.set(escort.position.x + Math.sin(y) * 0.42, apronY + 0.9, escort.position.z + Math.cos(y) * 0.42);
     } else {
       if (c.parent !== lift) lift.attach(c);
-      if (down < 1) { const h = { x: caseTo.x - 0.42, z: caseTo.z }; c.position.set(lerp(LIFT_X - h.x, SLOT[4][0], down), lerp(apronY + 0.9 - (apronY + FLOOR), 0.08, down) + Math.sin(down * Math.PI) * 0.3, lerp(doorZ - h.z, SLOT[4][1], down)); c.rotation.y = 0; }
+      if (down < 1) { const h = { x: caseTo.x - 0.42, z: caseTo.z }; c.position.set(lerp(LIFT_X - h.x, SLOT[4][0], down), lerp(0.9 - LOW, 0.08, down) + Math.sin(down * Math.PI) * 0.42, lerp(doorZ - h.z, SLOT[4][1], down)); c.rotation.y = 0; }
       else c.position.set(lerp(SLOT[4][0], 5.4, kIn), 0.08, lerp(SLOT[4][1], 0, Math.min(1, kIn * 2)));
       c.visible = kIn < 1;
     }

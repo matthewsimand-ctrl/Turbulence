@@ -44,7 +44,7 @@ Where the clues are:
 
 | Where | What | What it hints |
 | --- | --- | --- |
-| Jet bridge, as you board | A few steps after the left turn towards the aircraft, the view swings left (aft) onto a HALVARD SECURE armoured van coming up the service road, then cuts to a short film on the apron (about 30 s, Space skips; shots and timings in `src/story/cargoScene.js`): the van backs up to the container loader, four locked and sealed crates roll across and up into the aft hold with one escorted aluminium case, guards and a ground crew member watch, and the hold door closes. Then you are back where you stood | Something valuable is going into the aft hold (no gold is shown) |
+| Jet bridge, as you board | A few steps after the left turn towards the aircraft, the view swings left (aft) onto a HALVARD SECURE armoured van coming up the service road, then cuts to a short film on the apron (about 15 s, Space skips; shots and timings in `src/story/cargoScene.js`): the van backs up to the container loader, four locked and sealed crates roll across and up into the aft hold with one escorted aluminium case, guards and a ground crew member watch, and the hold door closes. Then you are back where you stood | Something valuable is going into the aft hold (no gold is shown) |
 | Window beside 2A (Business, left), during the bin puzzle | After loading, the HALVARD SECURE van doesn't leave: it waits side-on out on the open apron until the doors close. 2A is the escort's seat | Whatever is in the hold matters enough to be watched until departure |
 | Your briefcase (gate, then bin 5D) | Vale carries a leather briefcase, not a suitcase: it has the window sticker and VALE/M tag at the gate and is what you stow in 5D's bin. Planted for later: it holds Vale's own copy of the aircraft layout (not shown yet) | He travels light, like someone on business, or on a job |
 | Gate 03 podium | Ground handling copy of the special load notice: AKE 31842, hold 4 aft left, SHC VAL, seal 0074419, contents not declared | The container's number and where it sits |
@@ -70,6 +70,7 @@ Puzzle 6 code: `src/story/braceCard.js` (rules and card artwork), `braceFold.js`
 
 ## Performance notes
 
+- **Shared fittings** (`src/props.js`): latches, pulls, lever handles, extinguishers, oxygen bottles, handsets, and the crew galley's ovens, brewers, crockery and food. Use these rather than new boxes, so every room matches.
 - **Batching** (`src/perf.js`): at start-up every fixed part is folded into a few big meshes, whatever its colour. If your code later moves, hides or recolours a part, set `part.userData.noBatch = true` when you make it. A material that changes for everything using it (the seat belt signs) needs `material.userData.live = true` instead. `__gate.fx.BATCH.audit()` in the console lists any part that was folded by mistake; it should be empty after a playthrough.
 - **Lights**: never add or remove a light during play. It rebuilds every shader and freezes the game. The pool in `main.js` has six point lights that follow the player; add to `CABIN_LIGHTS` or `TERMINAL_LIGHTS` before it starts, or use a glowing material.
 - **Picture** (`src/view.js`): the scene is drawn once, then soft contact shadows are added from its depth. Quality presets are in `perf.js`.
