@@ -1005,6 +1005,25 @@ function noseShape(R, SY, NL, opts = {}) {
 
 // Turbofan front: recessed dark acoustic inlet, polished chrome anti-ice lip, and a spinning titanium fan rotor
 // with curved/pitched blades and a spiral spinner cone. Faces -z.
+// A slim, tapered engine pylon. It starts behind the inlet lip on top of the cowl, sweeps up to the leading edge, and runs
+// aft under the wing to a point past the exhaust. Its lower edge stays inside the cowl but clear of the fan.
+// yc, zf: centre height and front of the nacelle; S: nacelle scale (radius 1.4 at 1); under: wing underside; le: leading edge z.
+function enginePylon(parent, x, yc, zf, S, under, le, mat, width = 0.36) {
+  const top = yc + 1.4 * S;
+  const pts = [ // [z, y, share of the full width]
+    [zf + 1.05 * S, top - 0.06, 0.12], [zf + 1.6 * S, top - 0.3 * S, 0.8], [zf + 4.0 * S, yc + 0.95 * S, 1], [zf + 5.0 * S, yc + 0.98 * S, 0.8],
+    [zf + 6.6 * S, under + 0.02, 0.1], [zf + 6.4 * S, under + 0.2, 0.1], [le + 1.2, under + 0.24, 1], [le + 0.15, under + 0.34, 0.75], [le - 0.12, Math.max(top + 0.06, under + 0.16), 0.4],
+  ];
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: 1, bevelEnabled: false });
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const q = pts.reduce((a, b) => Math.hypot(b[0] - p.getX(i), b[1] - p.getY(i)) < Math.hypot(a[0] - p.getX(i), a[1] - p.getY(i)) ? b : a);
+    p.setZ(i, (p.getZ(i) - 0.5) * width * q[2]);
+  }
+  geo.rotateY(-Math.PI / 2); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat); m.name = 'Engine pylon'; m.position.x = x; m.castShadow = true; parent.add(m);
+  return m;
+}
 function fanFace(parent, x, y, z, rFan, lipR, spin = true) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   const lipMat = new THREE.MeshPhysicalMaterial({ color: '#e4e8ec', roughness: 0.12, metalness: 0.96, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.6 });
@@ -1142,48 +1161,54 @@ function makeAircraftExterior() {
   const hotMat = new THREE.MeshStandardMaterial({ color: '#53575d', roughness: 0.36, metalness: 0.88, envMapIntensity: 1.2 });
   const WY = -1.2, WZ = 4, tipX = 13.5;
 
+  // Each wing hangs in a group hinged at the root and rises towards the tip (6 degrees), which gives the engines room below it
+  const ROOT = 3.1, DIHEDRAL = 0.105;
   for (const side of [-1, 1]) {
+    const wg = new THREE.Group(); wg.position.set(ax + side * ROOT, WY, WZ); wg.rotation.z = side * DIHEDRAL; wg.name = 'Wing'; world.add(wg);
+    const at = (x, y, z) => [side * (x - ROOT), y, z]; // x from the centreline, y and z from the wing datum
     const wing = sweptPlan([[0, -12.5], [side * 3.1, -13.1], [side * tipX, -0.6], [side * tipX, 2.75], [side * 3.1, 3.1], [0, 3.1]], 0.4, wingMat, 'Wing');
-    wing.rotation.x = Math.PI / 2; wing.position.set(ax, WY, WZ);
+    wing.rotation.x = Math.PI / 2; wing.position.set(-side * ROOT, 0, 0); wg.add(wing);
     // Polished leading-edge anti-ice slat strip aligned cleanly along the swept leading edge
-    const leP0 = new THREE.Vector3(ax + side * 3.1, WY - 0.12, WZ - 13.1 - 0.04);
-    const leP1 = new THREE.Vector3(ax + side * tipX, WY - 0.12, WZ - 0.6 - 0.04);
+    const leP0 = new THREE.Vector3(...at(ROOT, -0.12, -13.14));
+    const leP1 = new THREE.Vector3(...at(tipX, -0.12, -0.64));
     const leDir = leP1.clone().sub(leP0), leLen = leDir.length();
-    const slat = cylinder('Leading edge slat', 0.16, 0.22, leLen, [0, 0, 0], slatMat, 14);
+    const slat = cylinder('Leading edge slat', 0.16, 0.22, leLen, [0, 0, 0], slatMat, 14, wg);
     slat.position.copy(leP0).add(leP1).multiplyScalar(0.5);
     slat.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), leDir.normalize());
     // Under-wing flap-track fairings (canoes) tucked flush into the wing underside
     for (const fx of [4.8, 7.6, 10.2, 12.1]) {
-      const fz = WZ + 2.5 - (fx - 3.1) * 0.04;
-      const canoe = cylinder('Flap track fairing', 0.16, 0.07, 2.3, [ax + side * fx, WY - 0.26, fz], wingMat, 12);
+      const fz = 2.5 - (fx - 3.1) * 0.04;
+      const canoe = cylinder('Flap track fairing', 0.16, 0.07, 2.3, at(fx, -0.26, fz), wingMat, 12, wg);
       canoe.rotation.x = Math.PI / 2;
     }
-    const winglet = box('Winglet', [0.22, 2.65, 2.4], [ax + side * tipX, WY + 1.22, WZ + 1.3], M.tail); winglet.rotation.z = -side * 0.2;
+    const winglet = box('Winglet', [0.22, 2.65, 2.4], at(tipX, 1.22, 1.3), M.tail, { parent: wg }); winglet.rotation.z = -side * 0.2;
     // Wingtip navigation light (port red, starboard green) + calm white strobe with subtle glow sprite
     const navColor = side < 0 ? '#ff2a20' : '#18e86a';
-    const navPos = [ax + side * (tipX + 0.16), WY - 0.02, WZ + 0.35];
+    const navPos = at(tipX + 0.16, -0.02, 0.35);
     const navBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(navColor).multiplyScalar(1.35), toneMapped: false }));
-    navBulb.position.set(...navPos); navBulb.name = 'Nav light'; world.add(navBulb);
-    const navGlow = createGlowSprite(navColor, 2.0, 0.52); navGlow.position.set(...navPos); world.add(navGlow);
-    const strobePos = [ax + side * (tipX + 0.18), WY + 0.02, WZ + 2.15];
+    navBulb.position.set(...navPos); navBulb.name = 'Nav light'; wg.add(navBulb);
+    const navGlow = createGlowSprite(navColor, 2.0, 0.52); navGlow.position.set(...navPos); wg.add(navGlow);
+    const strobePos = at(tipX + 0.18, 0.02, 2.15);
     const strobeBulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.5, 1.6), toneMapped: false }));
-    strobeBulb.position.set(...strobePos); strobeBulb.userData.noBatch = true; world.add(strobeBulb);
-    const strobeGlow = createGlowSprite('#e8f2ff', 2.4, 0.0); strobeGlow.position.set(...strobePos); world.add(strobeGlow);
+    strobeBulb.position.set(...strobePos); strobeBulb.userData.noBatch = true; wg.add(strobeBulb);
+    const strobeGlow = createGlowSprite('#e8f2ff', 2.4, 0.0); strobeGlow.position.set(...strobePos); wg.add(strobeGlow);
     STROBE_LIGHTS.push({ bulb: strobeBulb, glow: strobeGlow, offset: side < 0 ? 0 : 0.5 });
 
-    for (const ex of [6.0, 10.0]) {
-      const ez = WZ + -13.1 + (ex - 3.1) / 10.4 * 12.5 + 0.9;
+    // Engines hang below and ahead of the wing on slim pylons, as on the A380: the inlet stands clear in front of the
+    // leading edge, and the pylon joins the top of the cowl to the underside of the wing behind the fan.
+    for (const [ex, yc, fwd] of [[6.0, -2.8, 1.1], [10.0, -2.35, 1.9]]) {
+      const S = 0.914, x = ax + side * ex, le = WZ - 13.1 + (ex - ROOT) / (tipX - ROOT) * 12.5, zf = le - fwd;
+      const under = WY - 0.54 + Math.tan(DIHEDRAL) * (ex - ROOT);
       const nacelleProfile = [[1.06, 0], [1.22, 0.12], [1.38, 0.72], [1.4, 2.25], [1.24, 3.8], [0.84, 4.7], [0.001, 4.95]];
-      const nac = mesh(new THREE.LatheGeometry(nacelleProfile.map(([r, d]) => new THREE.Vector2(r, d)), 48), nacMat, [ax + side * ex, WY - 1.5, ez - 2.0], 'Engine');
+      const nac = mesh(new THREE.LatheGeometry(nacelleProfile.map(([r, d]) => new THREE.Vector2(r * S, d * S)), 48), nacMat, [x, yc, zf], 'Engine');
       nac.rotation.x = Math.PI / 2;
-      fanFace(world, ax + side * ex, WY - 1.5, ez - 2.0, 1.0, 1.08, true);
+      fanFace(world, x, yc, zf, S, 1.08 * S, true);
       // Chevron/metallic exhaust collar + hot-section core cone
-      const collar = cylinder('Exhaust collar', 0.88, 1.04, 0.65, [ax + side * ex, WY - 1.5, ez - 2.0 + 4.55], hotMat, 28);
-      collar.rotation.x = Math.PI / 2;
-      cylinder('Exhaust cone', 0.06, 0.46, 1.35, [ax + side * ex, WY - 1.5, ez - 2.0 + 5.45], hotMat, 24).rotation.x = Math.PI / 2;
-      box('Engine pylon', [0.38, 1.05, 4.1], [ax + side * ex, WY - 0.55, ez], wingMat);
+      cylinder('Exhaust collar', 0.88 * S, 1.04 * S, 0.65 * S, [x, yc, zf + 4.55 * S], hotMat, 28).rotation.x = Math.PI / 2;
+      cylinder('Exhaust cone', 0.06, 0.46 * S, 1.35 * S, [x, yc, zf + 5.45 * S], hotMat, 24).rotation.x = Math.PI / 2;
+      enginePylon(world, x, yc, zf, S, under, le, wingMat);
       // Nacelle strake (vortex generator fin on inboard side of each cowling)
-      box('Nacelle strake', [0.03, 0.18, 0.85], [ax + side * (ex - 1.24), WY - 1.2, ez - 0.9], nacMat).rotation.z = side * 0.25;
+      box('Nacelle strake', [0.03, 0.18, 0.85], [ax + side * (ex - 1.24 * S), yc + 0.3 * S, zf + 1.1], nacMat).rotation.z = side * 0.25;
     }
   }
   // Upper crown & lower belly anti-collision red beacons (calm, slow pulse)
@@ -1389,7 +1414,7 @@ function distantJet(x, z, rotY, tail = '#2f6fd6', scale = 1) {
     const nac = new THREE.Mesh(new THREE.LatheGeometry([[0.98, 0], [1.1, 0.1], [1.2, 0.6], [1.2, 2.0], [1.0, 3.2], [0.55, 3.9], [0.001, 4.0]].map(([r, d]) => new THREE.Vector2(r, d)), 36), white);
     nac.rotation.x = Math.PI / 2; nac.position.set(ex, ey, ez); nac.castShadow = true; g.add(nac);
     fanFace(g, ex, ey, ez, 0.92, 0.99, false);
-    box('Pylon', [0.3, 1.1, 3.2], [ex, ey + 1.05, ez + 2.0], grey, { parent: g });
+    enginePylon(g, ex, ey, ez, 1.2 / 1.4, cy - 1.3 - 0.38 + 5.8 * Math.tan(0.09), z0 + 10.24, grey, 0.3);
   }
   const bPos = [0, cy + R + 0.12, z0 + 9];
   const bm = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.22, 0.16), toneMapped: false }));
@@ -1699,8 +1724,17 @@ function cabinPod(x, z, letter, name, hasBackKit = true) {
   planWall(`${name} shell inlay`, path, 0.0865, 0.009, podMat.trim, inner, 0.72, 0.001); // a fine metal line, and a dark kick band where shoes scuff
   planWall(`${name} shell kick`, path, 0.0845, 0.09, podMat.kick, inner, 0.004, 0.002);
   // Lower wall on the window side, with a wood-veneer cap
-  planWall(`${name} low wall`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.05, 0.7, podMat.shellDark, inner);
-  planWall(`${name} low wall cap`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.07, 0.03, podMat.veneer, inner, 0.7, 0.01);
+  const lowWall = planWall(`${name} low wall`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.05, 0.7, podMat.shellDark, inner);
+  const lowCap = planWall(`${name} low wall cap`, [[-aisleSide * W / 2, zb - 0.05], [-aisleSide * W / 2, zf + 0.04]], 0.07, 0.03, podMat.veneer, inner, 0.7, 0.01);
+  // The pod is turned towards the window, so follow the curve of the hull with the low wall or its foot shows outside the plane
+  if (win) for (const m of [lowWall, lowCap]) {
+    const p = m.geometry.attributes.position, c = Math.cos(g.rotation.y), sn = Math.sin(g.rotation.y);
+    for (let i = 0; i < p.count; i++) {
+      const over = dir * (x + p.getX(i) * c + p.getZ(i) * sn - AC.x) - (skinX(p.getY(i)) - 0.03);
+      if (over > 0) p.setX(i, p.getX(i) - dir * over / c);
+    }
+    m.geometry.computeBoundingBox(); m.geometry.computeBoundingSphere();
+  }
   if (win) {
     // Side console: brushed body, veneer top, a seat-control panel and a reading lamp on a curved arm
     rbox(`${name} console`, [0.2, 0.64, 0.7], [aisleSide * 0.36, 0.32, -0.08], podMat.console, 0.04, inner);
