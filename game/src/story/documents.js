@@ -215,7 +215,7 @@ const STYLES = {
     g.fillStyle = INK.text; g.font = `800 96px ${FONT.airline}`; g.fillText(d.dest || 'HND', 190, 112);
     g.font = `600 30px ${FONT.mono}`; let y = 170; for (const l of d.lines || []) { g.fillText(l, 194, y); y += 42; }
     barcode(g, 190, h - 150, w - 260, 100, seedOf(d.flight || 'x'));
-    g.font = `22px ${FONT.mono}`; g.fillText(d.number || '0 EV 318 442', 194, h - 22);
+    g.font = `22px ${FONT.mono}`; g.fillText(d.number || '0 V 318 442', 194, h - 22);
     if (d.torn) { // the name panel torn away
       g.globalCompositeOperation = 'destination-out'; const r = rng(21); g.beginPath(); g.moveTo(w, 0); g.lineTo(w - 230, 0);
       for (let y = 0; y <= h; y += 20) g.lineTo(w - 230 + (r() - 0.5) * 40, y); g.lineTo(w, h); g.fill(); g.globalCompositeOperation = 'source-over';
