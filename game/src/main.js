@@ -199,13 +199,20 @@ function plane(name, pos, size, texture, rot = [0, 0, 0], parent = world) {
 }
 // Make an object readable: E shows `closeup` large in front of the camera. `label` drives the on-screen prompt.
 // `note` files it in M. Vale's journal once read: a DOCS key (story/content.js) or { id, cat, title, where }.
-function clue(obj, closeup, label, note) { obj.userData.kind = 'clue'; obj.userData.closeup = closeup; obj.userData.label = label; obj.userData.note = note; return obj; }
+// How tall an item is when you hold it up: [share of the window's height, least pixels it stays readable at]. Keyed by journal
+// id or document style, and kept on the texture (or held model) as .held. Anything not listed is a full page and fills the space.
+const HELD = {
+  pass: [0.38, 270], tag: [0.3, 210], sticker: [0.28, 180], display: [0.4, 240], receipt: [0.56, 390], note: [0.48, 320],
+  ramp: [0.5, 300], binlock: [0.46, 300], kit: [0.44, 280], travelnotes: [0.52, 340], menu: [0.52, 340], magazine: [0.56, 360],
+  ruiz: [0.5, 320], phone: [0.62, 405], safetyCard: [0.5, 340], cleanCard: [0.5, 340], transcript: [0.6, 390], valecase: [0.6, 380], okafor: [0.6, 380],
+};
+function clue(obj, closeup, label, note) { closeup.held ||= HELD[note?.id?.split('-')[0] || note]; obj.userData.kind = 'clue'; obj.userData.closeup = closeup; obj.userData.label = label; obj.userData.note = note; return obj; }
 // Story documents (story/documents.js): one texture per document, drawn once
 const DOC_TEX = {};
 function docTex(id) {
   if (DOC_TEX[id]) return DOC_TEX[id];
   const c = renderDocument(DOCS[id].spec), t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.userData.aspect = c.width / c.height;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.userData.aspect = c.width / c.height; t.held = HELD[DOCS[id].spec.style];
   return (DOC_TEX[id] = t);
 }
 // File a document in the journal. note: a DOCS key or { id, cat, title, where }; tex: the texture whose canvas it shows.
@@ -306,7 +313,7 @@ function drawBoardingPass(g, W, H, p) {
   // footer note
   if (p.footer) { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '600 15px "DM Mono", monospace'; g.fillText(p.footer, 30, H - 16); }
 }
-function boardingPassTexture(p) { return canvasTexture((g, w, h) => drawBoardingPass(g, w, h, p), 1100, 500); }
+function boardingPassTexture(p) { return Object.assign(canvasTexture((g, w, h) => drawBoardingPass(g, w, h, p), 1100, 500), { held: HELD.pass }); }
 function ticketTexture(seat) {
   return boardingPassTexture({ name: 'M. VALE', flight: 'V-312', date: '18 DEC', seat, from: ['YYZ', 'Toronto'], to: ['HND', 'Tokyo'], gate: '03', boarding: '20:10', cabin: 'BUSINESS' });
 }
@@ -5932,14 +5939,16 @@ function clearHeldStrip() {
 function fitHeld() { // each frame while something is held: the window and the zoom can both change
   const unit = 2 * HELD_DIST * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / innerHeight; // metres per pixel at that distance
   const aspect = inspecting.isTexture ? inspecting.userData.aspect || 1 : inspecting.aspect;
-  const h = Math.min(innerHeight - heldStrip - HELD_EDGE, (innerWidth - HELD_EDGE * 2) / aspect, innerHeight * 0.86);
+  const [share, least] = inspecting.held || [0.86, 0];
+  const h = Math.min(innerHeight - heldStrip - HELD_EDGE, (innerWidth - HELD_EDGE * 2) / aspect, Math.max(innerHeight * share, least));
   heldFrame.scale.setScalar(h * unit); heldFrame.position.set(0, (heldStrip - HELD_EDGE) / 2 * unit, -HELD_DIST);
 }
 // Take an item out, from the journal or with C: exactly as if you had picked it up. Whatever opens an item notes itself in
 // lastItem, so C brings it back. It starts with the boarding pass.
 function takeOut(tex) { lastItem = () => takeOut(tex); showInspect(tex); resumeLook(); }
 let lastItem = () => takeOut(passTex);
-// Shown on the prompt line, when nothing else is, until each key has been used once
+// What the player has yet to learn: the journal (a subtitle at the start; the button in the corner shows its key), and C (on
+// the prompt line for a while after the first item is put down)
 const learn = { journal: true, items: true, until: 0 };
 
 // ---------------------------------------------------------------------------
@@ -6031,8 +6040,7 @@ function updatePrompt() {
   if (peering) return setPrompt('<kbd>Mouse</kbd> look around &nbsp; <kbd>E</kbd> step back &nbsp; <kbd>Q</kbd> lower the shade');
   if (target?.userData.kind === 'window' && target.userData.shade.open) return setPrompt('<kbd>E</kbd> Look outside &nbsp; <kbd>Q</kbd> lower the shade');
   if (target) return setPrompt(target.userData.idle ? target.userData.label : `<kbd>E</kbd> ${target.userData.label}`);
-  if (learn.journal) return setPrompt('<kbd>J</kbd> open your journal');
-  if (learn.items && performance.now() < learn.until) return setPrompt('<kbd>C</kbd> look at that again &nbsp; <kbd>J</kbd> everything you have kept');
+  if (learn.items && performance.now() < learn.until) return setPrompt('<kbd>C</kbd> look at that again');
   setPrompt('');
 }
 

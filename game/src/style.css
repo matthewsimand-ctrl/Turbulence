@@ -85,9 +85,14 @@
 .jr-item:hover { background: rgba(31, 58, 143, .08); }
 .jr-item.on { background: rgba(31, 58, 143, .14); color: #13294f; }
 .jr-item.new::after { content: ' •'; color: #b5322a; }
-.jr-hint { font: 12px "Segoe UI", Arial, sans-serif; color: #8a7350; margin-top: 10px; }
+.jr-hint { font: 12px "Segoe UI", Arial, sans-serif; color: #7a6340; margin-top: 10px; line-height: 2; }
+.jr-hint kbd, .jr-hold kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5px; background: #f3b234; color: #13294f; font: 700 12px/1.4 'DM Mono', monospace; text-align: center; box-shadow: 0 2px 0 #b97d10; }
+.jr-hold { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: 999px; background: #13294f; color: #f1f5f9; font: 600 14px Manrope, sans-serif; cursor: pointer; }
+.jr-hold[hidden] { display: none; }
+.jr-hold:hover { background: #1f3f7a; }
+.jr-hold kbd { margin-right: 6px; }
 .jr-doc { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.jr-doc img { cursor: pointer; max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 6px 18px rgba(40, 25, 10, .35); transform: rotate(-0.6deg); }
+.jr-doc img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 6px 18px rgba(40, 25, 10, .35); transform: rotate(-0.6deg); }
 .jr-title { font: 20px "Segoe Print", "Ink Free", "Bradley Hand", cursive; color: #13294f; margin-top: 14px; text-align: center; }
 .jr-where { font: 13px "Segoe UI", Arial, sans-serif; color: #7a6a50; margin-top: 2px; text-align: center; }
 .jr-empty { margin: auto; font: 20px "Segoe Print", "Ink Free", cursive; color: #8a7350; }

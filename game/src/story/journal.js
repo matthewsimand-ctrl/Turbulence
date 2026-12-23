@@ -1,6 +1,7 @@
 // M. Vale's journal: a leather notebook that keeps every document you have read, sorted by kind, with no
-// commentary. Clicking an entry takes the item out, as if you had picked it up (its open()). J opens it (the pointer is released so you can click); up/down or W/S turn the pages; J or E goes back to
-// looking around, Esc closes it and leaves the cursor free.
+// commentary. J opens it (the pointer is released so you can click). Clicking an entry, or up/down, selects it and shows it
+// on the right-hand page; E then holds it up in front of you (its open()). With nothing selected E goes back to looking
+// around, as J always does. Esc closes it and leaves the cursor free.
 // Entries come from DOCS in content.js (or any { cat, title, where, canvas }).
 export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   const entries = new Map(); // id -> { cat, title, where, canvas, url, order }
@@ -9,18 +10,19 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   const root = document.createElement('div'); root.id = 'journal'; root.hidden = true;
   root.innerHTML = `<div class="jr-book">
       <div class="jr-page jr-left"><div class="jr-owner">M. Vale</div><div class="jr-list"></div>
-        <div class="jr-hint">Click an item to take it out<br>↑ ↓ turn the pages · Enter takes it out · J or E to close</div></div>
+        <div class="jr-hint"></div></div>
       <div class="jr-spine"></div>
-      <div class="jr-page jr-right"><div class="jr-doc"><img alt=""></div><div class="jr-title"></div><div class="jr-where"></div>
+      <div class="jr-page jr-right"><div class="jr-doc"><img alt=""></div><div class="jr-title"></div><div class="jr-where"></div><button type="button" class="jr-hold"><kbd>E</kbd> hold it up</button>
         <div class="jr-empty">Nothing kept yet.</div></div>
     </div>`;
   document.body.appendChild(root);
   const list = root.querySelector('.jr-list'), img = root.querySelector('.jr-doc img');
   const title = root.querySelector('.jr-title'), where = root.querySelector('.jr-where'), empty = root.querySelector('.jr-empty');
+  const hold = root.querySelector('.jr-hold'), hint = root.querySelector('.jr-hint');
   root.addEventListener('mousedown', e => e.stopPropagation());
   root.addEventListener('click', e => {
     e.stopPropagation();
-    const id = e.target.closest('[data-id]')?.dataset.id; if (id) take(id); else if (e.target.closest('.jr-doc img')) take(current);
+    const id = e.target.closest('[data-id]')?.dataset.id; if (id) show(id); else if (e.target.closest('.jr-hold')) take(current);
     if (e.target === root) close();
   });
 
@@ -36,7 +38,7 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
     return out;
   }
   function render() {
-    list.innerHTML = '';
+    const at = list.scrollTop; list.innerHTML = '';
     for (const c of categories) {
       const ids = sorted().filter(id => entries.get(id).cat === c); if (!ids.length) continue;
       const h = document.createElement('div'); h.className = 'jr-cat'; h.textContent = c; list.appendChild(h);
@@ -47,7 +49,10 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
       }
     }
     const e = current && entries.get(current);
-    empty.hidden = !!e; img.hidden = !e;
+    list.scrollTop = at; empty.hidden = !!e; img.hidden = hold.hidden = !e;
+    empty.textContent = entries.size ? 'Click an item to see it here.' : 'Nothing kept yet.';
+    hint.innerHTML = e ? '<kbd>E</kbd> hold it up · <kbd>J</kbd> close' : '<kbd>E</kbd> or <kbd>J</kbd> close';
+    hint.innerHTML += '<br><kbd>↑</kbd> <kbd>↓</kbd> turn the pages';
     if (e) { e.url ||= e.canvas.toDataURL('image/jpeg', 0.9); img.src = e.url; title.textContent = e.title; where.textContent = e.where ? `Found: ${e.where}` : ''; e.unread = false; }
     else { title.textContent = ''; where.textContent = ''; }
     notify();
@@ -67,14 +72,14 @@ export function createJournal({ categories, onOpen, onClose, onChange } = {}) {
   }
   function openAt(id) {
     if (!open) { open = true; root.hidden = false; onOpen?.(); }
-    current = id && entries.has(id) ? id : current && entries.has(current) ? current : sorted()[0] || null;
+    current = id && entries.has(id) ? id : null; list.scrollTop = 0; // nothing selected yet, so E still means "back to the game"
     render(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }
   function close(free = false) { if (!open) return; open = false; root.hidden = true; onClose?.({ free }); notify(); }
   function key(e) {
     const k = e.key.toLowerCase();
+    if ((k === 'e' || e.key === 'Enter') && current) { if (!e.repeat) take(current); e.preventDefault(); return; }
     if (k === 'j' || k === 'e' || e.key === 'Escape') { close(e.key === 'Escape'); e.preventDefault(); return; }
-    if (e.key === 'Enter') { if (!e.repeat) take(current); e.preventDefault(); return; }
     const ids = sorted(), i = ids.indexOf(current);
     if (k === 'arrowdown' || k === 's' || k === 'arrowright' || k === 'd') show(ids[Math.min(ids.length - 1, i + 1)]);
     if (k === 'arrowup' || k === 'w' || k === 'arrowleft' || k === 'a') show(ids[Math.max(0, i - 1)]);

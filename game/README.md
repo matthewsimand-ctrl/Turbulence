@@ -17,7 +17,7 @@ Then open [http://localhost:8000](http://localhost:8000). The Three.js module is
 - **WASD** to move; **mouse** to look; **Space** to jump.
 - Aim at anything you can use and a prompt at the bottom of the screen says what it is and which key to press. Press **E** to read it close up; **E** puts it down.
 - **Escape** frees the cursor (and closes an open screen or the journal). **E** goes straight back to looking around from anywhere, closing whatever is open.
-- Press **J** to open M. Vale's journal: every document you read is kept there by type (personal, aircraft documents, passengers, crew, unexplained). Your boarding pass is in it from the start. Click an item (or press **Enter**) to take it out, as if you had just picked it up; **Up/Down** turns the pages; **J** or **E** closes it.
+- Press **J** to open M. Vale's journal: every document you read is kept there by type (personal, aircraft documents, passengers, crew, unexplained). Your boarding pass is in it from the start. Click an item (or use **Up/Down**) to see it on the right-hand page, then press **E** to hold it up in front of you. **J** closes the journal, and so does **E** while nothing is selected.
 - Press **C** to take out the last thing you looked at again without opening the journal; **C** or **E** puts it away.
 - The inked safety card (puzzle 6) opens as a card you can fold: click a crease to tuck it behind, click a join to open it, or use the arrows and **Enter**. **C** or **E** puts it away and **Escape** does too, leaving the cursor free; the folds stay.
 - Press **G** to cycle graphics quality (ultra, high, medium, low). The game starts on high and steps down by itself if the frame rate drops; a choice made with G is remembered.
